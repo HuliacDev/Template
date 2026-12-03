@@ -1,6 +1,19 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.3-1] - 2026-12-03
+
+PC 예약 종료는 이제 패키지 밖의 원격 관리 프로그램(Huliac Remote)이 맡으므로, 패키지의 종료 스케줄러와 편집 도구를 모두 뺌.
+
+### Removed
+- **예약 종료 기능 제거(`Runtime/Core/ShutdownScheduler.cs`, `Runtime/Data/TemplateData.cs`, `Runtime/App/RootLifetimeScope.cs`, `Runtime/Utils/QuitReason.cs`):** `ShutdownSettings.json`을 읽어 정한 시각에 Windows `shutdown`을 예약하고 앱을 끄던 `ShutdownScheduler`와 그 설정 클래스(`ShutdownSetting`·`ShutdownDaySchedule`·`ShutdownDateOverride`), 종료 직전에 발행하던 `BeforeShutdownEvent`와 그 브로커 등록, 종료 사유 상수 `QuitReason.ShutdownScheduler`를 지움. 서버 종료 로그 `end (Shutdown Scheduler)`는 더 이상 나가지 않음(Windows 종료로 앱이 끝나면 다른 창 닫기와 같이 `end (Alt + F4)`). 이 상수를 쓰던 `QuitReasonTests` 2건은 일반 사유 문자열로 바꾸고 `ApiLogMessageTests`의 해당 확인 1줄은 뺌.
+  - **Breaking:** 씬에 둔 `ShutdownScheduler` 컴포넌트는 Missing Script가 되므로 지울 것. `BeforeShutdownEvent`를 구독하거나 `QuitReason.ShutdownScheduler`·`ShutdownSetting`을 참조하던 코드는 컴파일 오류가 나므로 지울 것. `Assets/StreamingAssets/`의 `ShutdownSettings.json`·`ShutdownScheduleEditor.exe`·`ShutdownBackupGuard.ps1`은 더 이상 쓰지 않으니 지울 것. 작업 스케줄러 백업을 등록해 둔 현장 PC는 새 빌드를 넣기 전에 편집 도구의 **작업 스케줄러 삭제**(또는 작업 스케줄러에서 `shutdown-backup` 작업 삭제)로 백업을 지울 것. 남겨 두면 그 폴더에 시간표와 가드 스크립트가 있는 동안 Huliac Remote와 따로 정한 시각에 PC를 끄고, 파일을 지운 뒤에는 실패하는 작업으로 남음.
+- **종료 스케줄 편집 도구 제거(`Tools~/ShutdownScheduleEditor/`, `Editor/ShutdownScheduleEditorBuilder.cs`):** `ShutdownSettings.json` 편집 프로그램과 작업 스케줄러 백업(가드 스크립트, `end_kill (Task Scheduler)` 로그), 그 프로그램을 게시하던 `Tools > Build Shutdown Scheduler Exe` 메뉴를 지움.
+
+### Changed
+- **Windows 빌드 메뉴를 다시 하나로 합침(`Editor/BuildMenu.cs`):** 지울 종료 스케줄러 파일이 없어져 `With / Without Shutdown Scheduler` 하위 메뉴를 없애고 26.11.26-1 이전처럼 `Build > Windows Build`를 누르면 바로 빌드함. `BuildInfo.txt`의 `종료 스케줄러:` 줄도 뺌. 편집기 메뉴라 자동 테스트는 추가하지 않음.
+  - **Breaking:** 메뉴 경로 `Build/Windows Build/With Shutdown Scheduler`·`Build/Windows Build/Without Shutdown Scheduler`가 없어짐. `EditorApplication.ExecuteMenuItem`이나 Shortcut Manager에서 이 경로를 쓰던 프로젝트는 `Build/Windows Build`로 바꿀 것.
+
 ## [26.11.26-1] - 2026-11-26
 
 ### Added

@@ -36,17 +36,17 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// 사유만 적는 경로(ShutdownScheduler)는 일부러 끄는 것이므로 앞서 적힌 종료 코드를 0으로 되돌려야 함.
-        /// 남아 있으면 예약 종료로 끈 앱을 감시가 다시 켬.
+        /// 사유만 적는 경로(프로젝트 코드가 일부러 끄는 종료)는 앞서 적힌 종료 코드를 0으로 되돌려야 함.
+        /// 남아 있으면 일부러 끈 앱을 감시가 다시 켬.
         /// </summary>
         [Test]
         public void 사유만_적으면_종료_코드를_0으로_되돌린다()
         {
             QuitReason.Set("Monitor Reconnect", 75);
 
-            QuitReason.Set(QuitReason.ShutdownScheduler);
+            QuitReason.Set("Scheduled Quit");
 
-            Assert.AreEqual(QuitReason.ShutdownScheduler, QuitReason.Current);
+            Assert.AreEqual("Scheduled Quit", QuitReason.Current);
             Assert.AreEqual(0, QuitReason.ExitCode);
         }
 
@@ -81,16 +81,16 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// 이미 진행 중인 종료는 사유 없는 종료 표시가 사유·종료 코드를 덮어쓰지 않아야 함. 덮어쓰면 예약 종료가 Alt+F4 코드로 끝나
+        /// 이미 진행 중인 종료는 사유 없는 종료 표시가 사유·종료 코드를 덮어쓰지 않아야 함. 덮어쓰면 일부러 끈 종료가 Alt+F4 코드로 끝나
         /// 감시가 다시 켜고, Alt+F4 처리기가 미룬 종료를 ApiManagerBase가 다시 표시할 때 코드가 바뀜.
         /// </summary>
         [Test]
         public void 진행_중인_종료는_사유_없는_종료_표시가_덮어쓰지_않는다()
         {
-            QuitReason.Set(QuitReason.ShutdownScheduler);
+            QuitReason.Set("Scheduled Quit");
             QuitReason.MarkQuitRequested(76);
 
-            Assert.AreEqual(QuitReason.ShutdownScheduler, QuitReason.Current);
+            Assert.AreEqual("Scheduled Quit", QuitReason.Current);
             Assert.AreEqual(0, QuitReason.ExitCode);
 
             QuitReason.Clear();

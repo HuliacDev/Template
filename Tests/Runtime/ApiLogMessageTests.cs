@@ -24,13 +24,12 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// 종료 로그는 "by" 없이 종료 사유를 괄호에 넣어야 함: "end (Alt + F4)", "end (Shutdown Scheduler)".
+        /// 종료 로그는 "by" 없이 종료 사유를 괄호에 넣어야 함: "end (Alt + F4)", "end (Monitor Reconnect)".
         /// </summary>
         [Test]
         public void 종료_로그는_사유를_괄호에_넣는다()
         {
             Assert.AreEqual("end (Alt + F4)", ApiManagerBase.BuildExitMessage(QuitReason.AltF4));
-            Assert.AreEqual("end (Shutdown Scheduler)", ApiManagerBase.BuildExitMessage(QuitReason.ShutdownScheduler));
             Assert.AreEqual("end (Monitor Reconnect)", ApiManagerBase.BuildExitMessage("Monitor Reconnect"));
         }
     }
