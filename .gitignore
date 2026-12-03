@@ -108,6 +108,11 @@ InitTestScene*.unity*
 
 # IDE and tool directories
 .idea/
+.vscode/
+*.code-workspace
+.cursor/
+.cursorignore
+.windsurf/
 .claude/
 
 # Agent rules and skills are shared from Google Drive (AgentSync), not versioned per project
@@ -121,12 +126,13 @@ InitTestScene*.unity*
 /Assets/StreamingAssets/build_info
 /Assets/StreamingAssets/build_info.meta
 
-# ShutdownScheduleEditor build output (exceeds GitHub's 100MB file limit; rebuild via Tools menu)
-/Assets/StreamingAssets/ShutdownScheduleEditor.exe
-/Assets/StreamingAssets/ShutdownScheduleEditor.exe.meta
-
 # Unity directory monitor sync temp files
 ~UnityDirMonSyncFile~*
+
+# OS generated files
+[Tt]humbs.db
+[Dd]esktop.ini
+.DS_Store
 
 # ---- Project-specific ----
 
