@@ -4,6 +4,12 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-03 14:35] Claude · .gitignore 공통 부분을 0_Startup에 맞춤 (chore/sync-gitignore)
+- 요청: 0_Startup에서 종료 스케줄러 편집 도구 규칙을 지웠으므로(HuliacDev/0_Startup#21) Template `.gitignore` 공통 부분도 맞춤.
+- 변경: 공통 부분을 0_Startup `.gitignore` 와 같게 복사. 편집 도구 exe 규칙 삭제, 그동안 빠져 있던 IDE·OS 생성 파일 규칙(0_Startup #20) 추가. Project-specific 칸은 그대로.
+- Claude 확인: 공통 부분이 0_Startup 파일과 글자 단위로 같음(`diff`), `git ls-files -ci --exclude-standard` 로 새로 무시되는 추적 파일 0, `git check-ignore` 로 `.vscode/`·`Thumbs.db` 동작 확인.
+- 따로 리뷰를 맡기지 않음: 추가 규칙은 0_Startup #20에서 agy가, 삭제한 규칙은 0_Startup #21에서 agy가 같은 문구로 검증함.
+
 ### [2026-12-03 14:10] Claude → Antigravity + 서브에이전트 · 종료 스케줄러 제거 (feat/remove-shutdown-scheduler)
 - 요청: PC 예약 종료를 Huliac Remote에서 관리하게 되어 패키지의 종료 스케줄러 기능을 걷어냄. `Tools > Build Shutdown Scheduler Exe` 메뉴와 빌드 메뉴의 `Without Shutdown Scheduler` 도 없앰.
 - 변경: `ShutdownScheduler`·`ShutdownSetting` 계열·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·`ShutdownScheduleEditorBuilder`·`Tools~/ShutdownScheduleEditor` 삭제. `BuildMenu.cs` 는 #88 이전(e54925e)과 같게 되돌림. 주석·테스트 3곳·문서 정리, 버전 26.12.3-1.
