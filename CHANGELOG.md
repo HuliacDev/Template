@@ -1,6 +1,11 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.3-2] - 2026-12-03
+
+### Added
+- **`M` 키(커서 표시 토글)에 상태 표시 추가(`Runtime/Core/GameManagerBase.cs`):** 원격 제어 프로그램으로 보면 커서가 실제 화면과 다르게 그려질 수 있어, 키를 눌러 커서가 보이게 됐는지 숨겨졌는지 알기 어려웠음. 누를 때마다 화면 위쪽에 `Mouse cursor SHOWN`(초록)·`Mouse cursor HIDDEN`(빨강)을 2초 동안 보여 주고(`F` 키와 같은 `StatusMessageOverlay`), 같은 내용을 Information 로그로 남김. 표시용 오브젝트(`CursorStatusOverlay`)는 처음 누를 때 한 번 만들고 매니저가 파괴될 때 함께 지움. 테스트에서 부르도록 `ToggleCursorVisibility`를 `private`에서 `internal`로 바꿈. 새 `GameManagerCursorToggleTests` 2건.
+
 ## [26.12.3-1] - 2026-12-03
 
 PC 예약 종료는 이제 패키지 밖의 원격 관리 프로그램(Huliac Remote)이 맡으므로, 패키지의 종료 스케줄러와 편집 도구를 모두 뺌.
