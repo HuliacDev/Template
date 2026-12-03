@@ -7,7 +7,6 @@ Runtime/
 ├─ App/        RootLifetimeScope    — DI 컨테이너 구성 진입점
 ├─ Core/       GameManagerBase      — 순수 DI 게임 매니저 기반 클래스
 │              InactivityTimer      — 무입력 감지 및 복귀 이벤트
-│              ShutdownScheduler    — 자동 종료 스케줄러
 │              WindowFocusRestorer  — 포커스를 잃은 앱 창 복구·항상 위 (Windows)
 │              AutoRestartWatchdog  — 비정상 종료·응답 없음·Alt+F4 뒤 자동 재시작 (Windows)
 │              StateMachine · IState — 상태 머신
@@ -27,12 +26,9 @@ Runtime/
 └─ ThirdParty/ RuntimeInspector · LogViewer(Reporter)
 Editor/
 ├─ PackageUpdater          — Tools > Update Stack Packages (스택 UPM 패키지와 NuGet 업데이트)
-├─ BuildMenu               — Build > Windows Build > With / Without Shutdown Scheduler (빌드, 버전 관리용 zip 보관, 복사 폴더에 복사)
+├─ BuildMenu               — Build > Windows Build (빌드, 버전 관리용 zip 보관, 복사 폴더에 복사)
 ├─ BuildMenuPreferences    — Edit > Preferences > HuliacDev Build (보관·복사 경로, PC별)
-├─ BuildCopyPromptWindow   — 빌드 뒤 복사 확인 창
-└─ ShutdownScheduleEditorBuilder — Tools > Build Shutdown Scheduler Exe
-Tools~/
-└─ ShutdownScheduleEditor  — ShutdownSettings.json 편집 도구 (독립 Windows 프로그램)
+└─ BuildCopyPromptWindow   — 빌드 뒤 복사 확인 창
 Tests/
 └─ Runtime/                — PlayMode 테스트
 ```
@@ -43,9 +39,8 @@ Tests/
 |---|---|---|
 | **Core** | `GameManagerBase` | 앱 수명주기 총괄, VContainer DI 기반 비동기 초기화, `OnSettingsLoaded` 가상 훅 제공 |
 | | `InactivityTimer` | 키오스크 무입력 시간 감지 및 자동 복귀 이벤트(`InactivityTimeoutEvent`) 발행 |
-| | `ShutdownScheduler` | 일별/요일별 자동 종료 스케줄링 및 사전 알림(`BeforeShutdownEvent`) 발행 |
 | | `WindowFocusRestorer` | 앱 창이 포커스를 잃으면 다시 앞으로 가져와 키보드형 스캐너 입력 유지, 선택적으로 창을 항상 위로 둠 (Windows 스탠드얼론, `F` 키로 Alt+F4 재시작과 함께 끄고 켬) |
-| | `AutoRestartWatchdog` | 크래시·강제 종료·응답 없음·Alt+F4로 앱이 끝나면 숨은 감시 스크립트가 다시 실행, 예약 종료와 `F` 키로 끈 뒤의 Alt+F4는 다시 켜지 않음 (Windows 스탠드얼론, `autoRestart`로 켬) |
+| | `AutoRestartWatchdog` | 크래시·강제 종료·응답 없음·Alt+F4로 앱이 끝나면 숨은 감시 스크립트가 다시 실행, `QuitReason.Set` 으로 사유를 적은 종료와 `F` 키로 끈 뒤의 Alt+F4는 다시 켜지 않음 (Windows 스탠드얼론, `autoRestart`로 켬) |
 | | `StateMachine<TContext>` | `IState<TContext>` 기반 상태 머신. 전환할 때 상태를 새로 만들지 않고 미리 만든 인스턴스의 참조만 바꿈 |
 | **UI & Media** | `UIManager` | uGUI/TextMeshPro 비동기 폰트 프리로드/일괄 적용, 텍스처 VRAM 압축(`compress`) 제어. `Set*`가 새로 붙이는 이미지·글자·영상은 클릭을 받지 않도록 `raycastTarget`을 끄고(대상에 Button 등 Selectable이 있거나 버튼 배경이면 켬), 대상에 다른 Graphic이 이미 있으면 붙이지 않고 경고를 남김 |
 | | `FadeManager` | 화면 페이드 인/아웃(DOTween/UniTask), 커스텀 색상(`Color? color`) 및 `SortingOrder` 제어 |

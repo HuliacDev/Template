@@ -4,6 +4,17 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-03 14:10] Claude → Antigravity + 서브에이전트 · 종료 스케줄러 제거 (feat/remove-shutdown-scheduler)
+- 요청: PC 예약 종료를 Huliac Remote에서 관리하게 되어 패키지의 종료 스케줄러 기능을 걷어냄. `Tools > Build Shutdown Scheduler Exe` 메뉴와 빌드 메뉴의 `Without Shutdown Scheduler` 도 없앰.
+- 변경: `ShutdownScheduler`·`ShutdownSetting` 계열·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·`ShutdownScheduleEditorBuilder`·`Tools~/ShutdownScheduleEditor` 삭제. `BuildMenu.cs` 는 #88 이전(e54925e)과 같게 되돌림. 주석·테스트 3곳·문서 정리, 버전 26.12.3-1.
+- Claude 확인: `git grep` 으로 Runtime·Editor·Tests에 지운 타입 참조 없음. `BuildMenu.cs` 는 e54925e와 diff 없음. USAGE의 빌드 절은 #88 이전 문구로 되돌림. 패키지 저장소라 Unity 컴파일·테스트는 돌리지 않음(소비 프로젝트에서 확인 필요). 로컬에 남은 편집 도구 빌드 산출물(bin/obj)은 지움.
+- 교차 검증 (agy gemini-4-neon-high + 서브에이전트, 런타임 1묶음):
+  - 지운 타입 남은 참조·안 쓰는 using → 서브에이전트 통과(Grep). agy는 검색 도구가 없어 읽은 파일 범위만 통과 → Claude가 `git grep` 으로 보완해 통과
+  - 바뀐 주석·테스트가 동작과 맞는지, 테스트 의도 유지 → 둘 다 통과
+- 서브에이전트 (빌드 메뉴 1묶음): 컴파일(호출 인수·using·필드), 빌드 → 보관 → 복사 흐름과 메뉴 우선순위 → 통과
+- agy gemini-4-neon-high (문서 1묶음): 지운 기능 설명·깨진 앵커 없음, CHANGELOG 형식·버전 일치, 프로젝트 이름·개인 경로 없음 → 통과
+- 남은 것: 소비 프로젝트에서 패키지를 올린 뒤 컴파일과 PlayMode 테스트 확인. 현장 PC에 등록해 둔 작업 스케줄러 백업(`shutdown-backup`)은 각 현장에서 지워야 함(CHANGELOG Breaking에 적음).
+
 ### [2026-11-26 11:07] Claude → Antigravity + 서브에이전트 · 종료 스케줄러를 뺀 Windows 빌드 PR 머지 전 리뷰 (feat/build-without-shutdown-scheduler)
 - 요청: 팀원이 올린 #88(`Build > Windows Build` 를 With / Without Shutdown Scheduler 하위 메뉴로 나눔)을 교차 리뷰하고 머지.
 - 변경: `Without` 은 빌드 뒤 결과물 `<exe>_Data/StreamingAssets/` 에서 종료 스케줄러 파일 4개를 지우고, 지우지 못하면 보관·복사를 하지 않음. `BuildInfo.txt` 에 포함·제외 줄. 버전 26.11.26-1. 리뷰 반영으로 CHANGELOG에 메뉴 경로 **Breaking:** 추가.

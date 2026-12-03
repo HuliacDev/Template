@@ -30,12 +30,10 @@ namespace HuliacDev.Network
     /// Settings.json의 apiUrl은 idx_content_device, uid 등 콘텐츠별 쿼리 파라미터가
     /// 이미 포함된 형태(message= 까지)로 서버에서 발급되므로, 각 로그는 여기에 상태
     /// 메시지 값만 이어붙여 GET 요청을 보냄. 메시지 규칙: 시작 "start"(그날 처음)/"start (user restart)"(같은 날 다시 켬)/
-    /// "start (auto restart)"(자동 재시작 감시가 다시 켬), 종료 "end (Alt + F4)"/"end (Shutdown Scheduler)"/
-    /// "end ({TryRequestRestart의 reason})", idle 진입 "move_idle"/
+    /// "start (auto restart)"(자동 재시작 감시가 다시 켬), 종료 "end (Alt + F4)"/
+    /// "end ({QuitReason.Set이나 TryRequestRestart의 reason})", idle 진입 "move_idle"/
     /// "move_idle_timeout", 외부 API 호출 "Call API {url}", 외부 API 응답 "Return OK"/
-    /// "Return fail"(실패 사유를 알 수 있으면 "Return fail: {reason}"). 유니티가 멈춰
-    /// 작업 스케줄러가 대신 끈 경우("end_kill (Task Scheduler)")는 이 클래스가 아니라
-    /// Tools~/ShutdownScheduleEditor의 가드 스크립트가 별도로 보냄.
+    /// "Return fail"(실패 사유를 알 수 있으면 "Return fail: {reason}").
     /// </para>
     /// </summary>
     public abstract class ApiManagerBase : MonoBehaviour
@@ -48,7 +46,7 @@ namespace HuliacDev.Network
 
         /// <summary>
         /// 정상 종료 시 서버에 보낼 상태 메시지. 실제 전송 시에는 QuitReason.Current를 덧붙여
-        /// "end (Alt + F4)"·"end (Shutdown Scheduler)" 형태로 나감(BuildExitMessage).
+        /// "end (Alt + F4)"·"end (Monitor Reconnect)" 형태로 나감(BuildExitMessage).
         /// </summary>
         private const string ExitLogMessage = "end";
 
@@ -274,10 +272,8 @@ namespace HuliacDev.Network
                     return;
                 }
 
-                // 누가 종료시켰는지(사용자의 Alt+F4/창 닫기, ShutdownScheduler, 재시작 요청)
-                // 메시지에 남겨서 서버 로그만 보고도 원인을 구분할 수 있게 함. 작업 스케줄러
-                // 백업(유니티가 멈춰 강제로 꺼진 경우)은 이 경로를 타지 않고 가드 스크립트가
-                // "end_kill (Task Scheduler)"를 직접 보냄(TaskSchedulerIntegration.cs 참고).
+                // 누가 종료시켰는지(사용자의 Alt+F4/창 닫기, 프로젝트 코드의 QuitReason.Set, 재시작 요청)
+                // 메시지에 남겨서 서버 로그만 보고도 원인을 구분할 수 있게 함.
                 string message = BuildExitMessage(QuitReason.Current);
                 string url = ZString.Concat(settings.apiUrl, Uri.EscapeDataString(message));
 
@@ -382,7 +378,7 @@ namespace HuliacDev.Network
         }
 
         /// <summary>
-        /// 종료 로그 메시지 "end ({reason})"를 조립함. reason은 QuitReason.Current(예: "Alt + F4", "Shutdown Scheduler").
+        /// 종료 로그 메시지 "end ({reason})"를 조립함. reason은 QuitReason.Current(예: "Alt + F4", "Monitor Reconnect").
         /// </summary>
         internal static string BuildExitMessage(string reason)
         {

@@ -24,7 +24,6 @@ Unity 프로젝트가 아니라 **패키지 저장소**다. `Assets/`, `ProjectS
 - `Runtime/{App,Core,Data,Hardware,Input,Network,UI,Utils}` — 네임스페이스는 `HuliacDev.<폴더명>`
 - `Editor/` — 에디터 전용. 빌드에 포함되지 않으므로 리플렉션 금지 규칙의 예외다
 - `Tests/Runtime` — `[UnityTest]` 기반 테스트. 테스트를 언제 쓰는지는 `unity-stack-scaffold` 13번을 따른다
-- `Tools~` — 물결표 폴더라 Unity가 임포트하지 않는다
 
 ## CHANGELOG
 

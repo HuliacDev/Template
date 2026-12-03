@@ -6,7 +6,7 @@ namespace HuliacDev.Utils
     /// 앱 종료를 요청한 주체와 넘길 종료 코드, 종료가 진행 중인지를 기록해두는 정적 상태.
     /// <para>
     /// Application.wantsToQuit 자체는 "누가" 종료를 요청했는지 알려주지 않음. 그래서 종료를
-    /// 직접 발동시키는 쪽(ShutdownScheduler 등)이 Application.Quit()을 부르기
+    /// 직접 발동시키는 쪽(프로젝트 코드, AutoRestartWatchdog.TryRequestRestart)이 Application.Quit()을 부르기
     /// 직전에 여기 자기 이름을 기록해두면, ApiManagerBase가 종료 로그 메시지에 그대로 반영함.
     /// </para>
     /// <para>
@@ -33,11 +33,6 @@ namespace HuliacDev.Utils
         /// 사유를 기록하지 않은 종료(Alt+F4·창 닫기)의 기본 사유. 로그 메시지에 그대로 노출되는 값이라 표기 규칙(공백 포함)에 맞춤: "end (Alt + F4)".
         /// </summary>
         public const string AltF4 = "Alt + F4";
-
-        /// <summary>
-        /// 로그 메시지에 그대로 노출되는 값이라 표기 규칙(공백 포함)에 맞춤: "end (Shutdown Scheduler)".
-        /// </summary>
-        public const string ShutdownScheduler = "Shutdown Scheduler";
 
         public static string Current { get; private set; } = AltF4;
 

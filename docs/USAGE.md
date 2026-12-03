@@ -244,9 +244,9 @@ _tcp.Send("S2\n");   // 줄 끝 문자는 붙이지 않으므로 장치가 줄 �
 
 `RootLifetimeScope`가 `AutoRestartWatchdog`를 자동으로 만들므로 씬 배치나 등록 코드, 현장 PC의 설치·작업 스케줄러 등록은 필요 없습니다. 앱이 시작할 때 감시 스크립트(`AutoRestartWatchdog.ps1`, `persistentDataPath`에 매번 새로 씀)를 창 없는 PowerShell로 띄우고, 감시 스크립트가 앱 프로세스를 지켜봅니다.
 
-- **종료 코드로 구분합니다.** 예약 종료(`ShutdownScheduler`)처럼 `QuitReason.Set(사유)`를 적고 `Application.Quit`으로 끝내면 종료 코드가 0이므로 다시 켜지지 않고 감시도 함께 끝납니다. 크래시(예: `0xC0000005`)와 `taskkill /F`처럼 프로세스를 바로 끝낸 경우(1)는 0이 아니므로 `restartDelaySeconds`초 뒤 같은 실행 파일과 인수로 다시 켭니다. 앱이 스스로 다시 켜져야 할 때는 아래 "프로젝트 코드에서 쓰기"의 `TryRequestRestart`를 씁니다. `Application.Quit(코드)`만 부르면 씬에 `ApiManagerBase`가 있거나 감시가 지켜보고 Alt+F4 재시작이 켜져 있을 때 그 코드가 아니라 Alt+F4와 같은 종료 코드로 끝납니다. 직접 0이 아닌 코드로 끝내려면 `QuitReason.Set(사유, 코드)`를 먼저 부릅니다.
+- **종료 코드로 구분합니다.** 프로젝트 코드가 `QuitReason.Set(사유)`를 적고 `Application.Quit`으로 끝내면 종료 코드가 0이므로 다시 켜지지 않고 감시도 함께 끝납니다. 크래시(예: `0xC0000005`)와 `taskkill /F`처럼 프로세스를 바로 끝낸 경우(1)는 0이 아니므로 `restartDelaySeconds`초 뒤 같은 실행 파일과 인수로 다시 켭니다. 앱이 스스로 다시 켜져야 할 때는 아래 "프로젝트 코드에서 쓰기"의 `TryRequestRestart`를 씁니다. `Application.Quit(코드)`만 부르면 씬에 `ApiManagerBase`가 있거나 감시가 지켜보고 Alt+F4 재시작이 켜져 있을 때 그 코드가 아니라 Alt+F4와 같은 종료 코드로 끝납니다. 직접 0이 아닌 코드로 끝내려면 `QuitReason.Set(사유, 코드)`를 먼저 부릅니다.
 - **Alt+F4도 다시 켭니다.** 사유를 적지 않은 종료(Alt+F4·창 닫기)는 종료 코드 76(`AltF4ExitCode`)으로 끝나 `restartDelaySeconds`초 뒤 다시 켜집니다. 점검하려고 앱을 끌 때는 `F` 키로 먼저 끕니다(화면 위쪽에 "... and Alt+F4 restart OFF" 표시). 그러면 Alt+F4가 종료 코드 0으로 끝나 다시 켜지지 않고, 앱을 다시 켜면 켜진 상태로 돌아갑니다. `F` 키(`WindowFocusRestorer`)가 없는 프로젝트(`ConfigureWindowFocus`를 빈 본문으로 override 등)는 끌 방법이 없으므로 Alt+F4를 다시 켜지 않습니다. `ConfigureInputBindings`에서 ToggleFocusRestore 바인딩을 지우면 끌 키 없이 Alt+F4 재시작이 켜지므로, 지우지 말고 다른 키로 바꿉니다. 프로젝트 코드가 일부러 앱을 끌 때는 `QuitReason.Set(사유)`를 먼저 부릅니다. 부르지 않고 `Application.Quit()`만 부르면 Alt+F4로 보고 다시 켭니다. Alt+F4 재시작으로 끝낼 때는 앱 로그에 "Closed with Alt+F4 ... while Alt+F4 restart is on"을 남깁니다. Windows가 종료·로그오프 중이면 종료를 미루지 않고 다시 켜지도 않습니다. Run In Background가 꺼진 프로젝트에서 포커스가 없을 때 창을 닫으면(작업 표시줄 등) 미룬 종료를 다시 끝낼 수 없으므로 다시 켜지 않고 끕니다. 씬마다 `RootLifetimeScope`를 상속한 스코프를 두는 구성에서는 새 스코프가 포커스 복구와 같이 켜진 상태로 시작합니다.
-- **서버 로그:** `ApiManagerBase`를 쓰면 감시가 다시 켠 실행은 시작 로그를 `start (auto restart)`로, 같은 날 사람이 다시 켠 실행은 `start (user restart)`로, 그날 처음 켠 실행은 `start`로 보냅니다. 종료 로그는 `end (Alt + F4)`·`end (Shutdown Scheduler)`처럼 사유를 괄호에 넣습니다.
+- **서버 로그:** `ApiManagerBase`를 쓰면 감시가 다시 켠 실행은 시작 로그를 `start (auto restart)`로, 같은 날 사람이 다시 켠 실행은 `start (user restart)`로, 그날 처음 켠 실행은 `start`로 보냅니다. 종료 로그는 `end (Alt + F4)`·`end (Monitor Reconnect)`처럼 사유를 괄호에 넣습니다.
 - **응답 없음:** 창이 Windows에 '응답 없음'으로 판정된 상태(메시지를 5초 넘게 처리하지 못함)가 `hangRestartSeconds`초 이어지면 강제로 끄고 다시 켭니다. 큰 씬·영상 로딩으로 잠깐 막혀도 걸리지 않도록 기본 30초이며, 0이면 이 감지를 끕니다. 강제로 끈 프로세스가 끝난 것을 확인한 뒤에만 다시 켜므로(끝나지 않으면 판정 시간 뒤 다시 강제 종료를 시도) Player Settings의 **Force Single Instance**와 부딪치지 않습니다.
 - **켜자마자 계속 끝나면** 앱이 60초 안에 끝나는 일이 이어질 때 두 번째부터 재시작 간격을 두 배씩 늘립니다(5초 → 10초 → 20초 …, 최대 10분). 크래시마다 Unity가 덤프를 남기므로 설정 오류 등으로 시작하자마자 죽는 상태에서 디스크가 차지 않게 하기 위함입니다. 60초 넘게 실행되면 간격이 원래대로 돌아옵니다.
 - Windows가 종료·로그오프 중이면 다시 켜지 않습니다.
@@ -270,7 +270,7 @@ _tcp.Send("S2\n");   // 줄 끝 문자는 붙이지 않으므로 장치가 줄 �
 | `WasRestarted` / `RestartReason` | 이번 실행이 감시가 다시 켠 실행인지와 그 이유(`"exit code -1073741819 (0xC0000005)"`, `"not responding for 30s"`, `"restart requested by the app (exit code 75)"`, `"closed with Alt+F4 (exit code 76)"`). 다시 켠 실행이 아니면 false / null |
 | `IsWatching` | 감시가 지금 이 앱을 지켜보는지. 감시를 띄운 직후 감시가 앱을 잡을 때까지(보통 몇 초), 꺼져 있거나 에디터이거나 감시 실행에 실패했거나 감시가 끝났으면 false |
 | `WaitUntilWatchingAsync(token)` | 감시를 띄울지와 띄운 감시가 지켜보기 시작했는지가 정해질 때까지 기다린 뒤 `IsWatching`을 돌려줌. `ConfigureAutoRestart`를 빈 본문으로 override하면 끝나지 않으므로 시간 제한 토큰을 넘김. 토큰이 취소되면 `OperationCanceledException`이고, 그 뒤 코드는 취소가 일어난 스레드에서 이어지므로 시간 제한은 `CancelAfterSlim`(PlayerLoop에서 취소)으로 검 |
-| `TryRequestRestart(reason)` | 감시가 지켜보고 있으면 종료 코드 75(`RestartRequestedExitCode`)로 끝내 `restartDelaySeconds`초 뒤 다시 켜지게 하고 true. 지켜보고 있지 않거나 다른 종료(예약 종료·Alt+F4)가 이미 진행 중이면 끄지 않고 false. 종료 로그에는 `end ({reason})`로 남음 |
+| `TryRequestRestart(reason)` | 감시가 지켜보고 있으면 종료 코드 75(`RestartRequestedExitCode`)로 끝내 `restartDelaySeconds`초 뒤 다시 켜지게 하고 true. 지켜보고 있지 않거나 다른 종료(`QuitReason.Set`으로 사유를 적은 종료·Alt+F4)가 이미 진행 중이면 끄지 않고 false. 종료 로그에는 `end ({reason})`로 남음 |
 
 ```csharp
 // 예: 모니터가 다시 연결되면 앱을 다시 켜서 해상도를 새로 잡음. 앱 시작 직후에도 부를 수 있으면 먼저 감시 결과를 기다림.
@@ -288,16 +288,6 @@ if (!isCanceled && isWatching && !AutoRestartWatchdog.WasRestarted)
 ```
 
 앱이 60초 안에 다시 요청하는 일이 이어지면 크래시와 같이 재시작 간격을 두 배씩 늘립니다. 프로젝트가 직접 `Application.wantsToQuit`에서 false를 돌려 종료를 취소(확인 창 등)한다면 취소할 때 `QuitReason.Clear()`를 부릅니다. 부르지 않으면 종료가 진행 중인 상태로 남아 `TryRequestRestart`가 계속 false를 돌려주고, 이후 종료의 종료 코드도 의도와 달라집니다(예: `ApiManagerBase`가 있으면 `F`로 끈 뒤 Alt+F4로 꺼도 다시 켜지고, 없으면 `F`를 켜 둔 Alt+F4도 다시 켜지지 않음).
-
-## 예약 종료 (ShutdownScheduler)
-
-`StreamingAssets/ShutdownSettings.json`(`Settings.json`과 별개 파일)에 적은 시각이 되면 Windows `shutdown` 명령으로 PC 종료를 예약하고 앱을 정상 종료합니다. 씬에 `ShutdownScheduler`를 두면 `RootLifetimeScope`가 자동으로 찾아 등록하고, 두지 않으면 동작하지 않습니다.
-
-- 예정 시각은 기본 15초마다 확인합니다(인스펙터의 `checkIntervalSeconds`). 시각이 되면 `BeforeShutdownEvent`를 발행하므로, 페이드아웃 같은 마무리는 이 이벤트를 구독해 연결합니다.
-- 요일별 기본 스케줄이 있고, `dateOverrides`에 등록한 날짜는 그날의 요일 스케줄 대신 적용됩니다.
-- `shutdownArguments`가 비어 있으면 `-s -f -t 45`(45초 뒤 강제 종료)를 씁니다. 지연 시간은 종료 로그를 보낼 여유입니다.
-- 예정 시각이 지난 뒤에 앱을 켜면 그날은 건너뜁니다. 켜자마자 다시 꺼지는 것을 막기 위함입니다.
-- 파일은 `Tools > Build Shutdown Scheduler Exe`로 만든 편집 도구로 고칩니다. 메뉴를 실행하면 도구를 게시해 현재 프로젝트의 `StreamingAssets`로 복사하며, 약 150MB라 git에 커밋하지 않습니다. 파일 형식과 앱이 멈췄을 때를 대비한 작업 스케줄러 백업은 `Tools~/ShutdownScheduleEditor/README.md`를 참고하세요.
 
 ## 단축키 (기본 제공)
 
@@ -344,20 +334,9 @@ public class GameLifetimeScope : RootLifetimeScope
 
 ### 빌드와 보관 (Build > Windows Build)
 
-`Windows Build`에는 하위 메뉴가 둘 있습니다. Unity 메뉴는 하위 메뉴가 있는 항목을 누를 수 없으므로 둘 중 하나를 고릅니다.
+Build Settings의 씬 목록과 **Development Build** 설정으로 Windows 64비트 빌드를 프로젝트의 `Build/` 폴더(`<Product Name>.exe`)에 만들고, 성공하면 이어서 아래를 합니다. 이전 빌드의 파일이 섞이지 않도록 빌드 전에 `Build/` 폴더를 비우므로, 이 폴더에는 다른 파일을 두지 않습니다(빌드한 앱이 실행 중이라 비우지 못하면 알리고 멈춥니다).
 
-| 메뉴 | 빌드 결과물 |
-|---|---|
-| `With Shutdown Scheduler` | `StreamingAssets`의 파일을 그대로 넣습니다. |
-| `Without Shutdown Scheduler` | 결과물의 `<Product Name>_Data/StreamingAssets/`에서 `ShutdownSettings.json`, `ShutdownScheduleEditor.exe`, `ShutdownBackupGuard.ps1`, `ShutdownBackup.log`를 지웁니다(있는 것만). |
-
-- 제외 빌드는 프로젝트의 `Assets/StreamingAssets/` 원본을 건드리지 않습니다. 보관·복사보다 먼저 지우며, 지우지 못하면 오류 로그를 남기고 보관·복사를 하지 않습니다(`Build/` 폴더에는 스케줄러 파일이 남아 있을 수 있습니다).
-- 앱 코드의 `ShutdownScheduler`는 그대로 들어가지만, 시간표 파일이 없어 시작할 때 `JSON file not found` 경고를 남기고 아무것도 하지 않습니다.
-- 작업 스케줄러 백업을 등록해 둔 PC의 폴더를 제외 빌드로 바꾸면 백업 스크립트가 없어지고 등록한 작업(`shutdown-backup`)만 남아 실패합니다. 먼저 편집 도구에서 **작업 스케줄러 백업 삭제**를 하세요.
-
-두 빌드 모두 Build Settings의 씬 목록과 **Development Build** 설정으로 Windows 64비트 빌드를 프로젝트의 `Build/` 폴더(`<Product Name>.exe`)에 만들고, 성공하면 이어서 아래를 합니다. 이전 빌드의 파일이 섞이지 않도록 빌드 전에 `Build/` 폴더를 비우므로, 이 폴더에는 다른 파일을 두지 않습니다(빌드한 앱이 실행 중이라 비우지 못하면 알리고 멈춥니다).
-
-1. **빌드 보관 폴더**가 정해져 있으면 `<보관 폴더>/<프로젝트 폴더 이름>/<YYMMDD>-<N>/`에 버전 관리용 zip(`<프로젝트 폴더 이름>_v<bundleVersion>.zip`)과 `BuildInfo.txt`(버전, 빌드 시각과 그날 몇 번째 빌드인지, git 브랜치·커밋, 커밋하지 않은 변경이 있었는지, 종료 스케줄러 포함 여부. git 값은 빌드 전에 읽음)를 둡니다. zip 이름은 두 빌드가 같으므로 어느 빌드인지는 `BuildInfo.txt`로 구분합니다. N은 그날 몇 번째로 보관한 빌드인지이며(예: `261103-1`, `261103-2`), 빌드마다 새 폴더를 만들어 이전 보관본을 덮어쓰지 않습니다.
+1. **빌드 보관 폴더**가 정해져 있으면 `<보관 폴더>/<프로젝트 폴더 이름>/<YYMMDD>-<N>/`에 버전 관리용 zip(`<프로젝트 폴더 이름>_v<bundleVersion>.zip`)과 `BuildInfo.txt`(버전, 빌드 시각과 그날 몇 번째 빌드인지, git 브랜치·커밋, 커밋하지 않은 변경이 있었는지. git 값은 빌드 전에 읽음)를 둡니다. N은 그날 몇 번째로 보관한 빌드인지이며(예: `261103-1`, `261103-2`), 빌드마다 새 폴더를 만들어 이전 보관본을 덮어쓰지 않습니다.
 2. **복사 폴더**가 정해져 있고 그 폴더가 있으면(드라이브가 연결돼 있으면) '빌드 뒤 복사' 설정에 따라 묻거나 바로 `<복사 폴더>/<프로젝트 폴더 이름>/`에 빌드 폴더를 압축 없이 복사합니다(현장 PC로 옮길 빌드, 항상 최신 빌드만 둠). 복사 전에 `<복사 폴더>/<프로젝트 폴더 이름>/`을 비우므로 그 폴더에 따로 넣어 둔 파일도 지워집니다. 다른 프로그램이 그 폴더의 파일을 쓰고 있어 비우지 못하면 복사하지 않고 오류 로그를 남깁니다. 묻는 창(**Copy Build**)에서 **Don't ask again**을 체크하면 누른 버튼(**Copy** / **Skip**)에 따라 '항상 복사'나 '복사 안 함'으로 바뀝니다. 보관이 실패해도 복사는 합니다.
 
 Unity가 함께 만드는 현장에 보내면 안 되는 폴더(`*_BurstDebugInformation_DoNotShip`, IL2CPP의 `*_BackUpThisFolder_ButDontShipItWithYourGame`)는 zip과 복사에서 모두 뺍니다.

@@ -130,6 +130,5 @@ InitTestScene*.unity*
 
 # ---- Project-specific ----
 
-# Template is a UPM package repository (Runtime/, Editor/, Tests/, Tools~/), not a Unity project.
+# Template is a UPM package repository (Runtime/, Editor/, Tests/), not a Unity project.
 # The /Assets/... rules above match nothing here; they are kept so every repository shares one base.
-# Tools~/ShutdownScheduleEditor/.gitignore re-includes its hand-written .csproj (excluded by *.csproj above).

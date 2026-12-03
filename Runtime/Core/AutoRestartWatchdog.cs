@@ -18,7 +18,7 @@ namespace HuliacDev.Core
     /// <summary>
     /// 앱이 크래시·강제 종료·응답 없음·Alt+F4로 끝나면 다시 실행하는 감시 스크립트(PowerShell)를 앱 시작 시 띄우는 서비스(Windows 스탠드얼론 빌드 전용).
     /// <para>
-    /// 감시 스크립트는 앱 프로세스가 끝나기를 기다렸다가 종료 코드를 봄. ShutdownScheduler처럼 QuitReason.Set으로 사유를 적고
+    /// 감시 스크립트는 앱 프로세스가 끝나기를 기다렸다가 종료 코드를 봄. 프로젝트 코드가 QuitReason.Set으로 사유를 적고
     /// Application.Quit으로 끝내면 종료 코드가 0이므로, 일부러 끈 것으로 보고 다시 실행하지 않고 감시도 함께 끝냄.
     /// 크래시(접근 위반 0xC0000005 등)와 taskkill /F처럼 프로세스를 바로 끝낸 경우(1)는 앱 코드가 실행될 기회가 없어 QuitReason으로는
     /// 구분할 수 없지만 종료 코드가 0이 아니므로 다시 실행함. 창이 Windows에 '응답 없음'으로 판정된 상태가 정해진 시간 넘게
@@ -419,8 +419,8 @@ while ($true) {
         /// 감시가 이 앱을 지켜보고 있으면 RestartRequestedExitCode로 앱을 끝내고 true를 돌려줌. 감시가 restartDelaySeconds초 뒤
         /// 앱을 다시 켜며, 다시 켠 앱의 RestartReason은 "restart requested by the app (exit code 75)"임.
         /// 지켜보고 있지 않으면 끝내지 않고 false를 돌려줌(끝내면 다시 켜 줄 감시가 없어 앱이 꺼진 채 남기 때문).
-        /// 다른 종료(예약 종료, Alt+F4)나 앞서 받아들인 재시작 요청이 이미 진행 중이어도(QuitReason.IsQuitRequested)
-        /// false를 돌려줌. 이때 false는 "감시가 없다"는 뜻이 아니므로 호출부가 따로 Application.Quit을 부르지 말 것. 반대로 요청 뒤 예약 종료가 들어오면 그쪽이 종료 코드를 0으로 되돌려 그 종료가 이김.
+        /// 다른 종료(QuitReason.Set으로 사유를 적은 종료, Alt+F4)나 앞서 받아들인 재시작 요청이 이미 진행 중이어도(QuitReason.IsQuitRequested)
+        /// false를 돌려줌. 이때 false는 "감시가 없다"는 뜻이 아니므로 호출부가 따로 Application.Quit을 부르지 말 것. 반대로 요청 뒤 QuitReason.Set(reason)으로 끄는 종료가 들어오면 그쪽이 종료 코드를 0으로 되돌려 그 종료가 이김.
         /// <para>
         /// reason은 ApiManagerBase 종료 로그에 "end ({reason})"로 남음. 끝내는 경로는 Application.Quit과 같아
         /// ApiManagerBase가 종료 로그를 보낸 뒤 이 종료 코드로 끝냄. 앱이 60초 안에 다시 요청하면 감시가 간격을 두 배씩 늘림.
@@ -776,7 +776,7 @@ while ($true) {
         private static bool OnWantsToQuit()
         {
             // 미룬 종료를 다시 끝내기 전에 들어온 종료 요청(창 닫기 연타 등)도 미룸. 그대로 보내면 종료 코드 0으로 끝나 다시 켜지지 않음.
-            // 그사이 들어온 예약 종료도 QuitNextFrameAsync가 그 종료 코드(0)로 대신 끝냄.
+            // 그사이 사유를 적고 들어온 종료도 QuitNextFrameAsync가 그 종료 코드(0)로 대신 끝냄.
             if (_isDeferringAltF4Quit) return false;
             if (QuitReason.IsQuitRequested) return true;
 
@@ -791,7 +791,7 @@ while ($true) {
 
         /// <summary>
         /// 종료 처리기 안에서 바로 다시 끝내지 않도록 한 프레임 뒤 QuitReason.ExitCode로 끝냄(ApiManagerBase와 같은 이유).
-        /// 그사이 예약 종료가 사유를 적으면 그 종료 코드(0)로 끝남.
+        /// 그사이 프로젝트 코드가 QuitReason.Set(reason)으로 사유를 적으면 그 종료 코드(0)로 끝남.
         /// </summary>
         private static async UniTaskVoid QuitNextFrameAsync()
         {

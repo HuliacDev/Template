@@ -21,8 +21,6 @@ namespace HuliacDev.App
 
     public struct InactivityTimeoutEvent { }
 
-    public struct BeforeShutdownEvent { }
-
     public struct MoveIdleEvent { }
 
     /// <summary>
@@ -164,7 +162,6 @@ namespace HuliacDev.App
             RegisterIfPresentInScene<ArduinoManager>(builder);
             RegisterIfPresentInScene<ApiManagerBase>(builder);
             RegisterIfPresentInScene<InactivityTimer>(builder);
-            RegisterIfPresentInScene<ShutdownScheduler>(builder);
         }
 
         /// <summary>
@@ -306,7 +303,6 @@ namespace HuliacDev.App
             MessagePipeOptions options = builder.RegisterMessagePipe();
             builder.RegisterMessageBroker<InspectorEvent>(options);
             builder.RegisterMessageBroker<InactivityTimeoutEvent>(options);
-            builder.RegisterMessageBroker<BeforeShutdownEvent>(options);
             builder.RegisterMessageBroker<MoveIdleEvent>(options);
             builder.RegisterMessageBroker<ExternalApiCallEvent>(options);
             builder.RegisterMessageBroker<ExternalApiReturnEvent>(options);
