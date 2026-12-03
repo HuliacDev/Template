@@ -4,6 +4,18 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-03 15:00] Claude → Antigravity + 서브에이전트 · M 키 커서 표시 상태 알림 (feat/cursor-toggle-status)
+- 요청: 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려움. 커서를 가운데 고정하는 방법은 터치 입력에 영향이 있을 수 있어, 대신 상태를 화면에 표시하기로 함.
+- 변경: `GameManagerBase.ToggleCursorVisibility` 가 누를 때마다 `StatusMessageOverlay` 로 `Mouse cursor SHOWN`(초록)·`HIDDEN`(빨강)을 2초 표시하고 Information 로그를 남김. 오버레이는 처음 누를 때 만들고 `OnDestroy` 에서 지움. 메서드를 `internal` 로 바꾸고 `GameManagerCursorToggleTests` 2건 추가. 버전 26.12.3-2.
+- Claude 확인: 0_Startup을 `file:../../Template`·`testables` 로 잠시 바꿔 batchmode PlayMode 실행(GameManager·WindowFocusRestorer 테스트 13/13 통과, 컴파일 오류 없음). 처음 실행에서 파괴 테스트가 실패함: 0_Startup의 LifetimeScope 프리팹에 실제 GameManager가 있어 테스트 매니저가 `SingletonGuard` 에서 중복으로 판정돼 먼저 파괴됨 → 테스트 매니저의 `Awake` 를 비워 고침. manifest·lock은 원래대로 되돌림. 실제 빌드에서 `M` 키를 눌러 보는 확인은 하지 않음.
+- 교차 검증 (agy gemini-4-neon-high + 서브에이전트, 코드 1묶음):
+  - 오버레이 생성·재사용·파괴, 키 입력 시 GC 할당 → 둘 다 통과(문구는 상수 문자열)
+  - 테스트가 통과·실패를 가르는지 → 둘 다 통과로 봤으나 소비 프로젝트에 GameManager가 먼저 떠 있는 경우는 둘 다 놓침(위 테스트 실행에서 발견해 고침)
+  - 필드 순서·주석 → 둘 다 통과, `StatusMessageOverlay` summary의 사용처에 `GameManagerBase` 가 빠졌다는 지적 → 고침
+- 서브에이전트 (문서 1묶음): CHANGELOG 형식·Breaking 아님(`private` → `internal`), 버전·README·TODO 일치, 프로젝트 이름·개인 경로 없음 → 통과
+- 서브에이전트 (수정분 재확인): 빈 `Awake` 가 테스트 의도를 유지하고 실제 GameManager의 정적 상태를 건드리지 않음(`Release(false)`) → 통과. 새 summary가 실패 결과를 다르게 적었다는 지적 → 문구 고침
+- 남은 것: 한 번도 켜지지 않은 매니저가 입력을 받은 뒤 파괴되면 `OnDestroy` 가 불리지 않아 오버레이가 남을 수 있음(입력 구독 해제도 같은 전제라 기존 구조대로 둠).
+
 ### [2026-12-03 14:35] Claude · .gitignore 공통 부분을 0_Startup에 맞춤 (chore/sync-gitignore)
 - 요청: 0_Startup에서 종료 스케줄러 편집 도구 규칙을 지웠으므로(HuliacDev/0_Startup#21) Template `.gitignore` 공통 부분도 맞춤.
 - 변경: 공통 부분을 0_Startup `.gitignore` 와 같게 복사. 편집 도구 exe 규칙 삭제, 그동안 빠져 있던 IDE·OS 생성 파일 규칙(0_Startup #20) 추가. Project-specific 칸은 그대로.

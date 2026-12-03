@@ -15,6 +15,11 @@ namespace HuliacDev.Core
     /// <summary> 게임 매니저 베이스 클래스. </summary>
     public abstract class GameManagerBase : MonoBehaviour
     {
+        // 커서 토글 표시 문구. 보임·숨김을 한눈에 구분하도록 상태 단어에 IMGUI 리치 텍스트 색을 입힘(로그에는 넣지 않음).
+        // 상수로 두어 키를 누를 때 문자열을 새로 만들지 않음.
+        private const string CursorShownMessage = "Mouse cursor <color=#5BD75B>SHOWN</color>";
+        private const string CursorHiddenMessage = "Mouse cursor <color=#FF5A5A>HIDDEN</color>";
+
         [SerializeField] private Reporter.Reporter reporter;
         [SerializeField] private GameObject inspectorContainer;
         
@@ -25,6 +30,7 @@ namespace HuliacDev.Core
         private AppSettingsProvider _settingsProvider;
 
         private TemplateInputActions _inputActions;
+        private StatusMessageOverlay _cursorStatusOverlay;
         private bool _ownsInputActions;
 
         // 중복 생성되어 파괴되는 객체가 정적 플래그를 건드리는 것을 막기 위한 인스턴스 확인 변수
@@ -108,6 +114,13 @@ namespace HuliacDev.Core
                     _inputActions.Dispose();
                 }
                 _inputActions = null;
+            }
+
+            // 오버레이는 씬을 넘어 유지되도록 만들었으므로, 매니저가 사라질 때 함께 파괴해야 남지 않음.
+            if (_cursorStatusOverlay)
+            {
+                Destroy(_cursorStatusOverlay.gameObject);
+                _cursorStatusOverlay = null;
             }
         }
 
@@ -268,11 +281,29 @@ namespace HuliacDev.Core
         }
         
         /// <summary>
-        /// 마우스 커서의 표시 여부를 토글함.
+        /// 마우스 커서의 표시 여부를 토글하고, 바뀐 상태를 화면 위쪽에 잠깐 표시하며 로그에 남김.
+        /// 원격 제어 프로그램으로 보면 커서가 실제 화면과 다르게 그려질 수 있어, 키를 누른 결과를 화면 글자로 확인하게 함.
         /// </summary>
-        private void ToggleCursorVisibility()
+        internal void ToggleCursorVisibility()
         {
-            Cursor.visible = !Cursor.visible;
+            bool isVisible = !Cursor.visible;
+            Cursor.visible = isVisible;
+
+            if (!_cursorStatusOverlay)
+            {
+                _cursorStatusOverlay = StatusMessageOverlay.Create("CursorStatusOverlay");
+            }
+
+            if (isVisible)
+            {
+                _cursorStatusOverlay.Show(CursorShownMessage);
+                if (_logger != null) _logger.ZLogInformation($"[GameManagerBase] Mouse cursor shown by the ToggleMouse key.");
+            }
+            else
+            {
+                _cursorStatusOverlay.Show(CursorHiddenMessage);
+                if (_logger != null) _logger.ZLogInformation($"[GameManagerBase] Mouse cursor hidden by the ToggleMouse key.");
+            }
         }
 
         /// <summary>

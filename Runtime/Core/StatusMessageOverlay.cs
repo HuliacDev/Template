@@ -4,7 +4,7 @@ namespace HuliacDev.Core
 {
     /// <summary>
     /// 운영자 단축키로 바뀐 상태를 화면 위쪽에 잠깐 보여 주는 IMGUI 오버레이.
-    /// 씬·프리팹 배치 없이 코드로 만들어 쓰며(WindowFocusRestorer), 표시 시간이 지나면 컴포넌트를 꺼 OnGUI가 더 불리지 않게 함.
+    /// 씬·프리팹 배치 없이 코드로 만들어 쓰며(WindowFocusRestorer, GameManagerBase), 표시 시간이 지나면 컴포넌트를 꺼 OnGUI가 더 불리지 않게 함.
     /// IMGUI는 Screen Space Overlay 캔버스(SystemCanvas 포함)보다 나중에 그려지므로 다른 UI에 가려지지 않음.
     /// </summary>
     internal sealed class StatusMessageOverlay : MonoBehaviour
