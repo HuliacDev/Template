@@ -23,6 +23,8 @@ Runtime/
 ├─ UI/         UIManager · SoundManager · VideoManager · FadeManager
 ├─ Utils/      SingletonGuard<T> · JsonLoader · ConsecutiveClickCounter · SystemCanvas
 │              LogRetentionService  — 로그 파일 회전 및 만료 정리
+├─ Video/      MoviePlayer          — 영상 열기·재생·프레임 탐색·이벤트 (백엔드 교체식, 설계는 VIDEO_DESIGN.md)
+│              MovieRawImage · MovieToMaterial · MovieToRenderTexture — 화면 출력
 └─ ThirdParty/ RuntimeInspector · LogViewer(Reporter)
 Editor/
 ├─ PackageUpdater          — Tools > Update Stack Packages (스택 UPM 패키지와 NuGet 업데이트)
@@ -46,6 +48,8 @@ Tests/
 | | `FadeManager` | 화면 페이드 인/아웃(DOTween/UniTask), 커스텀 색상(`Color? color`) 및 `SortingOrder` 제어 |
 | | `SoundManager` | BGM/SFX 비동기 재생, 미리 불러오기(`PreloadAsync`), 마스터/BGM/SFX 개별 볼륨 및 음소거(`Mute`), DOTween 페이드 충돌 방어 |
 | | `VideoManager` | 비디오 비동기 프리로드/재생(`PrepareAndPlayAsync`는 재생을 시작했는지 bool로 돌려줌), 무음 배경 영상의 멈칫 없는 반복(`PlaySeamlessLoopAsync`), 고아 RenderTexture 메모리 최적 해제 ($O(N+M)$) |
+| **Video** | `MoviePlayer` | 영상 열기(`OpenAsync`, StreamingAssets 기준 상대 경로)·재생·멈춤·배속·음량, 프레임 단위 탐색(`SeekToFrameAsync`는 그 프레임 그림이 올라온 뒤 끝남), 지금 보이는 그림의 프레임 번호(`CurrentFrame`), 상태(`State`)·이벤트(`Events`) R3 노출. 지금은 Unity `VideoPlayer` 백엔드만 있고 FFmpeg 백엔드를 더할 예정([VIDEO_DESIGN.md](VIDEO_DESIGN.md)) |
+| | `MovieRawImage` · `MovieToMaterial` · `MovieToRenderTexture` | 재생기 텍스처를 RawImage·머티리얼 속성·RenderTexture로 내보냄. 위아래 뒤집힘을 바로잡고, RenderTexture는 새 그림이 올라올 때만 복사 |
 | **Network** | `NetworkStatusService` | R3 기반 실시간 네트워크 도달성/끊김/복구 모니터링, Windows의 인터넷 판정 반영 (오프라인 키오스크 초기 알림 억제) |
 | | `ApiManagerBase` | 시작/종료/비활동/외부 API 호출 이력 사내 서버 전송 추상 베이스 클래스 |
 | | `ApiRetryUtil` | 고정 간격 재시도 및 소켓/DNS 네트워크 예외 격리를 지원하는 WebRequest 안정적 재시도, 응답 본문 반환(`GetTextWithRetryAsync`), 인터넷이 없으면 전송 생략 |

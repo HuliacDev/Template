@@ -30,6 +30,7 @@ Runtime/
 ├─ Prefabs/     SystemCanvas(런타임 인스펙터)
 ├─ UI/          UIManager, SoundManager, VideoManager, FadeManager
 ├─ Utils/       JsonLoader, ConsecutiveClickCounter, SingletonGuard, LogRetentionService
+├─ Video/       MoviePlayer(영상 재생기), MovieRawImage, MovieToMaterial, MovieToRenderTexture
 └─ ThirdParty/  RuntimeInspector, LogViewer(Reporter)
 Editor/         스택 패키지 업데이트, Windows 빌드·보관 메뉴와 설정
 Tests/Runtime/  PlayMode 테스트

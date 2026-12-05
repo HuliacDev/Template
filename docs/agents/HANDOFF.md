@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-06 06:40] Claude → Antigravity + 서브에이전트 · 영상 재생기 1단계: 공통 API + Unity VideoPlayer 백엔드 (feat/video-player)
+- 요청: AVPro를 참고한 사내 영상 재생기를 Template에 넣음(FFmpeg 네이티브 DLL까지 단계별로 진행). 1단계는 공통 API와 대비용 Unity `VideoPlayer` 백엔드.
+- 변경: `HuliacDev.Video` 의 `MoviePlayer`(열기·재생·탐색·상태·알림), 출력 3종(`MovieRawImage`·`MovieToMaterial`·`MovieToRenderTexture`), `IMovieBackend`·`UnityVideoBackend`, 프레임 번호를 그린 시험 영상과 `MoviePlayerTests` 18건, 설계 `docs/VIDEO_DESIGN.md`·USAGE 절. 버전 26.12.6-1.
+- Claude 확인: `file:` 로 연결한 검증 프로젝트에서 batchmode PlayMode 전체 232건을 마지막 수정 뒤 두 번 연속 통과. 제한 없는 수천 fps batchmode에서는 `frameReady` 번호와 VideoPlayer 텍스처 내용이 2초 넘게 어긋나는 것을 확인했고(60fps로 묶으면 재현 안 됨), 시험은 60fps로 묶어 돌림. "60 탐색 직후 Stop" 시험으로 VideoPlayer가 뒤 탐색 요청을 버리는 것을 찾아 탐색을 한 번에 하나만 보내도록 고침. 실제 프로젝트 화면 확인은 하지 않음.
+- 교차 검증 (agy gemini-4-neon + 서브에이전트, 코어 묶음): 1차에서 둘 다 열기·닫기 재진입(Closing 구독자 재귀), 시간 초과 뒤 상태, 겹친 탐색, 취소 선검사, 끝난 뒤 Play 되감기를 지적 → 고침. 재확인 1~3차에서 agy가 Closing·Opening 알림 중 재진입(상태 고착·백엔드 누수), 오류 뒤 콜백이 Error를 덮음, `Stop` 이 기다리던 탐색을 끊지 못함, 오류 뒤 취소가 Error를 덮음, 시간 초과 Dispose 예외를 지적 → 모두 고치고 재진입 시험 2건 추가. 4차에서 Closing 알림 중 다시 부른 Close를 '백엔드 만들기 전 Opening'으로 오인함·Opening 중 닫기의 경로가 남음 → `_closingVersion` 으로 구분하고 경로를 지움, 시험 1건 추가. 5차 재확인 통과.
+- 서브에이전트 (Unity 백엔드·출력·시험 묶음): `VideoPlayer.frame` 이 텍스처보다 먼저 바뀜 → `frameReady` 번호 사용, 탐색 대기를 Update 횟수에서 시간으로, 늦은 seekCompleted가 새 탐색에 섞임·연속 탐색이 버려짐 → seekCompleted 전에는 다음 탐색을 기다림, 같은 프레임 탐색 즉시 완료 조건 강화, RenderTexture 추가 복사를 시간으로, 시험 주석·TearDown 순서 → 모두 고침. 재확인에서 앞 지적 해결 통과. 남은 낮음 지적(1.5초 넘는 느린 탐색이 다시 겹침, 같은 프레임 재요청, FFmpeg 백엔드에도 걸리는 추가 복사) → VideoPlayer 쪽 완료 대기를 3초로, 같은 목표는 다시 보내지 않음, 추가 복사는 Unity 백엔드만. 다른 백엔드 콜백 거르기(`source` 비교)와 할당 없음은 통과.
+- agy (문서 묶음): 설계 문서의 오류 알림 이름, 색 변환 주체, HAP 단계 표기, `Auto` 순서, 임시 이름 항목, USAGE 예시가 구현과 다름 → 고침. 공개 저장소 민감 정보 없음, 버전 일치 → 통과.
+- 남은 것: Unity 백엔드는 근사(가까운 프레임, 부하가 크면 텍스처가 번호보다 늦게 바뀜). `Fail` 의 상태 알림 구독자가 다시 열어도 그 뒤 Error 알림은 나감(기존 구조라 둠). FFmpeg 백엔드(2단계)는 다음 PR.
+
 ### [2026-12-03 15:00] Claude → Antigravity + 서브에이전트 · M 키 커서 표시 상태 알림 (feat/cursor-toggle-status)
 - 요청: 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려움. 커서를 가운데 고정하는 방법은 터치 입력에 영향이 있을 수 있어, 대신 상태를 화면에 표시하기로 함.
 - 변경: `GameManagerBase.ToggleCursorVisibility` 가 누를 때마다 `StatusMessageOverlay` 로 `Mouse cursor SHOWN`(초록)·`HIDDEN`(빨강)을 2초 표시하고 Information 로그를 남김. 오버레이는 처음 누를 때 만들고 `OnDestroy` 에서 지움. 메서드를 `internal` 로 바꾸고 `GameManagerCursorToggleTests` 2건 추가. 버전 26.12.3-2.
