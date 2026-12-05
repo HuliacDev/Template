@@ -108,6 +108,29 @@ namespace HuliacDev.Video
     }
 
     /// <summary>
+    /// 재생 통계(MoviePlayer.Statistics). 영상을 열 때와 ResetStatistics에서 0으로 돌아가고, 닫은 뒤에도 남음(초당 그림 수는 0).
+    /// </summary>
+    public readonly struct MovieStatistics
+    {
+        /// <summary>재생 중에 Texture에 올라온 새 그림 수.</summary>
+        public readonly long PresentedFrames;
+        /// <summary>재생 중에 앞으로 넘어가며 보이지 않고 건너뛴 프레임 수. 탐색·반복으로 옮긴 것은 넣지 않음. 배속이 화면 주사율보다 빠르면 원래 늘어남.</summary>
+        public readonly long SkippedFrames;
+        /// <summary>재생 중 최근 1초 동안 초당 올라온 그림 수. 재생하지 않으면 0.</summary>
+        public readonly double MeasuredFrameRate;
+
+        /// <summary>
+        /// 통계 값으로 만듦.
+        /// </summary>
+        public MovieStatistics(long presentedFrames, long skippedFrames, double measuredFrameRate)
+        {
+            PresentedFrames = presentedFrames;
+            SkippedFrames = skippedFrames;
+            MeasuredFrameRate = measuredFrameRate;
+        }
+    }
+
+    /// <summary>
     /// 백엔드 텍스처를 화면에 그릴 때 필요한 정보(픽셀 형식, 위아래 뒤집힘, 알파 유무).
     /// </summary>
     public readonly struct MovieTextureLayout
