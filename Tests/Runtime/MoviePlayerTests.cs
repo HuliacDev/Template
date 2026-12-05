@@ -12,12 +12,14 @@ using HuliacDev.Video;
 namespace HuliacDev.Tests
 {
     /// <summary>
-    /// MoviePlayer와 Unity VideoPlayer 백엔드의 열기·재생·탐색·끝남·출력 검증.
+    /// MoviePlayer의 열기·재생·탐색·끝남·출력 검증. 백엔드(Unity VideoPlayer, FFmpeg)마다 같은 시험을 돌린다.
     /// <para>
     /// 시험 영상(Tests/Runtime/Media~/frame_index_h264.mp4)은 프레임마다 번호를 막대 8개로 그려 넣어, 텍스처를 읽으면
     /// 지금 보이는 그림의 프레임 번호를 알 수 있다. CurrentFrame이 "보이는 그림 기준"인지는 이 값과 비교해 확인한다.
     /// </para>
     /// </summary>
+    [TestFixture(MovieBackendKind.UnityVideo)]
+    [TestFixture(MovieBackendKind.Ffmpeg)]
     public class MoviePlayerTests
     {
         private const string MediaFolder = "Packages/com.huliacdev.template/Tests/Runtime/Media~";
@@ -35,8 +37,20 @@ namespace HuliacDev.Tests
         private GameObject _go;
         private MoviePlayer _player;
         private System.IDisposable _subscription;
+        private readonly MovieBackendKind _backend;
         private int _savedTargetFrameRate;
         private int _savedVSyncCount;
+
+        /// <summary>
+        /// 시험할 백엔드를 받음.
+        /// </summary>
+        public MoviePlayerTests(MovieBackendKind backend)
+        {
+            _backend = backend;
+        }
+
+        // Unity VideoPlayer 백엔드는 근사 탐색이라 한 프레임 차이까지 허용하고, FFmpeg 백엔드는 정확해야 함.
+        private int FrameTolerance => _backend == MovieBackendKind.Ffmpeg ? 0 : 1;
 
         /// <summary>
         /// 재생기를 만들고 알림을 모음. 프레임은 실제 화면처럼 60fps로 묶음.
@@ -45,8 +59,11 @@ namespace HuliacDev.Tests
         [SetUp]
         public void SetUp()
         {
+            // Ignore 해도 TearDown 이 돌므로 되돌릴 값을 먼저 저장함.
             _savedTargetFrameRate = Application.targetFrameRate;
             _savedVSyncCount = QualitySettings.vSyncCount;
+            if (_backend == MovieBackendKind.Ffmpeg && !FfmpegNative.IsAvailable) Assert.Ignore(FfmpegNative.UnavailableReason);
+
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             _go = new GameObject("MoviePlayerTests");
@@ -74,7 +91,7 @@ namespace HuliacDev.Tests
         public IEnumerator 없는_파일을_열면_false와_오류를_남긴다() => UniTask.ToCoroutine(async () =>
         {
             LogAssert.ignoreFailingMessages = true;
-            bool opened = await _player.OpenAsync(Path.Combine(GetMediaFolder(), "missing.mp4"), null, CancellationToken.None)
+            bool opened = await _player.OpenAsync(Path.Combine(GetMediaFolder(), "missing.mp4"), NewOptions(false), CancellationToken.None)
                 .AwaitWithRealtimeTimeout(WaitSeconds);
             LogAssert.ignoreFailingMessages = false;
 
@@ -93,7 +110,7 @@ namespace HuliacDev.Tests
             Assert.IsTrue(await OpenTestVideoAsync(false));
 
             Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
-            Assert.AreEqual(MovieBackendKind.UnityVideo, _player.ActiveBackend);
+            Assert.AreEqual(_backend, _player.ActiveBackend);
             Assert.AreEqual(VideoWidth, _player.Info.Width);
             Assert.AreEqual(VideoHeight, _player.Info.Height);
             Assert.AreEqual(30d, _player.Info.FrameRate, 0.01d);
@@ -114,7 +131,7 @@ namespace HuliacDev.Tests
                 .AwaitWithRealtimeTimeout(WaitSeconds, "재생하지 않으면 첫 그림 알림이 오지 않음");
 
             // Unity VideoPlayer는 멈춘 채 준비해도 한 프레임 더 디코딩할 때가 있음.
-            Assert.LessOrEqual(_player.CurrentFrame, 1);
+            Assert.LessOrEqual(_player.CurrentFrame, FrameTolerance);
             await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
         });
 
@@ -175,7 +192,7 @@ namespace HuliacDev.Tests
 
             Assert.IsTrue(sought, "탐색이 끝나지 않음");
             long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
-            Assert.LessOrEqual(Mathf.Abs((int)(shown - 45)), 1, $"요청 45, 보이는 그림 {shown}");
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - 45)), FrameTolerance, $"요청 45, 보이는 그림 {shown}");
             CollectionAssert.Contains(_received, MovieEventType.StartedSeeking);
             CollectionAssert.Contains(_received, MovieEventType.FinishedSeeking);
         });
@@ -194,7 +211,7 @@ namespace HuliacDev.Tests
 
             Assert.IsFalse(firstDone);
             Assert.IsTrue(secondDone);
-            Assert.LessOrEqual(Mathf.Abs((int)(_player.CurrentFrame - 60)), 1, $"요청 60, 보이는 그림 {_player.CurrentFrame}");
+            Assert.LessOrEqual(Mathf.Abs((int)(_player.CurrentFrame - 60)), FrameTolerance, $"요청 60, 보이는 그림 {_player.CurrentFrame}");
         });
 
         /// <summary>
@@ -230,7 +247,7 @@ namespace HuliacDev.Tests
             using CancellationTokenSource cts = new CancellationTokenSource();
             cts.Cancel();
 
-            bool opened = await _player.OpenAsync(GetTestVideoPath(), null, cts.Token);
+            bool opened = await _player.OpenAsync(GetTestVideoPath(), NewOptions(false), cts.Token);
 
             Assert.IsFalse(opened);
             Assert.IsTrue(_player.IsPrepared);
@@ -252,6 +269,29 @@ namespace HuliacDev.Tests
 
             CollectionAssert.Contains(_received, MovieEventType.FinishedPlaying);
             CollectionAssert.DoesNotContain(_received, MovieEventType.Looped);
+        });
+
+        /// <summary>
+        /// 끝남 알림 안에서 닫아도 예외 없이 닫힌 상태로 끝나야 함(같은 Update에서 백엔드를 더 쓰지 않음).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 끝남_알림_중에_닫아도_Closed가_된다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            using System.IDisposable closeOnFinish = _player.Events.Subscribe(e =>
+            {
+                if (e.Type == MovieEventType.FinishedPlaying) _player.Close();
+            });
+            _player.PlaybackRate = 4f;
+            _player.Play();
+
+            await UniTask.WaitUntil(() => _player.State.CurrentValue == MovieState.Closed)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "끝남 알림에서 닫아도 Closed가 되지 않음");
+            // 닫은 Update 뒤에도 예외(LogAssert 가 잡음)가 없는지 몇 프레임 더 돌림.
+            await UniTask.DelayFrame(3);
+
+            CollectionAssert.Contains(_received, MovieEventType.FinishedPlaying);
+            Assert.IsFalse(_player.IsPrepared);
         });
 
         /// <summary>
@@ -314,7 +354,7 @@ namespace HuliacDev.Tests
         public IEnumerator 열기를_취소하면_false와_Closed가_된다() => UniTask.ToCoroutine(async () =>
         {
             using CancellationTokenSource cts = new CancellationTokenSource();
-            UniTask<bool> open = _player.OpenAsync(GetTestVideoPath(), null, cts.Token);
+            UniTask<bool> open = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), cts.Token);
             cts.Cancel();
 
             bool opened = await open.AwaitWithRealtimeTimeout(WaitSeconds);
@@ -330,8 +370,8 @@ namespace HuliacDev.Tests
         [UnityTest]
         public IEnumerator 열기_중에_다시_열면_앞의_열기는_false다() => UniTask.ToCoroutine(async () =>
         {
-            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
-            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None);
+            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None);
 
             (bool firstOpened, bool secondOpened) = await UniTask.WhenAll(first, second).AwaitWithRealtimeTimeout(WaitSeconds);
 
@@ -368,8 +408,8 @@ namespace HuliacDev.Tests
             {
                 if (e.Type == MovieEventType.Closing) _player.Close();
             });
-            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
-            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None);
+            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None);
 
             (bool firstOpened, bool secondOpened) = await UniTask.WhenAll(first, second).AwaitWithRealtimeTimeout(WaitSeconds);
 
@@ -389,7 +429,7 @@ namespace HuliacDev.Tests
                 if (s == MovieState.Opening) _player.Close();
             });
 
-            bool opened = await _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            bool opened = await _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
 
             Assert.IsFalse(opened);
             Assert.AreEqual(MovieState.Closed, _player.State.CurrentValue);
@@ -408,7 +448,7 @@ namespace HuliacDev.Tests
             File.Copy(GetTestVideoPath(), path, true);
             try
             {
-                MovieOpenOptions options = new MovieOpenOptions { Muted = true };
+                MovieOpenOptions options = NewOptions(false);
                 Assert.IsTrue(await _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
                 _player.Play();
                 await UniTask.WaitUntil(() => _received.Contains(MovieEventType.FirstFrameReady))
@@ -433,14 +473,21 @@ namespace HuliacDev.Tests
         /// </summary>
         private UniTask<bool> OpenTestVideoAsync(bool loop)
         {
-            MovieOpenOptions options = new MovieOpenOptions { Loop = loop, Muted = true };
-            return _player.OpenAsync(GetTestVideoPath(), options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            return _player.OpenAsync(GetTestVideoPath(), NewOptions(loop), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+        }
+
+        /// <summary>
+        /// 이 시험의 백엔드로 여는 옵션(소리 끔).
+        /// </summary>
+        private MovieOpenOptions NewOptions(bool loop)
+        {
+            return new MovieOpenOptions { Backend = _backend, Loop = loop, Muted = true };
         }
 
         /// <summary>
         /// 패키지 안 시험 영상 폴더의 전체 경로를 돌려줌.
         /// </summary>
-        private static string GetMediaFolder()
+        internal static string GetMediaFolder()
         {
             return Path.GetFullPath(MediaFolder);
         }
@@ -474,7 +521,7 @@ namespace HuliacDev.Tests
         /// <summary>
         /// 텍스처를 읽어 그려진 프레임 번호를 돌려줌.
         /// </summary>
-        private static long ReadFrameIndex(Texture texture)
+        internal static long ReadFrameIndex(Texture texture)
         {
             Assert.IsTrue(texture, "텍스처가 없음");
             RenderTexture rt = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
@@ -494,7 +541,7 @@ namespace HuliacDev.Tests
         /// <summary>
         /// RenderTexture를 CPU 텍스처로 읽어 옴.
         /// </summary>
-        private static Texture2D ReadPixels(RenderTexture rt)
+        internal static Texture2D ReadPixels(RenderTexture rt)
         {
             RenderTexture previous = RenderTexture.active;
             RenderTexture.active = rt;
@@ -508,7 +555,7 @@ namespace HuliacDev.Tests
         /// <summary>
         /// 막대 8개의 밝기로 프레임 번호를 되읽음. 세로 가운데 줄은 위아래가 뒤집혀도 막대 영역이라 방향과 상관없음.
         /// </summary>
-        private static long DecodeFrameIndex(Texture2D pixels)
+        internal static long DecodeFrameIndex(Texture2D pixels)
         {
             int y = pixels.height / 2;
             int barWidth = pixels.width / 8;

@@ -138,3 +138,7 @@ InitTestScene*.unity*
 
 # Template is a UPM package repository (Runtime/, Editor/, Tests/), not a Unity project.
 # The /Assets/... rules above match nothing here; they are kept so every repository shares one base.
+
+# ---- Project-specific ----
+# 네이티브 빌드 중간물(FFmpeg 소스·오브젝트)
+Native~/build/

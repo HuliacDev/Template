@@ -2,7 +2,7 @@
 
 전시 앱에서 영상을 다루는 기능을 Template 안의 한 가지 API로 모으기 위한 설계입니다. 단계마다 구현하면서 이 문서를 고쳐 갑니다.
 
-- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1에 넣음. 다음은 2단계(네이티브 DLL + FFmpeg 일반 경로)(2026-12-06)
+- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2에 넣음. 다음은 3단계(HAP 경로 + 오디오)(2026-12-06)
 - 대상 플랫폼: Windows 스탠드얼론(x64)과 Windows Editor, 그래픽 API는 Direct3D 11
 - 참고: 상용 플레이어 AVPro Video의 **기능 목록과 사용 흐름**만 참고합니다. 그 제품의 코드·DLL은 복사하거나 디컴파일하지 않고, 공개 스펙(HAP)과 오픈소스 라이선스 코드(FFmpeg LGPL 빌드 등)만 씁니다.
 
@@ -46,11 +46,11 @@ Runtime/Video/                     네임스페이스 HuliacDev.Video
 ├─ Backends/
 │  ├─ IMovieBackend                내부 인터페이스(공개하지 않음)
 │  ├─ UnityVideoBackend            Unity VideoPlayer(APIOnly) 감쌈. 네이티브 DLL 없이 동작
-│  └─ FfmpegBackend                (2단계) FFmpeg로 파일을 읽어 코덱에 따라 두 경로로 나눔. 네이티브 DLL 사용
-│                                    · (3단계) HAP 계열: 프레임 묶음을 꺼내 직접 풀어 GPU 블록 압축 텍스처로
-│                                    · 그 밖의 코덱: FFmpeg 디코더(가능하면 D3D11VA 하드웨어 디코딩)
-├─ Native/HuliacVideoNative        (2단계) P/Invoke 선언, DLL 버전 확인
-└─ Shaders/                        YUV 평면(+알파) → RGBA 변환(2단계), HAP Q(YCoCg) → RGBA 변환(3단계)
+│  ├─ FfmpegBackend                FFmpeg로 파일을 읽어 코덱에 따라 두 경로로 나눔. 네이티브 DLL 사용. 재생 시계를 맡음
+│  │                                 · (3단계) HAP 계열: 프레임 묶음을 꺼내 직접 풀어 GPU 블록 압축 텍스처로
+│  │                                 · 그 밖의 코덱: FFmpeg 소프트웨어 디코더(D3D11VA 하드웨어 디코딩은 뒤로 미룸)
+│  └─ FfmpegNative                 P/Invoke 선언, DLL 버전·그래픽 API 확인(IsAvailable)
+└─ Resources/HuliacDev/YuvToRgba.shader YUV 평면(+알파) → RGBA 변환. (3단계) HAP Q(YCoCg) → RGBA 변환
 Runtime/Plugins/Windows/x86_64/HuliacVideo.dll   빌드한 네이티브 DLL(FFmpeg 정적 링크, Editor·Standalone Win64만 가져옴)
 Native~/                           C++ 소스, FFmpeg 빌드 스크립트·설정. Unity가 가져오지 않는 폴더
 ```
@@ -105,22 +105,23 @@ public sealed class MoviePlayer : MonoBehaviour
 
 ### 백엔드 고르기
 
-`MovieOpenOptions.Backend` 가 `Auto` 이면 아래 순서로 고릅니다.
-
-1. 네이티브 DLL을 불러왔고 버전이 맞으면 `FfmpegBackend`. 코덱별 경로는 백엔드 안에서 고릅니다.
-2. 네이티브 DLL을 불러오지 못했거나 버전이 맞지 않으면 경고를 남기고 `UnityVideoBackend`
+- `Ffmpeg`: 네이티브 DLL을 불러왔고 버전이 맞고 그래픽 API가 Direct3D 11이면 `FfmpegBackend`. 코덱별 경로는 백엔드 안에서 고릅니다. 아니면 경고를 남기고 `UnityVideoBackend`.
+- `UnityVideo`: 늘 `UnityVideoBackend`.
+- `Auto`: 2단계에서는 `FfmpegBackend` 가 소리를 내지 않으므로 `UnityVideoBackend`. 오디오가 들어가는 3단계부터 `Ffmpeg` 와 같은 순서로 고릅니다.
 
 | | UnityVideoBackend | FfmpegBackend: HAP 경로 | FfmpegBackend: 일반 경로 |
 |---|---|---|---|
-| 코덱 | OS·Unity가 지원하는 것(H.264, VP8 등) | HAP, HAP Alpha, HAP Q, HAP Q Alpha, HAP R | H.264, H.265, VP8, VP9, AV1, ProRes, MPEG-4/2, MJPEG, DNxHD 등(빌드에 켠 것) |
+| 코덱 | OS·Unity가 지원하는 것(H.264, VP8 등) | HAP, HAP Alpha, HAP Q, HAP Q Alpha, HAP R | H.264, H.265, VP8, VP9, AV1, ProRes, MPEG-1/2/4, MJPEG, DNxHD 등(빌드에 켠 것) |
 | 컨테이너 | mp4, webm 일부 | mov | mp4, mov, webm/mkv, avi, ts |
 | 알파 | VP8 WebM 일부 | HAP Alpha, HAP Q Alpha | VP8·VP9 WebM 알파(libvpx), ProRes 4444 |
 | 프레임 탐색 | 근사 | 정확(모든 프레임이 키프레임) | 정확(키프레임부터 다시 디코딩) |
-| 오디오 | 있음 | mov 안의 PCM 트랙 | AAC, MP3, Opus, Vorbis, FLAC, PCM 등 |
-| 디코딩 위치 | Unity 내부 | CPU(Snappy) → GPU 블록 압축 텍스처 그대로 | H.264·H.265·VP9·AV1은 GPU(D3D11VA), 나머지는 CPU 다중 스레드 |
+| 오디오 | 있음 | (3단계) mov 안의 PCM 트랙 | (3단계) AAC, MP3, Opus, Vorbis, FLAC, PCM 등 |
+| 디코딩 위치 | Unity 내부 | CPU(Snappy) → GPU 블록 압축 텍스처 그대로 | CPU 다중 스레드(프레임·슬라이스 스레드) |
 | 네이티브 DLL | 필요 없음 | 필요 | 필요 |
 
 `UnityVideoBackend` 는 보이는 그림 번호를 `VideoPlayer.frameReady` 로 받습니다(`VideoPlayer.frame` 은 탐색 목표로 먼저 바뀌어 쓰지 않음). VideoPlayer는 끝나지 않은 탐색 위에 다시 탐색하면 뒤 요청을 버리거나 앞 탐색의 완료 알림이 섞이므로, 앞 탐색의 seekCompleted가 오기 전(3초까지)에 들어온 목표는 그때까지 기다렸다 보냅니다. seekCompleted 뒤 새 그림이 오지 않으면 0.5초 뒤 끝난 것으로 봅니다. 프레임 제한 없이 수천 fps로 도는 batchmode에서는 알린 번호와 텍스처 내용이 어긋날 수 있어, 시험은 60fps로 묶어 돌립니다. 부하가 크면 텍스처가 늦게 바뀔 수 있어 `MovieToRenderTexture` 는 이 백엔드일 때 새 그림 뒤 0.2초 동안 더 복사합니다.
+
+`FfmpegBackend` 는 재생 시계를 C#에서 맡습니다. 매 프레임 재생 위치를 배속만큼 늘리고, 그 시간의 프레임 번호(반 프레임을 더해 가장 가까운 프레임)를 네이티브에 요청합니다. 프레임 경계에서 고르면 60fps 영상을 60Hz 화면에서 틀 때 프레임 시간의 작은 흔들림에도 한 번은 같은 프레임, 다음엔 두 프레임 뒤를 골라 그림이 건너뛰었습니다(4K 2배속에서 약 22%). 네이티브가 렌더 스레드에서 평면 텍스처를 올리면 같은 프레임 안에서 셰이더로 RGBA RenderTexture에 그리므로, 알린 번호와 텍스처 그림이 늘 같습니다(시험의 프레임 허용 오차 0).
 
 HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에서 RGBA로 풀어 버려, GPU에 블록 압축 그대로 올리는 HAP의 장점(낮은 CPU·대역폭)이 사라집니다. FFmpeg는 파일에서 프레임 묶음을 꺼내는 데만 씁니다.
 
@@ -129,28 +130,29 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
 - 이름 `HuliacVideo.dll`, C++17, CMake로 빌드합니다. 소스는 `Native~/` 에 두고, 빌드한 DLL을 `Runtime/Plugins/Windows/x86_64/` 에 커밋합니다. FFmpeg와 외부 디코더 라이브러리는 이 DLL 안에 정적 링크해 파일 하나로 둡니다.
 - Unity 네이티브 플러그인 인터페이스(`IUnityInterfaces`·`IUnityGraphicsD3D11`)로 Unity의 D3D11 장치를 받아, 텍스처를 네이티브에서 만들고 `Texture2D.CreateExternalTexture` 로 Unity에 넘깁니다. 텍스처 갱신은 `GL.IssuePluginEvent` 로 렌더 스레드에서 합니다.
 - 디코딩·파일 읽기는 작업 스레드에서 하고, 메인 스레드는 "몇 번째 프레임을 보여 달라"만 보냅니다. 메인 스레드에서 할당·복사를 하지 않습니다.
-- **DLL 버전 확인**: `HV_GetVersion()` 을 C# 쪽이 기대하는 값과 비교해 다르면 오류를 남기고 `UnityVideoBackend` 로 내려갑니다. Unity는 한 번 불러온 네이티브 DLL을 내리지 못하므로, DLL이 바뀐 Template 버전으로 올린 뒤에는 Editor를 다시 켜야 합니다. CHANGELOG에서 DLL이 바뀐 버전에는 이 안내를 적습니다.
+- **DLL 버전 확인**: `HV_GetVersion()` 을 C# 쪽이 기대하는 값과 비교해 다르면 경고를 남기고 `UnityVideoBackend` 로 내려갑니다. Unity는 한 번 불러온 네이티브 DLL을 내리지 못하므로, DLL이 바뀐 Template 버전으로 올린 뒤에는 Editor를 다시 켜야 합니다. CHANGELOG에서 DLL이 바뀐 버전에는 이 안내를 적습니다.
 - 네이티브 오류는 앱 전체를 끝낼 수 있으므로, 경계에서 모든 C++ 예외를 잡아 오류 코드로 돌려줍니다.
 
 ### FFmpeg 빌드
 
 - `configure --disable-everything` 로 모두 끈 뒤 필요한 것만 켭니다. 설정은 `Native~/ffmpeg/` 의 빌드 스크립트 하나에 모아 두고, 코덱을 더할 때는 그 목록만 고칩니다.
   - 디먹서: `mov`(mp4·mov), `matroska`(webm·mkv), `avi`, `mpegts`
-  - 비디오 디코더: `h264`, `hevc`, `vp8`, `vp9`, `av1`(하드웨어), `prores`, `mpeg4`, `mpeg2video`, `mjpeg`, `dnxhd`, 외부 `libvpx_vp8`·`libvpx_vp9`(알파), `libdav1d`(AV1 소프트웨어)
+  - 비디오 디코더: `h264`, `hevc`, `vp8`, `vp9`, `av1`(하드웨어), `prores`, `mpeg4`, `mpeg2video`, `mpeg1video`, `mjpeg`, `dnxhd`, 외부 `libvpx_vp8`·`libvpx_vp9`(알파), `libdav1d`(AV1 소프트웨어)
   - 오디오 디코더: `aac`, `mp3`, `opus`, `vorbis`, `flac`, `pcm_*`, `ac3`
-  - 하드웨어: `--enable-d3d11va`, `h264_d3d11va2`·`hevc_d3d11va2`·`vp9_d3d11va2`·`av1_d3d11va2`
+  - 하드웨어: `--enable-d3d11va`, `h264_d3d11va2`·`hevc_d3d11va2`·`vp9_d3d11va2`·`av1_d3d11va2`(빌드에는 켜 두었지만 2단계 DLL은 쓰지 않음)
   - 그 밖: `swresample`(오디오 형식 변환), 프로토콜은 `file` 만. `swscale`·`avfilter`·`avdevice`·네트워크·프로그램은 뺌
 - **라이선스**: `--enable-gpl`·`--enable-nonfree` 를 쓰지 않아 LGPL 빌드로 만듭니다. libvpx·dav1d는 BSD 계열이라 함께 넣을 수 있습니다. 정적 링크라도 이 저장소가 소스와 빌드 스크립트를 공개하므로 LGPL의 다시 링크 조건을 지킬 수 있습니다. 쓴 라이브러리와 라이선스 전문은 `Third Party Notices.md` 에 적습니다.
 - H.264·H.265 등은 코덱 특허가 있습니다. 사내 전시 앱에 쓰는 범위에서는 따로 정하지 않지만, 외부에 판매·배포할 때는 확인합니다.
-- 빌드 환경은 MSYS2 CLANG64(clang·make·cmake)입니다. FFmpeg 9.1 정적 라이브러리 빌드는 약 2분이 걸립니다. DLL 크기는 첫 빌드 때 이 문서에 적습니다(추정: 10~20 MB).
+- 빌드 환경은 MSYS2 CLANG64(clang·make·cmake)입니다. FFmpeg 9.1 정적 라이브러리 빌드는 약 2분이 걸립니다. libvpx 1.17.0, dav1d 1.5.5, winpthreads·libc++까지 정적 링크해 DLL은 약 13.8MB이고 UCRT만 씁니다. 설치할 패키지와 빌드 방법은 `Native~/README.md` 에 있습니다.
 
 ### 일반 경로(FFmpeg 디코더)
 
-- `avformat` 으로 파일을 열고, 비디오·오디오 패킷을 작업 스레드에서 읽어 각각의 디코더로 보냅니다.
-- 하드웨어 디코딩은 FFmpeg의 D3D11VA 장치 문맥에 **Unity의 D3D11 장치**를 넘겨, 디코딩한 NV12 텍스처를 복사 없이 씁니다. NV12의 두 평면을 각각 R8·R8G8 셰이더 리소스 뷰로 Unity에 넘기고 셰이더로 RGB로 바꿉니다. GPU가 그 코덱을 지원하지 않으면 소프트웨어 디코딩으로 내려갑니다.
-- 소프트웨어 디코딩 결과(YUV420P 등)는 평면별 텍스처로 올리고 셰이더로 변환합니다. 알파가 있는 WebM은 libvpx가 내놓는 알파 평면을 한 장 더 올립니다.
-- 정확한 탐색은 직전 키프레임으로 옮긴 뒤 목표 프레임까지 디코딩하고 버립니다. 빠른 탐색은 키프레임에서 멈춥니다.
-- 오디오는 `swresample` 로 float 스테레오(또는 원래 채널)로 바꿔, 1차로 Unity `AudioSource` 의 `OnAudioFilterRead` 로 넘깁니다. 영상 시계는 오디오 시계에 맞춥니다. WASAPI 직접 출력은 지연이 문제가 되면 더합니다.
+- `avformat` 으로 파일을 열고, 비디오 패킷을 작업 스레드에서 읽어 디코더로 보냅니다. (3단계) 오디오 패킷도 읽어 오디오 디코더로 보냅니다.
+- 작업 스레드가 디코딩한 프레임을 최대 6장 미리 쌓아 두고, 렌더 스레드는 요청 번호에 맞는 프레임을 평면 텍스처에 올립니다.
+- 소프트웨어 디코딩 결과(YUV420P·10비트 등)는 평면별 텍스처로 올리고 셰이더로 변환합니다(BT.601·709·2020, 제한·전체 범위). 알파가 있는 WebM은 FFmpeg 기본 디코더가 알파를 버리므로 libvpx로 열어 알파 평면을 한 장 더 올리고, AV1은 dav1d로 엽니다.
+- 정확한 탐색은 직전 키프레임으로 옮긴 뒤 목표 프레임까지 디코딩하고 버립니다.
+- **하드웨어 디코딩(D3D11VA)은 뒤로 미룸(2026-12-06)**: 16스레드 CPU에서 4K30 H.264·VP9를 ffmpeg로 300~600fps로 풀었고, Unity에서 4K30 1배속·2배속(60fps 상당)을 60Hz 화면으로 틀 때 모든 프레임이 올라왔습니다(한 프레임 최대 17~18ms). 전시 PC에서 4K 여러 개를 동시에 틀어 CPU가 모자라면 그때 넣습니다. 넣을 때는 FFmpeg의 D3D11VA 장치 문맥에 **Unity의 D3D11 장치**를 넘겨 디코딩한 NV12 텍스처를 복사 없이 쓰고, 두 평면을 R8·R8G8 셰이더 리소스 뷰로 넘깁니다.
+- (3단계) 오디오는 `swresample` 로 float 스테레오(또는 원래 채널)로 바꿔, 1차로 Unity `AudioSource` 의 `OnAudioFilterRead` 로 넘깁니다. 영상 시계는 오디오 시계에 맞춥니다. WASAPI 직접 출력은 지연이 문제가 되면 더합니다.
 
 ### HAP 경로
 
@@ -175,7 +177,7 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 각 단계는 브랜치 → PR → 머지로 따로 내보내고, 패키지 버전과 CHANGELOG를 올립니다.
 
 1. **공통 API + UnityVideoBackend**: `MoviePlayer`, 출력 컴포넌트 3종, `MovieEvent`, 백엔드 인터페이스. 확인: 사용하는 프로젝트에서 열기·재생·반복·배속·탐색·이벤트 순서, PlayMode 테스트.
-2. **네이티브 DLL 뼈대 + FFmpeg 빌드 + 일반 경로(비디오)**: MSYS2 빌드 스크립트, 버전 확인, D3D11 텍스처 넘기기, D3D11VA 하드웨어 디코딩, 소프트웨어 디코딩 + 셰이더 변환, WebM 알파. 확인: 코덱별 시험 영상 재생, 4K 30·60fps 재생 시간(메인 스레드·렌더 스레드), 프레임 탐색 정확도 자동 테스트.
+2. **네이티브 DLL 뼈대 + FFmpeg 빌드 + 일반 경로(비디오)**: MSYS2 빌드 스크립트, 버전 확인, D3D11 텍스처 넘기기, 소프트웨어 디코딩 + 셰이더 변환, WebM 알파(D3D11VA 하드웨어 디코딩은 측정 결과 뒤로 미룸). 확인: 코덱별 시험 영상 재생, 4K 30·60fps 재생 시간(메인 스레드·렌더 스레드), 프레임 탐색 정확도 자동 테스트.
 3. **HAP 경로 + 오디오**: HAP 전 계열, 오디오 디코딩과 `AudioSource` 출력, 오디오 시계 동기화. 확인: 2단계와 같은 측정, 오디오·영상 어긋남.
 4. **부가 기능**: `MoviePlaylist`(크로스페이드), 프레임 추출, 재생 통계, 외부 시계 동기화. `VideoManager` 사용처를 옮긴 뒤 `[Obsolete]`.
 
@@ -188,6 +190,8 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 - 성능(4K)은 큰 파일이 필요하므로 저장소에 넣지 않고, 사용하는 프로젝트에서 Unity Profiler로 잽니다.
 - Template은 Unity 프로젝트가 아니므로 테스트는 이 패키지를 `file:` 로 참조하고 `testables` 에 넣은 시험용 프로젝트에서 batchmode(`-runTests -testPlatform PlayMode`)로 돌립니다.
 - 1단계 시험 영상: `Tests/Runtime/Media~/frame_index_h264.mp4`(128×64, 30fps, 90프레임, 키프레임 간격 30). 위 16줄은 흰색 띠(위아래 방향 확인용), 그 아래 16픽셀 막대 8개가 프레임 번호의 비트(왼쪽이 0번 비트)입니다. 만드는 명령은 같은 폴더의 `make-test-media.sh` 에 있습니다.
+- 2단계 시험 영상(같은 그림·크기·길이): `frame_index_hevc.mp4`, `frame_index_av1.mp4`, `frame_index_vp9_10bit.webm`, 알파 3종 `frame_index_vp8_alpha.webm`·`frame_index_vp9_alpha.webm`·`frame_index_prores4444.mov`(왼쪽 절반 불투명, 오른쪽 절반 투명). `MoviePlayerTests` 는 백엔드마다(Unity·FFmpeg) 같은 시험을 돌리고, `MoviePlayerCodecTests` 는 FFmpeg로 코덱별 열기·정확한 탐색·알파를 봅니다.
+- 4K 성능은 사용하는 프로젝트의 4K 영상으로 Editor에서 쟀습니다(위 하드웨어 디코딩 항목).
 
 ## 정할 것
 

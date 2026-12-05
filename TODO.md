@@ -6,7 +6,7 @@
 
 ## 진행 중
 
-- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 다음은 2단계(네이티브 DLL + FFmpeg 일반 경로) — 담당: Claude / 검증: Antigravity
+- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 다음은 3단계(HAP 경로 + 오디오, 소리가 들어가면 `Auto` 를 FFmpeg로). 나중에 검토: D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때) — 담당: Claude / 검증: Antigravity
 
 ## 할 일
 

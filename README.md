@@ -30,11 +30,14 @@ Runtime/
 ├─ Prefabs/     SystemCanvas(런타임 인스펙터)
 ├─ UI/          UIManager, SoundManager, VideoManager, FadeManager
 ├─ Utils/       JsonLoader, ConsecutiveClickCounter, SingletonGuard, LogRetentionService
-├─ Video/       MoviePlayer(영상 재생기), MovieRawImage, MovieToMaterial, MovieToRenderTexture
+├─ Video/       MoviePlayer(영상 재생기), MovieRawImage, MovieToMaterial, MovieToRenderTexture, Unity·FFmpeg 백엔드
+├─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드 네이티브 DLL, Windows x64)
 └─ ThirdParty/  RuntimeInspector, LogViewer(Reporter)
+Native~/        HuliacVideo.dll 소스와 빌드 스크립트(MSYS2), 라이선스 원문
 Editor/         스택 패키지 업데이트, Windows 빌드·보관 메뉴와 설정
 Tests/Runtime/  PlayMode 테스트
-docs/           설치, 구조, 사용법, Settings.json 안내, 에이전트 인계 기록(agents)
+docs/           설치, 구조, 사용법, Settings.json 안내, 영상 재생기 설계, 에이전트 인계 기록(agents)
+Third Party Notices.md  DLL에 정적 링크한 FFmpeg(LGPL)·libvpx·dav1d 고지(DLL이 모든 Windows 빌드에 들어가므로 앱을 배포할 때 함께 넣음)
 ```
 
 클래스별 역할과 설계 원칙은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
