@@ -15,7 +15,7 @@ namespace HuliacDev.Video
     /// </summary>
     internal static class FfmpegNative
     {
-        public const int ExpectedVersion = 2;
+        public const int ExpectedVersion = 3;
 
         public const int StateOpening = 0;
         public const int StateReady = 1;
@@ -23,6 +23,14 @@ namespace HuliacDev.Video
 
         public const int LayoutPlanar = 0;
         public const int LayoutSemiplanar = 1;
+        public const int LayoutCompressed = 2;
+
+        public const int HapNone = 0;
+        public const int HapDxt1 = 1;
+        public const int HapDxt5 = 2;
+        public const int HapYcocg = 3;
+        public const int HapYcocgAlpha = 4;
+        public const int HapBc7 = 5;
 
         public const int MatrixBt601 = 0;
         public const int MatrixBt709 = 1;
@@ -61,6 +69,7 @@ namespace HuliacDev.Video
             public int ColorMatrix;
             public int FullRange;
             public int HardwareDecoding;
+            public int HapFormat;
         }
 
         /// <summary>

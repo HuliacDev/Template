@@ -21,6 +21,8 @@ namespace HuliacDev.Video
         private const string ShaderResourcePath = "HuliacDev/YuvToRgba";
         private const string SemiplanarKeyword = "HV_SEMIPLANAR";
         private const string AlphaKeyword = "HV_ALPHA";
+        private const string RgbKeyword = "HV_RGB";
+        private const string YcocgKeyword = "HV_YCOCG";
         private const int MaxPlanes = 4;
         // 시간에서 프레임 번호를 구할 때 더하는 값(프레임 단위). 반 프레임을 더해 가장 가까운 프레임을 고름.
         // 프레임 경계에서 고르면 영상과 화면의 주사율이 같을 때(60fps 영상, 60Hz 화면) 프레임 시간의 작은 흔들림에도
@@ -34,6 +36,7 @@ namespace HuliacDev.Video
         private static readonly int RangeId = Shader.PropertyToID("_HvRange");
         private static readonly int MatrixId = Shader.PropertyToID("_HvMatrix");
         private static readonly int BitScaleId = Shader.PropertyToID("_HvBitScale");
+        private static readonly int UvScaleId = Shader.PropertyToID("_HvUvScale");
         private static Shader _shader;
 
         private readonly IMovieBackendListener _listener;
@@ -352,6 +355,12 @@ namespace HuliacDev.Video
                 return false;
             }
 
+            if (_native.Layout == FfmpegNative.LayoutCompressed)
+            {
+                CreateHapTextures();
+                return true;
+            }
+
             int chromaWidth = (_native.Width + (1 << _native.ChromaShiftX) - 1) >> _native.ChromaShiftX;
             int chromaHeight = (_native.Height + (1 << _native.ChromaShiftY) - 1) >> _native.ChromaShiftY;
             bool wide = _native.BitDepth > 8;
@@ -361,23 +370,10 @@ namespace HuliacDev.Video
                 bool isChroma = semiplanar ? p == 1 : p == 1 || p == 2;
                 bool isPair = semiplanar && p == 1;
                 TextureFormat format = isPair ? (wide ? TextureFormat.RG32 : TextureFormat.RG16) : (wide ? TextureFormat.R16 : TextureFormat.R8);
-                Texture2D plane = Texture2D.CreateExternalTexture(
-                    isChroma ? chromaWidth : _native.Width,
-                    isChroma ? chromaHeight : _native.Height,
-                    format, false, true, _views[p]);
-                plane.hideFlags = HideFlags.HideAndDontSave;
-                plane.filterMode = FilterMode.Bilinear;
-                plane.wrapMode = TextureWrapMode.Clamp;
-                _planes[p] = plane;
+                _planes[p] = CreatePlane(isChroma ? chromaWidth : _native.Width, isChroma ? chromaHeight : _native.Height, format, _views[p]);
             }
 
-            _output = new RenderTexture(_native.Width, _native.Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            _output.name = "MovieFrame";
-            _output.hideFlags = HideFlags.HideAndDontSave;
-            _output.Create();
-
-            _material = new Material(_shader);
-            _material.hideFlags = HideFlags.HideAndDontSave;
+            CreateOutput();
             if (semiplanar)
             {
                 _material.EnableKeyword(SemiplanarKeyword);
@@ -398,6 +394,69 @@ namespace HuliacDev.Video
 
             ApplyColorParameters(semiplanar);
             return true;
+        }
+
+        /// <summary>
+        /// HAP 블록 압축 텍스처(가로·세로를 4의 배수로 올린 크기)를 감싸고, 실제 크기만큼만 읽는 변환 머티리얼을 만듦.
+        /// </summary>
+        private void CreateHapTextures()
+        {
+            int width = (_native.Width + 3) & ~3;
+            int height = (_native.Height + 3) & ~3;
+            TextureFormat colorFormat;
+            switch (_native.HapFormat)
+            {
+                case FfmpegNative.HapDxt1:
+                    colorFormat = TextureFormat.DXT1;
+                    break;
+                case FfmpegNative.HapBc7:
+                    colorFormat = TextureFormat.BC7;
+                    break;
+                default:
+                    colorFormat = TextureFormat.DXT5;
+                    break;
+            }
+
+            _planes[0] = CreatePlane(width, height, colorFormat, _views[0]);
+            if (_native.PlaneCount > 1) _planes[1] = CreatePlane(width, height, TextureFormat.BC4, _views[1]);
+
+            CreateOutput();
+            bool isYcocg = _native.HapFormat == FfmpegNative.HapYcocg || _native.HapFormat == FfmpegNative.HapYcocgAlpha;
+            _material.EnableKeyword(isYcocg ? YcocgKeyword : RgbKeyword);
+            if (_native.HasAlpha != 0)
+            {
+                _material.EnableKeyword(AlphaKeyword);
+                if (_planes[1]) _material.SetTexture(PlaneAId, _planes[1]);
+            }
+
+            _material.SetFloat(BitScaleId, 1f);
+            _material.SetVector(UvScaleId, new Vector4((float)_native.Width / width, (float)_native.Height / height, 0f, 0f));
+        }
+
+        /// <summary>
+        /// 네이티브 텍스처를 감싸는 Texture2D를 만듦. 값은 그대로 읽음(색 변환은 셰이더가 함).
+        /// </summary>
+        private static Texture2D CreatePlane(int width, int height, TextureFormat format, IntPtr view)
+        {
+            Texture2D plane = Texture2D.CreateExternalTexture(width, height, format, false, true, view);
+            plane.hideFlags = HideFlags.HideAndDontSave;
+            plane.filterMode = FilterMode.Bilinear;
+            plane.wrapMode = TextureWrapMode.Clamp;
+            return plane;
+        }
+
+        /// <summary>
+        /// 결과 RenderTexture와 변환 머티리얼을 만듦.
+        /// </summary>
+        private void CreateOutput()
+        {
+            _output = new RenderTexture(_native.Width, _native.Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            _output.name = "MovieFrame";
+            _output.hideFlags = HideFlags.HideAndDontSave;
+            _output.Create();
+
+            _material = new Material(_shader);
+            _material.hideFlags = HideFlags.HideAndDontSave;
         }
 
         /// <summary>

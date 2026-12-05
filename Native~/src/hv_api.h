@@ -9,7 +9,7 @@
 #endif
 
 // 함수·구조체 배치를 바꾸면 올리고, C# 의 FfmpegNative.ExpectedVersion 도 같이 올린다.
-#define HV_VERSION 2
+#define HV_VERSION 3
 
 enum HvState : int32_t
 {
@@ -22,6 +22,18 @@ enum HvPlaneLayout : int32_t
 {
     HV_LAYOUT_PLANAR = 0,     // Y, U, V(, A) 가 각각 한 평면
     HV_LAYOUT_SEMIPLANAR = 1, // Y 와 UV 가 섞인 평면(NV12·P010)
+    HV_LAYOUT_COMPRESSED = 2, // GPU 블록 압축 텍스처(HAP). 형식은 HvInfo.hapFormat
+};
+
+// HAP 텍스처 구성. 텍스처 크기는 가로·세로를 4의 배수로 올린 것.
+enum HvHapFormat : int32_t
+{
+    HV_HAP_NONE = 0,
+    HV_HAP_DXT1 = 1,         // HAP: RGB DXT1(BC1)
+    HV_HAP_DXT5 = 2,         // HAP Alpha: RGBA DXT5(BC3)
+    HV_HAP_YCOCG = 3,        // HAP Q: YCoCg DXT5(BC3)
+    HV_HAP_YCOCG_ALPHA = 4,  // HAP Q Alpha: YCoCg DXT5(BC3) + 알파 BC4
+    HV_HAP_BC7 = 5,          // HAP R: RGBA BC7
 };
 
 enum HvColorMatrix : int32_t
@@ -50,6 +62,7 @@ struct HvInfo
     int32_t colorMatrix;
     int32_t fullRange;
     int32_t hardwareDecoding;
+    int32_t hapFormat;  // HvHapFormat. HAP 이 아니면 0
 };
 
 // 재생 상태. 렌더 스레드가 프레임을 올릴 때마다 바뀐다.

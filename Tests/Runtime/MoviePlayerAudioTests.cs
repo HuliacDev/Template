@@ -28,6 +28,7 @@ namespace HuliacDev.Tests
         {
             "audio_tone_aac.mp4",
             "audio_tone_opus.webm",
+            "audio_tone_hap.mov",
         };
 
         private GameObject _go;

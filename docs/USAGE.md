@@ -146,8 +146,9 @@ long shownFrame = _moviePlayer.CurrentFrame;
 - 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 기존 `VideoManager` 와 같음), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
   - WebM(VP8·VP9, 알파 포함)·AV1·H.265·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD처럼 `VideoPlayer` 가 열지 못하거나 알파를 잃는 영상에 씁니다. 알파 영상은 RawImage에 그대로 투명하게 나옵니다.
   - `CurrentFrame` 이 보이는 그림과 정확히 맞습니다(Unity 백엔드는 한 프레임 어긋날 수 있음).
-  - 소리: AAC·MP3·Opus·Vorbis·FLAC·PCM·AC-3를 냅니다. HAP 영상은 아직 열지 못합니다.
-  - CPU로 디코딩합니다. 16스레드 CPU에서 4K30 영상을 2배속까지 끊김 없이 재생했지만, 4K 영상 여러 개를 동시에 틀면 부하를 확인하세요.
+  - 소리: AAC·MP3·Opus·Vorbis·FLAC·PCM·AC-3를 냅니다.
+  - HAP(HAP·HAP Alpha·HAP Q·HAP Q Alpha·HAP R, 보통 mov)은 CPU로 압축(Snappy)만 풀고 블록 압축 텍스처 그대로 GPU에 올립니다. 모든 프레임이 키프레임이라 탐색이 빠르고 4K도 CPU 부하가 낮지만, 파일이 커서(4K30이면 초당 수백 MB) SSD에 두세요. 알파만 담은 HAP은 열지 못합니다.
+  - HAP 밖의 코덱은 CPU로 디코딩합니다. 16스레드 CPU에서 4K30 영상을 2배속까지 끊김 없이 재생했지만, 4K 영상 여러 개를 동시에 틀면 부하를 확인하세요.
   - Windows x64·Direct3D 11에서만 씁니다. DLL을 불러오지 못하면 경고를 남기고 Unity 백엔드로 엽니다. 패키지를 새 버전으로 바꾼 뒤에는 Editor를 다시 켜세요.
   - DLL은 이 백엔드를 쓰지 않아도 모든 Windows 빌드에 들어갑니다. 앱을 배포할 때 패키지의 `Third Party Notices.md` 와 `Native~/licenses/` 를 함께 넣으세요(FFmpeg LGPL 고지).
 - 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 이 재생기를 쓰세요.

@@ -7,6 +7,7 @@
 | FFmpeg (libavformat, libavcodec, libavutil, libswresample) | 9.1 | LGPL 2.1 이상 | `Native~/licenses/FFmpeg-COPYING.LGPLv2.1.txt`, `FFmpeg-LICENSE.md` |
 | libvpx (VP8·VP9, WebM 알파) | 1.17.0 | BSD 3-Clause, 특허 허가 | `Native~/licenses/libvpx-LICENSE.txt`, `libvpx-PATENTS.txt` |
 | dav1d (AV1) | 1.5.5 | BSD 2-Clause, 특허 허가 | `Native~/licenses/dav1d-COPYING.txt`, `dav1d-PATENTS.txt` |
+| Snappy (HAP 압축 풀기) | 1.3.1 | BSD 3-Clause | `Native~/licenses/snappy-COPYING.txt` |
 | mingw-w64 winpthreads·런타임 시작 코드 | MSYS2 CLANG64 | MIT 계열(런타임 시작 코드는 퍼블릭 도메인·ZPL) | `Native~/licenses/winpthreads-COPYING.txt` |
 | LLVM libc++ / libc++abi / libunwind / compiler-rt | MSYS2 CLANG64 | Apache 2.0 with LLVM Exception | `Native~/licenses/libc++-LICENSE.txt` |
 

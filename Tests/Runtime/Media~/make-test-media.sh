@@ -33,3 +33,15 @@ ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1
     -c:v libx264 -preset veryslow -crf 12 -g 30 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart audio_tone_aac.mp4
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1:a]pan=stereo|c0=c0|c1=c0[a]" -map 0:v -map "[a]" \
     -c:v libvpx-vp9 -crf 10 -b:v 0 -g 30 -pix_fmt yuv420p -c:a libopus -b:a 64k audio_tone_opus.webm
+
+# HAP(모든 프레임이 키프레임, GPU 블록 압축). FFmpeg 인코더는 HAP·HAP Alpha·HAP Q 만 만듦(HAP Q Alpha·HAP R 은 못 만듦).
+# 인코더가 4의 배수가 아닌 크기를 거부해, 4의 배수로 올려 잘라 내는 경로(_HvUvScale)는 시험 영상이 없음.
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap frame_index_hap.mov
+ffmpeg -y -v error -f lavfi -i "$ALPHA_SOURCE" -c:v hap -format hap_alpha frame_index_hap_alpha.mov
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap_q frame_index_hap_q.mov
+# 청크 묶음(Complex)과 압축하지 않은 HAP
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap -chunks 4 frame_index_hap_chunks.mov
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap -compressor none frame_index_hap_raw.mov
+# HAP Q + PCM 소리
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1:a]pan=stereo|c0=c0|c1=c0[a]" -map 0:v -map "[a]" \
+    -c:v hap -format hap_q -c:a pcm_s16le audio_tone_hap.mov

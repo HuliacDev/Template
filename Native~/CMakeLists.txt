@@ -20,6 +20,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswre
 add_library(HuliacVideo SHARED
     src/plugin.cpp
     src/movie.cpp
+    src/hap.cpp
 )
 
 target_include_directories(HuliacVideo PRIVATE "${UNITY_PLUGIN_API_DIR}" "${FFMPEG_DIR}/include" src)
@@ -30,6 +31,7 @@ target_compile_options(HuliacVideo PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_options(HuliacVideo PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--exclude-all-symbols)
 target_link_libraries(HuliacVideo PRIVATE
     ${FFMPEG_STATIC_LDFLAGS}
+    snappy
     d3d11 dxgi ole32 bcrypt
 )
 set_target_properties(HuliacVideo PROPERTIES PREFIX "" OUTPUT_NAME "HuliacVideo")
