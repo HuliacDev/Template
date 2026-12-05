@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-06 08:40] Claude → 서브에이전트 · 영상 재생기 4a: 프레임 추출·재생 통계·외부 시계 동기화 (feat/video-extras)
+- 요청: 영상 재생기 4단계 중 프레임 추출, 재생 통계, 외부 시계 동기화.
+- 변경: `MoviePlayer` 에 `ExtractFrameAsync`·`CaptureFrameAsync`(임시 RenderTexture 복사 + `AsyncGPUReadback`), `Statistics`·`ResetStatistics`(`MovieStatistics`), `SyncToTime`(0.5초 이상 탐색, 그 안은 백엔드 배속 ±10%). 백엔드 인터페이스는 그대로. 새 `MoviePlayerFeatureTests` 6건. 버전 26.12.6-5.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 285건 통과(리뷰 반영마다 다시 실행). 시험은 FFmpeg 백엔드만 다루고, Unity 백엔드의 추출 대기(0.2초)와 실제 여러 PC 동기화는 실기에서 확인하지 않음. agy는 할당량 소진(2026-12-08 15시까지)이라 모든 묶음을 서브에이전트가 봄.
+- 서브에이전트 (통계·동기화): 반복 감싸기·멈춤·닫힘·오류 처리 통과. 이미 보이는 프레임으로 탐색하면 재동기화가 안 풀림, 통계를 Closing 알림 전에 지움, 동기화 탐색이 탐색 시간만큼 뒤처져 되풀이됨, 같은 배속을 매 프레임 넣음 → 고침. 재확인에서 Unity 백엔드 늦은 그림·Stop 덮어쓰기·동기화 탐색이 같은 프레임에 끊김·`PlaybackRate` 재설정 뒤 멈춤 → `_isSyncSeeking`, 조건 좁힘, 설정자에서 플래그 내림. 마지막 확인 통과.
+- 서브에이전트 (추출·시험): 색 공간(sRGB → sRGB)·뒤집기·행 순서·해제 시점 통과. Unity 백엔드가 탐색 전 그림을 읽을 수 있음 → 0.2초 기다리고 그 사이 다시 열기·탐색이면 null, 읽기 오류가 예외로 나감 → 잡아서 null, 활성 렌더 타깃이 남음 → 되돌림, 시간에 흔들릴 판정 → 여유를 늘리고 의미 없던 판정 뺌. 재확인 통과.
+- 서브에이전트 (문서): 수치·버전·공개 저장소 통과. null 반환 안내·메서드 표기·문장 → 고침.
+- 남은 것: 반복하지 않는 영상의 마지막 그림 1장은 통계에 들어가지 않음(끝남 뒤에 올라옴), Unity 백엔드 텍스처의 sRGB 여부와 0.2초 대기의 충분함은 실기 확인 필요. 4b(`MoviePlaylist`·`VideoManager` 정리)는 다음.
+
 ### [2026-12-06 08:00] Claude → 서브에이전트 · 영상 재생기 3단계 HAP 경로 (feat/video-hap)
 - 요청: 영상 재생기 3단계 중 HAP. FFmpeg 디코더 대신 HAP 프레임을 직접 풀어 블록 압축 텍스처로 GPU에 올림.
 - 변경: 네이티브 `hap.cpp`(섹션 해석, 압축 없음·Snappy·청크 묶음 해제), `movie.cpp` 의 HAP 경로(`DecodeHapPacket`, 디코더 없이 탐색·착지·EOF), BC1·BC3·BC7·BC4 텍스처(DLL 버전 3, Snappy 1.3.1 정적 링크). C# `CreateHapTextures`, 셰이더 `HV_RGB`·`HV_YCOCG` 경로와 UV 배율. 시험 영상 6개와 시험 8건. 버전 26.12.6-4.

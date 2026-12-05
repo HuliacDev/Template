@@ -6,7 +6,7 @@
 
 ## 진행 중
 
-- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 오디오(`Auto` 를 FFmpeg로)는 26.12.6-3, 3단계 HAP 경로는 26.12.6-4, 다음은 4단계(MoviePlaylist·프레임 추출·재생 통계·외부 시계·`VideoManager` `[Obsolete]`). 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때) — 담당: Claude / 검증: Antigravity
+- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 오디오(`Auto` 를 FFmpeg로)는 26.12.6-3, 3단계 HAP 경로는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계는 26.12.6-5, 다음은 4단계 `MoviePlaylist`·`VideoManager` `[Obsolete]`. 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때) — 담당: Claude / 검증: Antigravity
 
 ## 할 일
 

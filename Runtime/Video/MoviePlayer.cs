@@ -5,6 +5,7 @@ using Cysharp.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using R3;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VContainer;
 using ZLogger;
 
@@ -20,6 +21,14 @@ namespace HuliacDev.Video
     public sealed class MoviePlayer : MonoBehaviour, IMovieBackendListener
     {
         private const float SeekTimeoutSeconds = 5f;
+        // 외부 시계와 이보다 멀면 탐색으로 맞춤(초).
+        private const double SyncSeekSeconds = 0.5;
+        // 외부 시계를 따라갈 때 배속을 바꾸는 최대 비율.
+        private const double SyncMaxRateOffset = 0.1;
+        // 재생 통계의 초당 그림 수를 재는 구간(초).
+        private const double StatisticsWindowSeconds = 1.0;
+        // Unity VideoPlayer 백엔드는 부하가 크면 텍스처 내용이 탐색 완료 알림보다 늦게 바뀌어, 프레임을 읽기 전에 이만큼 기다림(초).
+        private const float UnityTextureCatchUpSeconds = 0.2f;
 
         private readonly Subject<MovieEvent> _events = new Subject<MovieEvent>();
         private readonly ReactiveProperty<MovieState> _state = new ReactiveProperty<MovieState>(MovieState.Closed);
@@ -27,19 +36,36 @@ namespace HuliacDev.Video
         private IMovieBackend _backend;
         private string _openedPath;
         private string _lastError;
+        private double _measuredFrameRate;
+        private double _statisticsWindowSeconds;
+        // 외부 시계를 따라 탐색할 때 앞서 잡을 시간(초). 지난 동기화 탐색에 걸린 시간.
+        private double _syncSeekLead;
         private long _lastTextureFrame = -1;
+        private long _presentedFrames;
+        private long _skippedFrames;
         private int _textureUpdateCount;
+        private int _statisticsWindowFrames;
+        // SyncToTime을 마지막으로 부른 Time.frameCount
+        private int _syncFrame;
         private int _openVersion;
         private int _seekVersion;
         // 지금 Closing 알림을 보내는 중인 닫기의 버전. 없으면 -1
         private int _closingVersion = -1;
         private float _playbackRate = 1f;
         private float _volume = 1f;
+        // 외부 시계를 따라가느라 백엔드에 넣은 배속
+        private float _nudgedRate;
         private bool _isLooping;
         private bool _isMuted;
         private bool _hasFirstFrame;
         private bool _isPrepared;
         private bool _isDestroyed;
+        // 다음 새 그림은 탐색·처음으로 돌아가기 결과라 건너뛴 프레임으로 세지 않음.
+        private bool _isStatisticsResync;
+        // 외부 시계를 따라가느라 백엔드 배속을 PlaybackRate와 다르게 바꿔 둠.
+        private bool _isRateNudged;
+        // 외부 시계를 따라 탐색하는 중(끝날 때까지 SyncToTime은 맞추지 않음).
+        private bool _isSyncSeeking;
 
         /// <summary>
         /// VContainer 의존성 주입. 로거 할당. 주입 없이 만든 재생기도 로그 없이 동작함.
@@ -117,6 +143,11 @@ namespace HuliacDev.Video
         public int TextureUpdateCount => _textureUpdateCount;
 
         /// <summary>
+        /// 재생 통계(올라온 그림 수, 건너뛴 프레임 수, 최근 초당 그림 수).
+        /// </summary>
+        public MovieStatistics Statistics => new MovieStatistics(_presentedFrames, _skippedFrames, _measuredFrameRate);
+
+        /// <summary>
         /// 끝에서 처음으로 돌아갈지. 열기 전에 바꾸면 다음에 열 때 적용됨.
         /// </summary>
         public bool IsLooping
@@ -138,6 +169,8 @@ namespace HuliacDev.Video
             set
             {
                 _playbackRate = value;
+                // 외부 시계를 따라가던 배속은 덮였으므로 다음 SyncToTime이 다시 넣게 함.
+                _isRateNudged = false;
                 if (_backend != null) _backend.SetPlaybackRate(value);
             }
         }
@@ -184,6 +217,7 @@ namespace HuliacDev.Video
             // Closing·상태 알림 구독자가 그 사이에 다른 영상을 열었으면(실패했어도) 그 결과를 살리고 이 열기는 그만둠.
             if (_openVersion != (bumped ? before + 1 : before)) return false;
             if (options == null) options = new MovieOpenOptions();
+            ResetStatistics();
             _lastError = null;
 
             int version = ++_openVersion;
@@ -285,7 +319,12 @@ namespace HuliacDev.Video
             if (!_isPrepared) return;
 
             MovieState previous = _state.Value;
-            if (previous == MovieState.Finished) _backend.SeekToFrame(0);
+            if (previous == MovieState.Finished)
+            {
+                _isStatisticsResync = _lastTextureFrame != 0;
+                _backend.SeekToFrame(0);
+            }
+
             _backend.Play();
             _state.Value = MovieState.Playing;
             _events.OnNext(new MovieEvent(previous == MovieState.Paused ? MovieEventType.Unpaused : MovieEventType.Started));
@@ -312,6 +351,8 @@ namespace HuliacDev.Video
 
             // 기다리던 탐색이 처음으로 옮긴 결과를 자기 완료로 보지 않게 끊음.
             _seekVersion++;
+            // 이미 첫 프레임이면 그림이 바뀌지 않아 재동기화가 풀리지 않으므로 세우지 않음. 앞 탐색이 세운 값은 지우지 않음.
+            _isStatisticsResync |= _lastTextureFrame != 0 || _backend.IsSeeking;
             _backend.Pause();
             _backend.SeekToFrame(0);
             _state.Value = MovieState.Ready;
@@ -346,6 +387,7 @@ namespace HuliacDev.Video
             // 알림 구독자가 닫거나 다른 탐색을 시작했으면 이 탐색은 하지 않음.
             if (version != _openVersion || seekVersion != _seekVersion || _backend == null) return false;
 
+            _isStatisticsResync = true;
             _backend.SeekToFrame(target);
             // 끝난 영상을 옮기면 Play가 처음으로 되감지 않고 옮긴 곳부터 재생하게 멈춤 상태로 바꿈.
             if (_state.Value == MovieState.Finished) _state.Value = MovieState.Paused;
@@ -377,8 +419,183 @@ namespace HuliacDev.Video
 
             // 탐색 결과 그림의 프레임 번호를 다음 Update보다 먼저 반영해, 완료 직후 읽는 TextureUpdateCount·CurrentFrame이 맞게 함.
             TrackTextureUpdate();
+            // 이미 보이던 프레임으로 옮겼으면 그림이 바뀌지 않으므로 여기서 재동기화를 끝냄. 아직 목표 그림이 아니면(늦게 올라옴) 다음 그림에서 끝냄.
+            if (_lastTextureFrame == target) _isStatisticsResync = false;
             _events.OnNext(new MovieEvent(MovieEventType.FinishedSeeking));
             return true;
+        }
+
+        /// <summary>
+        /// frame 으로 옮긴 뒤 그 그림을 새 Texture2D(RGBA32, 위아래 바로 섬)로 읽어 옴. 탐색·읽기에 실패하거나 취소되면 null.
+        /// 돌려받은 텍스처는 쓰고 나서 Destroy할 것.
+        /// Unity VideoPlayer 백엔드는 탐색처럼 가까운 프레임일 수 있고, 텍스처가 늦게 바뀌므로 0.2초 기다린 뒤 읽음(재생 중이면 그 사이 넘어간 그림).
+        /// </summary>
+        public async UniTask<Texture2D> ExtractFrameAsync(long frame, CancellationToken cancellationToken)
+        {
+            if (!await SeekToFrameAsync(frame, cancellationToken)) return null;
+
+            if (ActiveBackend == MovieBackendKind.UnityVideo)
+            {
+                int version = _openVersion;
+                int seekVersion = _seekVersion;
+                try
+                {
+                    await UniTask.Delay(TimeSpan.FromSeconds(UnityTextureCatchUpSeconds), DelayType.UnscaledDeltaTime, PlayerLoopTiming.Update, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+
+                // 기다리는 동안 다른 영상을 열었거나 다른 곳으로 탐색했으면 그 그림을 돌려주지 않음.
+                if (version != _openVersion || seekVersion != _seekVersion) return null;
+            }
+
+            return await CaptureFrameAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 지금 보이는 그림을 새 Texture2D(RGBA32, 위아래 바로 섬)로 읽어 옴. GPU에서 비동기로 읽어 메인 스레드를 멈추지 않음.
+        /// 그림이 없거나 읽기에 실패하거나 취소되면 null. 돌려받은 텍스처는 쓰고 나서 Destroy할 것.
+        /// </summary>
+        public async UniTask<Texture2D> CaptureFrameAsync(CancellationToken cancellationToken)
+        {
+            Texture source = Texture;
+            if (!source || cancellationToken.IsCancellationRequested) return null;
+
+            int width = source.width;
+            int height = source.height;
+            RenderTexture copy = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            try
+            {
+                // 그 순간의 그림을 복사본에 옮긴 뒤 읽으므로, 읽는 동안 재생이 이어져도 그림이 바뀌지 않음.
+                RenderTexture previousActive = RenderTexture.active;
+                if (TextureLayout.FlipY)
+                {
+                    Graphics.Blit(source, copy, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                }
+                else
+                {
+                    Graphics.Blit(source, copy);
+                }
+
+                // 복사본을 해제할 때 활성 렌더 타깃으로 남아 있지 않게 되돌림.
+                RenderTexture.active = previousActive;
+                AsyncGPUReadbackRequest request = await AsyncGPUReadback.Request(copy, 0, TextureFormat.RGBA32).WithCancellation(cancellationToken);
+                if (request.hasError || _isDestroyed) return null;
+
+                Texture2D frame = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                frame.name = "MovieFrame";
+                frame.LoadRawTextureData(request.GetData<byte>());
+                frame.Apply(false);
+                return frame;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (Exception e)
+            {
+                // UniTask는 읽기 오류(hasError)를 예외로 알림.
+                if (_logger != null) _logger.ZLogWarning($"[MoviePlayer] Frame readback failed: {e.Message}");
+                return null;
+            }
+            finally
+            {
+                RenderTexture.ReleaseTemporary(copy);
+            }
+        }
+
+        /// <summary>
+        /// 외부 시계(다른 PC의 재생 위치 등)를 따라감. 재생 중에 매 프레임 그 시계의 영상 시각(초)을 넘길 것.
+        /// <para>
+        /// 0.5초 이상 어긋나면 탐색하고(지난 동기화 탐색에 걸린 시간만큼 앞을 잡음), 그보다 작으면 배속을 최대 10% 바꿔 천천히 맞춤(한 프레임 안이면 원래 배속).
+        /// 반복 영상은 시각을 길이로 나눈 나머지로 보고 가까운 쪽으로 맞춤. 부르지 않은 프레임이 있으면 PlaybackRate로 돌아감.
+        /// 재생 중(Playing)에만 맞추므로 반복하지 않는 영상이 끝나면 다시 재생하지 않음. 동기화 탐색은 기다리던 SeekToFrameAsync를 끊고 탐색 알림을 냄.
+        /// FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않으므로 따라가는 쪽은 소리를 끄는 편이 좋음.
+        /// </para>
+        /// </summary>
+        public void SyncToTime(double targetTime)
+        {
+            if (!_isPrepared || _state.Value != MovieState.Playing || _backend.IsSeeking || _isSyncSeeking) return;
+
+            double duration = Info.Duration;
+            double frameRate = Info.FrameRate;
+            if (duration <= 0d || frameRate <= 0d) return;
+
+            _syncFrame = Time.frameCount;
+            double target;
+            double drift;
+            if (_isLooping)
+            {
+                target = targetTime % duration;
+                if (target < 0d) target += duration;
+                drift = target - CurrentTime;
+                if (drift > duration * 0.5) drift -= duration;
+                else if (drift < -duration * 0.5) drift += duration;
+            }
+            else
+            {
+                target = Math.Clamp(targetTime, 0d, duration);
+                drift = target - CurrentTime;
+            }
+
+            if (Math.Abs(drift) >= SyncSeekSeconds)
+            {
+                RestorePlaybackRate();
+                SyncSeekAsync(target, duration).Forget();
+                return;
+            }
+
+            // CurrentTime은 프레임 단위라 한 프레임 안의 차이는 맞은 것으로 봄.
+            if (Math.Abs(drift) <= 1d / frameRate)
+            {
+                RestorePlaybackRate();
+                return;
+            }
+
+            // 같은 배속을 매 프레임 다시 넣지 않음.
+            float rate = (float)(_playbackRate * (1d + Math.Clamp(drift, -SyncMaxRateOffset, SyncMaxRateOffset)));
+            if (_isRateNudged && rate == _nudgedRate) return;
+
+            _backend.SetPlaybackRate(rate);
+            _nudgedRate = rate;
+            _isRateNudged = true;
+        }
+
+        /// <summary>
+        /// 외부 시계를 따라 탐색함. 탐색하는 동안 외부 시계가 앞서 가므로 지난 동기화 탐색에 걸린 시간만큼 앞을 잡음.
+        /// </summary>
+        private async UniTaskVoid SyncSeekAsync(double target, double duration)
+        {
+            float start = Time.realtimeSinceStartup;
+            double time = target + _syncSeekLead * _playbackRate;
+            time = _isLooping ? time % duration : Math.Min(time, duration);
+            // 백엔드가 탐색을 끝낸 프레임에 SyncToTime이 다시 탐색해 이 탐색을 끊지 않게, 기다림이 끝날 때까지 막음.
+            _isSyncSeeking = true;
+            bool isSought;
+            try
+            {
+                isSought = await SeekAsync(time, destroyCancellationToken);
+            }
+            finally
+            {
+                _isSyncSeeking = false;
+            }
+
+            if (isSought) _syncSeekLead = Math.Min(Time.realtimeSinceStartup - start, SeekTimeoutSeconds);
+        }
+
+        /// <summary>
+        /// 재생 통계를 0으로 돌림.
+        /// </summary>
+        public void ResetStatistics()
+        {
+            _presentedFrames = 0;
+            _skippedFrames = 0;
+            _measuredFrameRate = 0d;
+            _statisticsWindowSeconds = 0d;
+            _statisticsWindowFrames = 0;
         }
 
         /// <summary>
@@ -388,11 +605,46 @@ namespace HuliacDev.Video
         {
             if (_backend == null) return;
 
+            // 외부 시계를 따라가다 SyncToTime을 부르지 않은 프레임이 있으면 원래 배속으로 돌아감.
+            if (_isRateNudged && Time.frameCount - _syncFrame > 1) RestorePlaybackRate();
             _backend.Update();
             // 끝남·반복·오류 알림을 받은 쪽이 닫았으면 백엔드가 없음.
             if (_backend == null) return;
 
             TrackTextureUpdate();
+            UpdateMeasuredFrameRate();
+        }
+
+        /// <summary>
+        /// 외부 시계를 따라가느라 바꾼 백엔드 배속을 PlaybackRate로 되돌림.
+        /// </summary>
+        private void RestorePlaybackRate()
+        {
+            if (!_isRateNudged) return;
+
+            _isRateNudged = false;
+            if (_backend != null) _backend.SetPlaybackRate(_playbackRate);
+        }
+
+        /// <summary>
+        /// 재생 중이면 최근 1초 동안의 초당 그림 수를 잼. 재생하지 않으면 0.
+        /// </summary>
+        private void UpdateMeasuredFrameRate()
+        {
+            if (_state.Value != MovieState.Playing)
+            {
+                _measuredFrameRate = 0d;
+                _statisticsWindowSeconds = 0d;
+                _statisticsWindowFrames = 0;
+                return;
+            }
+
+            _statisticsWindowSeconds += Time.unscaledDeltaTime;
+            if (_statisticsWindowSeconds < StatisticsWindowSeconds) return;
+
+            _measuredFrameRate = _statisticsWindowFrames / _statisticsWindowSeconds;
+            _statisticsWindowSeconds = 0d;
+            _statisticsWindowFrames = 0;
         }
 
         /// <summary>
@@ -420,12 +672,33 @@ namespace HuliacDev.Video
             long frame = _backend.TextureFrame;
             if (frame < 0 || frame == _lastTextureFrame) return;
 
+            long previous = _lastTextureFrame;
             _lastTextureFrame = frame;
             _textureUpdateCount++;
+            CountPresentedFrame(previous, frame);
             if (_hasFirstFrame) return;
 
             _hasFirstFrame = true;
             _events.OnNext(new MovieEvent(MovieEventType.FirstFrameReady));
+        }
+
+        /// <summary>
+        /// 재생 중 새 그림을 통계에 셈. 탐색·처음으로 돌아간 뒤의 첫 그림과 반복으로 뒤로 간 것은 건너뛴 프레임으로 보지 않음.
+        /// </summary>
+        private void CountPresentedFrame(long previous, long frame)
+        {
+            if (_isStatisticsResync)
+            {
+                // 탐색 중에 바뀐 그림은 넘기고, 탐색이 끝난 첫 그림에서 다시 세기 시작함.
+                if (!_backend.IsSeeking) _isStatisticsResync = false;
+                return;
+            }
+
+            if (_state.Value != MovieState.Playing) return;
+
+            _presentedFrames++;
+            _statisticsWindowFrames++;
+            if (previous >= 0 && frame > previous + 1) _skippedFrames += frame - previous - 1;
         }
 
         /// <summary>
@@ -483,6 +756,11 @@ namespace HuliacDev.Video
             _isPrepared = false;
             _hasFirstFrame = false;
             _lastTextureFrame = -1;
+            _isStatisticsResync = false;
+            _isRateNudged = false;
+            _syncSeekLead = 0d;
+            // 통계는 닫은 뒤에도 남기고(다음에 열 때 0으로), 초당 그림 수만 0으로 둠.
+            _measuredFrameRate = 0d;
             return backend;
         }
 

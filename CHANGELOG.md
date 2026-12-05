@@ -1,6 +1,11 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-5] - 2026-12-06
+
+### Added
+- **영상 재생기에 프레임 추출·재생 통계·외부 시계 동기화 추가(`Runtime/Video/MoviePlayer.cs`, `MovieTypes.cs`):** 4단계 중 4a. `ExtractFrameAsync(frame)`·`CaptureFrameAsync()`는 그 프레임(또는 지금 보이는 그림)을 위아래가 바로 선 새 `Texture2D`(RGBA32)로 GPU에서 비동기로 읽어 옴(쓰고 나서 `Destroy`). `Statistics`(`MovieStatistics`)는 재생 중 올라온 그림 수, 탐색·반복을 뺀 건너뛴 프레임 수, 최근 1초의 초당 그림 수를 알려 주고 `ResetStatistics()`로 0으로 돌림. `SyncToTime(time)`을 재생 중 매 프레임 부르면 외부 시계(여러 PC·화면의 마스터 재생 위치)를 따라감: 0.5초 이상 어긋나면 탐색, 그 안은 배속을 최대 10% 바꿔 맞추며 `PlaybackRate`는 그대로 둠(배속이 바뀌는 동안 FFmpeg 백엔드는 소리를 내지 않음). 새 `MoviePlayerFeatureTests` 6건.
+
 ## [26.12.6-4] - 2026-12-06
 
 ### Added
