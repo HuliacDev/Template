@@ -2,7 +2,7 @@
 
 전시 앱에서 영상을 다루는 기능을 Template 안의 한 가지 API로 모으기 위한 설계입니다. 단계마다 구현하면서 이 문서를 고쳐 갑니다.
 
-- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3에 넣음. 다음은 3단계 HAP 경로(3b)(2026-12-06)
+- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3, HAP 경로(3b)는 26.12.6-4에 넣음. 다음은 4단계 부가 기능(2026-12-06)
 - 대상 플랫폼: Windows 스탠드얼론(x64)과 Windows Editor, 그래픽 API는 Direct3D 11
 - 참고: 상용 플레이어 AVPro Video의 **기능 목록과 사용 흐름**만 참고합니다. 그 제품의 코드·DLL은 복사하거나 디컴파일하지 않고, 공개 스펙(HAP)과 오픈소스 라이선스 코드(FFmpeg LGPL 빌드 등)만 씁니다.
 
@@ -115,7 +115,7 @@ public sealed class MoviePlayer : MonoBehaviour
 | 컨테이너 | mp4, webm 일부 | mov | mp4, mov, webm/mkv, avi, ts |
 | 알파 | VP8 WebM 일부 | HAP Alpha, HAP Q Alpha | VP8·VP9 WebM 알파(libvpx), ProRes 4444 |
 | 프레임 탐색 | 근사 | 정확(모든 프레임이 키프레임) | 정확(키프레임부터 다시 디코딩) |
-| 오디오 | 있음 | (3b) mov 안의 PCM 트랙 | AAC, MP3, Opus, Vorbis, FLAC, PCM, AC-3 |
+| 오디오 | 있음 | mov 안의 소리 트랙(PCM 등, 일반 경로와 같은 디코더) | AAC, MP3, Opus, Vorbis, FLAC, PCM, AC-3 |
 | 디코딩 위치 | Unity 내부 | CPU(Snappy) → GPU 블록 압축 텍스처 그대로 | CPU 다중 스레드(프레임·슬라이스 스레드) |
 | 네이티브 DLL | 필요 없음 | 필요 | 필요 |
 
@@ -162,11 +162,13 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
 
 ### HAP 경로
 
-- FFmpeg `mov` 디먹서로 프레임 묶음(패킷)만 꺼냅니다. MOV 파서를 따로 만들지 않습니다.
-- 프레임 데이터는 HAP 공개 스펙대로 섹션 헤더를 읽고 Snappy를 풀어(청크가 여럿이면 작업 스레드에서 나눠 풂) DXT1·DXT5·BC7 블록을 그대로 GPU 텍스처에 올립니다. HAP Q는 YCoCg를 담은 DXT5라 셰이더로 RGB로 바꾸고, HAP Q Alpha는 텍스처 두 장을 씁니다.
-- 앞뒤 몇 프레임을 미리 읽어 두는 링 버퍼를 둡니다. 모든 프레임이 키프레임이라 탐색은 해당 프레임을 읽기만 하면 됩니다.
+- FFmpeg 디먹서(`mov` 등)로 프레임 묶음(패킷)만 꺼냅니다. 코덱 ID가 HAP이거나 코덱 태그가 `Hap1`·`Hap5`·`HapY`·`HapM`·`Hap7` 이면 FFmpeg 디코더를 열지 않습니다.
+- 프레임 데이터는 HAP 공개 스펙(<https://github.com/Vidvox/hap>)대로 섹션 헤더를 읽고 압축을 풀어(`Native~/src/hap.cpp`: 압축 없음·Snappy·청크 묶음) DXT1·DXT5·BC7·BC4 블록을 그대로 프레임 풀에 담고, 렌더 스레드가 블록 압축 텍스처(`BC1`·`BC3`·`BC7`·`BC4`)에 올립니다. 청크는 지금 한 스레드에서 차례로 풉니다.
+- 셰이더(`YuvToRgba.shader`)가 RGBA RenderTexture로 한 번 그립니다: HAP·HAP Alpha·HAP R은 그대로(`HV_RGB`), HAP Q는 YCoCg를 RGB로(`HV_YCOCG`), HAP Q Alpha는 두 번째 텍스처(BC4)의 값을 알파로 씁니다. 블록 단위라 텍스처는 4의 배수로 올려 만들고, 넘친 부분은 UV 배율로 잘라 냅니다.
+- 프레임 풀·탐색·착지 처리는 일반 경로와 같습니다. 모든 프레임이 키프레임이라 탐색은 해당 프레임을 읽기만 하면 됩니다. 풀 수 없는 프레임은 건너뜁니다.
+- 첫 프레임의 섹션 종류로 형식을 정하고(`HvInfo.hapFormat`), 알파만 담은 HAP(BC4 하나)은 지원하지 않습니다.
 - 4K HAP는 초당 수백 MB를 읽으므로 SSD(NVMe)에 두어야 합니다. HDD에서는 제 속도가 나지 않습니다.
-- 참고할 오픈소스: Vidvox HAP 레퍼런스 구현(BSD 계열), Google Snappy(BSD-3). 들여온 코드의 라이선스는 `Third Party Notices.md` 에 적습니다.
+- 들여온 코드: Google Snappy 1.3.1(BSD-3, MSYS2 패키지를 정적 링크). HAP 섹션 해석은 공개 스펙을 보고 직접 씁니다. 라이선스는 `Third Party Notices.md` 에 적습니다.
 
 ### Media Foundation을 쓰지 않는 이유
 
@@ -199,6 +201,7 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 - 2단계 시험 영상(같은 그림·크기·길이): `frame_index_hevc.mp4`, `frame_index_av1.mp4`, `frame_index_vp9_10bit.webm`, 알파 3종 `frame_index_vp8_alpha.webm`·`frame_index_vp9_alpha.webm`·`frame_index_prores4444.mov`(왼쪽 절반 불투명, 오른쪽 절반 투명). `MoviePlayerTests` 는 백엔드마다(Unity·FFmpeg) 같은 시험을 돌리고, `MoviePlayerCodecTests` 는 FFmpeg로 코덱별 열기·정확한 탐색·알파를 봅니다.
 - 4K 성능은 사용하는 프로젝트의 4K 영상으로 Editor에서 쟀습니다(위 하드웨어 디코딩 항목).
 - 3단계 오디오 시험 영상: 같은 그림에 440Hz 사인파(스테레오 48kHz)를 넣은 `audio_tone_aac.mp4`(H.264 + AAC)·`audio_tone_opus.webm`(VP9 + Opus). `MoviePlayerAudioTests` 는 소리가 실제로 들리는지 대신 필터가 꺼낸 소리 양으로 재생·멈춤·음소거·탐색·지정한 `AudioSource` 를 봅니다.
+- 3단계 HAP 시험 영상: `frame_index_hap.mov`·`frame_index_hap_alpha.mov`·`frame_index_hap_q.mov`·`frame_index_hap_chunks.mov`(청크 4개)·`frame_index_hap_raw.mov`(압축 없음)와 소리 `audio_tone_hap.mov`(HAP Q + PCM). FFmpeg 인코더가 HAP Q Alpha·HAP R을 만들지 못해 이 둘은 시험 영상이 없습니다.
 
 ## 정할 것
 

@@ -35,6 +35,11 @@ namespace HuliacDev.Tests
             "frame_index_vp8_alpha.webm",
             "frame_index_vp9_alpha.webm",
             "frame_index_prores4444.mov",
+            "frame_index_hap.mov",
+            "frame_index_hap_alpha.mov",
+            "frame_index_hap_q.mov",
+            "frame_index_hap_chunks.mov",
+            "frame_index_hap_raw.mov",
         };
 
         private static readonly string[] AlphaFiles =
@@ -42,6 +47,7 @@ namespace HuliacDev.Tests
             "frame_index_vp8_alpha.webm",
             "frame_index_vp9_alpha.webm",
             "frame_index_prores4444.mov",
+            "frame_index_hap_alpha.mov",
         };
 
         private GameObject _go;

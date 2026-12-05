@@ -440,34 +440,39 @@ namespace hv
         }
 
         AVStream* stream = _format->streams[_videoStream];
-        const AVCodec* decoder = FindDecoder(stream);
-        if (!decoder)
+        // HAP 은 FFmpeg 디코더(CPU에서 RGBA로 풂)를 쓰지 않고 패킷을 직접 풀어 블록 압축 그대로 올린다.
+        _isHap = stream->codecpar->codec_id == AV_CODEC_ID_HAP || hap::IsHapTag(stream->codecpar->codec_tag);
+        const AVCodec* decoder = _isHap ? nullptr : FindDecoder(stream);
+        if (!_isHap && !decoder)
         {
             Fail(std::string("No decoder for codec ") + avcodec_get_name(stream->codecpar->codec_id));
             return false;
         }
 
-        _codec = avcodec_alloc_context3(decoder);
-        if (!_codec)
+        if (!_isHap)
         {
-            Fail("Out of memory");
-            return false;
-        }
+            _codec = avcodec_alloc_context3(decoder);
+            if (!_codec)
+            {
+                Fail("Out of memory");
+                return false;
+            }
 
-        ret = avcodec_parameters_to_context(_codec, stream->codecpar);
-        if (ret < 0)
-        {
-            Fail("Cannot read codec parameters: " + AvError(ret));
-            return false;
-        }
+            ret = avcodec_parameters_to_context(_codec, stream->codecpar);
+            if (ret < 0)
+            {
+                Fail("Cannot read codec parameters: " + AvError(ret));
+                return false;
+            }
 
-        _codec->thread_count = 0;
-        _codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
-        ret = avcodec_open2(_codec, decoder, nullptr);
-        if (ret < 0)
-        {
-            Fail(std::string("Cannot open decoder ") + decoder->name + ": " + AvError(ret));
-            return false;
+            _codec->thread_count = 0;
+            _codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+            ret = avcodec_open2(_codec, decoder, nullptr);
+            if (ret < 0)
+            {
+                Fail(std::string("Cannot open decoder ") + decoder->name + ": " + AvError(ret));
+                return false;
+            }
         }
 
         AVRational rate = av_guess_frame_rate(_format, stream, nullptr);
@@ -493,7 +498,7 @@ namespace hv
             int32_t index = static_cast<int32_t>(i);
             if (index != _videoStream && index != _audioStream) _format->streams[i]->discard = AVDISCARD_ALL;
         }
-        std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", decoder->name);
+        std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", _isHap ? "hap" : decoder->name);
 
         _frame = av_frame_alloc();
         _candidate = av_frame_alloc();
@@ -641,6 +646,13 @@ namespace hv
 
     bool Movie::DecodeVideoPacket(AVPacket* packet)
     {
+        if (_isHap)
+        {
+            bool ok = DecodeHapPacket(packet);
+            av_packet_unref(packet);
+            return ok;
+        }
+
         int ret = avcodec_send_packet(_codec, packet);
         av_packet_unref(packet);
         if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
@@ -654,8 +666,12 @@ namespace hv
 
     bool Movie::FinishVideo()
     {
-        avcodec_send_packet(_codec, nullptr);
-        if (!ReceiveFrames()) return false;
+        if (_codec)
+        {
+            avcodec_send_packet(_codec, nullptr);
+            if (!ReceiveFrames()) return false;
+        }
+
         if (_state.load() == HV_STATE_OPENING)
         {
             // 그림을 하나도 얻지 못하고 파일이 끝났다.
@@ -665,6 +681,8 @@ namespace hv
 
         // 목표가 마지막 프레임 뒤였으면 남겨 둔 마지막 프레임을 보여 준다.
         if (_seekLanding && _candidate->format >= 0) PushFrame(_candidate, _candidateIndex);
+        if (_seekLanding && _hapCandidate) EnqueueFrame(std::move(_hapCandidate));
+        if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
         _seekLanding = false;
         av_frame_unref(_candidate);
         std::lock_guard<std::mutex> lock(_mutex);
@@ -870,8 +888,9 @@ namespace hv
         double seconds = std::max(0.0, frame / _info.frameRate - _seekBackoff * SeekBackoffSeconds);
         int64_t timestamp = _startPts + static_cast<int64_t>(seconds / _timeBase);
         av_seek_frame(_format, _videoStream, timestamp, AVSEEK_FLAG_BACKWARD);
-        avcodec_flush_buffers(_codec);
+        if (_codec) avcodec_flush_buffers(_codec);
         av_frame_unref(_candidate);
+        if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
         ClearPendingVideo();
         _demuxEof = false;
         if (_audioCodec)
@@ -1001,15 +1020,141 @@ namespace hv
             }
         }
 
+        EnqueueFrame(std::move(decoded));
+    }
+
+    void Movie::EnqueueFrame(std::unique_ptr<DecodedFrame> frame)
+    {
         std::lock_guard<std::mutex> lock(_mutex);
+        // 탐색 요청이 들어왔으면 그 전 위치의 프레임은 버린다.
         if (_seekTarget >= 0)
         {
-            _pool.push_back(std::move(decoded));
+            _pool.push_back(std::move(frame));
             return;
         }
 
-        _decodedUntil = std::max(_decodedUntil, index);
-        _queue.push_back(std::move(decoded));
+        _decodedUntil = std::max(_decodedUntil, frame->index);
+        _queue.push_back(std::move(frame));
+    }
+
+    bool Movie::DescribeHap(const AVPacket* packet)
+    {
+        if (!hap::Describe(packet->data, static_cast<size_t>(packet->size), _hap))
+        {
+            Fail("Unsupported HAP texture format");
+            return false;
+        }
+
+        // 블록 압축 텍스처는 가로·세로가 4의 배수여야 해서 올려 만든다. 셰이더가 실제 크기만큼만 읽는다.
+        int32_t width = _format->streams[_videoStream]->codecpar->width;
+        int32_t height = _format->streams[_videoStream]->codecpar->height;
+        if (width <= 0 || height <= 0)
+        {
+            Fail("Invalid HAP frame size");
+            return false;
+        }
+
+        for (int32_t i = 0; i < _hap.textureCount; i++)
+        {
+            PlaneDesc& plane = _planes[i];
+            plane.format = static_cast<DXGI_FORMAT>(_hap.dxgiFormat[i]);
+            plane.width = (width + 3) & ~3;
+            plane.height = (height + 3) & ~3;
+            plane.bytesPerPixel = _hap.blockBytes[i]; // HAP 은 4×4 블록 하나의 바이트 수
+        }
+
+        _info.width = width;
+        _info.height = height;
+        _info.layout = HV_LAYOUT_COMPRESSED;
+        _info.planeCount = _hap.textureCount;
+        _info.bitDepth = 8;
+        _info.chromaShiftX = 0;
+        _info.chromaShiftY = 0;
+        _info.hasAlpha = _hap.hasAlpha ? 1 : 0;
+        _info.colorMatrix = HV_MATRIX_BT709;
+        _info.fullRange = 1;
+        _info.hardwareDecoding = 0;
+        _info.hapFormat = _hap.format;
+        return true;
+    }
+
+    bool Movie::DecodeHapPacket(const AVPacket* packet)
+    {
+        // HAP 은 모든 프레임이 키프레임이라 패킷 하나가 그림 하나다. 편집 목록으로 잘린 앞부분 패킷은 보이지 않는다.
+        if (packet->flags & AV_PKT_FLAG_DISCARD) return true;
+        int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+        int64_t index = pts != AV_NOPTS_VALUE ? std::llround((pts - _startPts) * _timeBase * _info.frameRate) : _lastIndex + 1;
+        _lastIndex = index;
+
+        // 형식은 첫 패킷에서 정하고, 그 패킷을 실제로 풀었을 때 준비된 것으로 본다.
+        bool opening = _state.load() == HV_STATE_OPENING;
+        if (opening && !DescribeHap(packet)) return false;
+
+        std::unique_ptr<DecodedFrame> frame = TakeFromPool();
+        frame->index = index;
+        uint8_t* dst[hap::MaxTextures] = {};
+        size_t expected[hap::MaxTextures] = {};
+        for (int32_t i = 0; i < _hap.textureCount; i++)
+        {
+            const PlaneDesc& plane = _planes[i];
+            int32_t pitch = plane.width / 4 * plane.bytesPerPixel;
+            int32_t rows = plane.height / 4;
+            expected[i] = static_cast<size_t>(pitch) * static_cast<size_t>(rows);
+            if (frame->planes[i].size() < expected[i]) frame->planes[i].resize(expected[i]);
+            frame->pitch[i] = pitch;
+            frame->rows[i] = rows;
+            dst[i] = frame->planes[i].data();
+        }
+
+        if (!hap::Unpack(packet->data, static_cast<size_t>(packet->size), _hap, dst, expected))
+        {
+            // 깨진 프레임은 건너뛴다(앞 그림이 남음). 하나도 풀지 못하면 끝에서 "No video frames" 로 실패한다.
+            ReturnToPool(std::move(frame));
+            return true;
+        }
+
+        if (opening)
+        {
+            _firstIndex = std::max<int64_t>(index, 0);
+            _state = HV_STATE_READY;
+        }
+
+        if (index < _skipUntil)
+        {
+            // 목표 앞 프레임은 마지막 하나만 남겨 둔다(목표 번호의 프레임이 없는 영상).
+            if (_seekLanding)
+            {
+                if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
+                _hapCandidate = std::move(frame);
+            }
+            else
+            {
+                ReturnToPool(std::move(frame));
+            }
+
+            return true;
+        }
+
+        if (_seekLanding)
+        {
+            _seekLanding = false;
+            if (index > _skipUntil && _hapCandidate)
+            {
+                EnqueueFrame(std::move(_hapCandidate));
+            }
+            else if (index > _skipUntil)
+            {
+                // 목표 앞 프레임이 없다. 목표부터 이 프레임 앞까지는 이 프레임으로 본다.
+                std::lock_guard<std::mutex> lock(_mutex);
+                _holeFrom = _skipUntil;
+                _holeTo = index;
+            }
+
+            if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
+        }
+
+        EnqueueFrame(std::move(frame));
+        return true;
     }
 
     std::unique_ptr<DecodedFrame> Movie::TakeFromPool()

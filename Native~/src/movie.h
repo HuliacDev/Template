@@ -13,6 +13,7 @@
 
 #include <d3d11.h>
 
+#include "hap.h"
 #include "hv_api.h"
 
 struct AVFormatContext;
@@ -81,6 +82,9 @@ namespace hv
         void Seek(int64_t frame);
         bool ReceiveFrames();
         bool DecodeVideoPacket(AVPacket* packet);
+        bool DescribeHap(const AVPacket* packet);
+        bool DecodeHapPacket(const AVPacket* packet);
+        void EnqueueFrame(std::unique_ptr<DecodedFrame> frame);
         bool FinishVideo();
         bool OpenAudio();
         void DecodeAudioPacket(AVPacket* packet);
@@ -113,6 +117,8 @@ namespace hv
         std::condition_variable _wake;
         std::deque<std::unique_ptr<DecodedFrame>> _queue;
         std::vector<std::unique_ptr<DecodedFrame>> _pool;
+        std::unique_ptr<DecodedFrame> _hapCandidate; // 작업 스레드: HAP 탐색 뒤 목표 앞에서 마지막으로 푼 프레임
+        hap::Layout _hap;                            // HAP 텍스처 구성(READY 전에 정함)
         AVFormatContext* _format = nullptr;
         AVCodecContext* _codec = nullptr;
         AVFrame* _frame = nullptr;
@@ -171,5 +177,6 @@ namespace hv
         bool _freshSeek = false;    // 탐색한 뒤 첫 그림이 아직 올라오지 않음(_mutex)
         bool _seekLanding = false;  // 작업 스레드: 탐색 뒤 목표 이상의 첫 프레임을 아직 못 받음
         bool _texturesFailed = false;
+        bool _isHap = false;        // FFmpeg 디코더 없이 패킷을 직접 풀어 블록 압축 텍스처로 올림
     };
 }

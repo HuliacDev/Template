@@ -1,6 +1,13 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-4] - 2026-12-06
+
+### Added
+- **영상 재생기 FFmpeg 백엔드가 HAP 영상을 엶(`Native~/src/hap.cpp`·`movie.cpp`, `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`, `Runtime/Video/Backends/FfmpegBackend.cs`·`FfmpegNative.cs`, `Runtime/Video/Resources/HuliacDev/YuvToRgba.shader`):** 3단계 중 HAP 경로(3b). HAP·HAP Alpha·HAP Q·HAP Q Alpha·HAP R(압축 없음·Snappy·청크 묶음)을 FFmpeg 디코더 대신 직접 풀어 블록 압축 텍스처(BC1·BC3·BC7·BC4) 그대로 GPU에 올리고 셰이더로 RGBA RenderTexture에 그림(HAP Q는 YCoCg → RGB). 모든 프레임이 키프레임이라 프레임 탐색이 정확하고 빠르며, mov 안의 소리 트랙도 냄. Snappy 1.3.1(BSD-3)을 DLL에 정적 링크하고 고지를 `Third Party Notices.md`·`Native~/licenses/snappy-COPYING.txt`에 더함. 새 시험 영상 6개(`Tests/Runtime/Media~/frame_index_hap*.mov`, `audio_tone_hap.mov`)로 `MoviePlayerCodecTests`(HAP 5종 탐색, HAP Alpha 알파)와 `MoviePlayerAudioTests`(HAP Q + PCM 소리)에 8건을 더함. HAP Q Alpha·HAP R은 FFmpeg 인코더가 없어 시험 영상이 없음.
+  - 네이티브 DLL 버전이 3으로 바뀌었으므로 패키지를 이 버전으로 바꾼 뒤에는 Editor를 다시 켤 것(다시 켜기 전에는 DLL 버전이 달라 Unity 백엔드로 엶).
+  - 4K HAP은 초당 수백 MB를 읽으므로 SSD에 둘 것.
+
 ## [26.12.6-3] - 2026-12-06
 
 ### Added

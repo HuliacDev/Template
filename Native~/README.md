@@ -3,7 +3,7 @@
 영상 재생기의 FFmpeg 백엔드(`Runtime/Video/Backends/FfmpegBackend.cs`)가 쓰는 `HuliacVideo.dll` 의 소스와 빌드 스크립트입니다. 이 폴더는 이름이 `~` 로 끝나 Unity가 가져오지 않습니다. 빌드한 DLL은 `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll` 에 커밋돼 있어, 패키지를 쓰는 프로젝트는 다시 빌드할 필요가 없습니다.
 
 - 대상: Windows x64, Direct3D 11 (Editor와 스탠드얼론)
-- FFmpeg 9.1(LGPL, `--enable-gpl` 없음), libvpx, dav1d, C++ 런타임을 DLL 하나에 정적 링크합니다. 크기는 약 13.8MB입니다.
+- FFmpeg 9.1(LGPL, `--enable-gpl` 없음), libvpx, dav1d, Snappy(HAP), C++ 런타임을 DLL 하나에 정적 링크합니다. 크기는 약 13.9MB입니다.
 - 라이선스 원문은 `licenses/`, 고지는 패키지 루트의 `Third Party Notices.md` 에 있습니다.
 
 ## 폴더
@@ -12,7 +12,8 @@
 |---|---|
 | `src/hv_api.h` | C#(P/Invoke)에 내보내는 함수·구조체. `Runtime/Video/Backends/FfmpegNative.cs` 와 배치를 맞춥니다 |
 | `src/plugin.cpp` | Unity 플러그인 진입점, 영상 번호 관리, 렌더 이벤트 |
-| `src/movie.h`, `src/movie.cpp` | 영상 하나: 작업 스레드에서 열기·디코딩·탐색, 렌더 스레드에서 YUV 평면 텍스처 갱신 |
+| `src/movie.h`, `src/movie.cpp` | 영상 하나: 작업 스레드에서 열기·디코딩·탐색, 렌더 스레드에서 YUV 평면·블록 압축 텍스처 갱신 |
+| `src/hap.h`, `src/hap.cpp` | HAP 프레임(공개 스펙)의 섹션을 읽고 압축을 풀어 블록 데이터로 |
 | `ffmpeg/build-ffmpeg.sh` | FFmpeg 소스를 받아 정적 라이브러리로 빌드(켜는 코덱·컨테이너 목록) |
 | `build.sh`, `CMakeLists.txt` | DLL을 빌드해 `Runtime/Plugins/Windows/x86_64/` 에 복사 |
 | `licenses/` | 정적 링크한 라이브러리의 라이선스 원문 |
@@ -25,7 +26,8 @@
    ```bash
    pacman -S --needed make diffutils mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld \
        mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-nasm \
-       mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-libvpx mingw-w64-clang-x86_64-dav1d
+       mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-libvpx mingw-w64-clang-x86_64-dav1d \
+       mingw-w64-clang-x86_64-snappy
    ```
 
 2. Unity를 닫습니다. 열려 있으면 DLL 파일이 잠겨 복사가 실패합니다. Unity는 한 번 불러온 네이티브 DLL을 내리지 못하므로, 새 DLL은 Editor를 다시 켜야 쓰입니다.
