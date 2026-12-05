@@ -1,0 +1,524 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using NUnit.Framework;
+using R3;
+using UnityEngine;
+using UnityEngine.TestTools;
+using HuliacDev.Video;
+
+namespace HuliacDev.Tests
+{
+    /// <summary>
+    /// MoviePlayer와 Unity VideoPlayer 백엔드의 열기·재생·탐색·끝남·출력 검증.
+    /// <para>
+    /// 시험 영상(Tests/Runtime/Media~/frame_index_h264.mp4)은 프레임마다 번호를 막대 8개로 그려 넣어, 텍스처를 읽으면
+    /// 지금 보이는 그림의 프레임 번호를 알 수 있다. CurrentFrame이 "보이는 그림 기준"인지는 이 값과 비교해 확인한다.
+    /// </para>
+    /// </summary>
+    public class MoviePlayerTests
+    {
+        private const string MediaFolder = "Packages/com.huliacdev.template/Tests/Runtime/Media~";
+        private const string H264File = "frame_index_h264.mp4";
+        private const int VideoWidth = 128;
+        private const int VideoHeight = 64;
+        private const int FrameCount = 90;
+        private const float WaitSeconds = 10f;
+        // Unity VideoPlayer 백엔드는 부하가 크면 텍스처 내용이 프레임 번호보다 몇 프레임 늦게 바뀌므로 따라잡을 때까지 기다리는 시간
+        private const float TextureCatchUpSeconds = 2f;
+        // 7번 비트(128) 막대의 가운데. 90프레임 영상에서는 늘 검정이라, 이 열에서 흰색은 위쪽 흰 띠뿐임.
+        private const int AlwaysBlackColumnX = 7 * 16 + 8;
+
+        private readonly List<MovieEventType> _received = new List<MovieEventType>();
+        private GameObject _go;
+        private MoviePlayer _player;
+        private System.IDisposable _subscription;
+        private int _savedTargetFrameRate;
+        private int _savedVSyncCount;
+
+        /// <summary>
+        /// 재생기를 만들고 알림을 모음. 프레임은 실제 화면처럼 60fps로 묶음.
+        /// batchmode에서 제한 없이 수천 fps로 돌면 Unity VideoPlayer가 알린 프레임과 텍스처 내용이 어긋남.
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            _savedTargetFrameRate = Application.targetFrameRate;
+            _savedVSyncCount = QualitySettings.vSyncCount;
+            Application.targetFrameRate = 60;
+            QualitySettings.vSyncCount = 0;
+            _go = new GameObject("MoviePlayerTests");
+            _player = _go.AddComponent<MoviePlayer>();
+            _received.Clear();
+            _subscription = _player.Events.Subscribe(e => _received.Add(e.Type));
+        }
+
+        /// <summary>
+        /// 구독을 끊고 재생기를 지우고, 프레임 설정을 되돌림.
+        /// </summary>
+        [TearDown]
+        public void TearDown()
+        {
+            Application.targetFrameRate = _savedTargetFrameRate;
+            QualitySettings.vSyncCount = _savedVSyncCount;
+            _subscription?.Dispose();
+            if (_go) Object.DestroyImmediate(_go);
+        }
+
+        /// <summary>
+        /// 없는 파일은 false를 돌려주고 오류 상태·알림을 남겨야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 없는_파일을_열면_false와_오류를_남긴다() => UniTask.ToCoroutine(async () =>
+        {
+            LogAssert.ignoreFailingMessages = true;
+            bool opened = await _player.OpenAsync(Path.Combine(GetMediaFolder(), "missing.mp4"), null, CancellationToken.None)
+                .AwaitWithRealtimeTimeout(WaitSeconds);
+            LogAssert.ignoreFailingMessages = false;
+
+            Assert.IsFalse(opened);
+            Assert.AreEqual(MovieState.Error, _player.State.CurrentValue);
+            Assert.IsNotNull(_player.LastError);
+            CollectionAssert.Contains(_received, MovieEventType.Error);
+        });
+
+        /// <summary>
+        /// 열면 영상 정보를 읽고 Ready 상태로 준비 알림을 보내야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열면_영상_정보와_준비_알림이_온다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+
+            Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
+            Assert.AreEqual(MovieBackendKind.UnityVideo, _player.ActiveBackend);
+            Assert.AreEqual(VideoWidth, _player.Info.Width);
+            Assert.AreEqual(VideoHeight, _player.Info.Height);
+            Assert.AreEqual(30d, _player.Info.FrameRate, 0.01d);
+            Assert.AreEqual(FrameCount, _player.Info.FrameCount);
+            CollectionAssert.Contains(_received, MovieEventType.MetaDataReady);
+            CollectionAssert.Contains(_received, MovieEventType.ReadyToPlay);
+        });
+
+        /// <summary>
+        /// 재생하지 않고 열기만 해도 첫 그림(0번) 알림이 와야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열기만_해도_첫_그림_알림이_온다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+
+            await UniTask.WaitUntil(() => _received.Contains(MovieEventType.FirstFrameReady))
+                .AwaitWithRealtimeTimeout(WaitSeconds, "재생하지 않으면 첫 그림 알림이 오지 않음");
+
+            // Unity VideoPlayer는 멈춘 채 준비해도 한 프레임 더 디코딩할 때가 있음.
+            Assert.LessOrEqual(_player.CurrentFrame, 1);
+            await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+        });
+
+        /// <summary>
+        /// 탐색을 기다리는 중에 Stop하면 그 탐색은 false로 끝나고 첫 프레임으로 돌아가야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 탐색_중에_Stop하면_탐색은_false다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+
+            UniTask<bool> seek = _player.SeekToFrameAsync(60, CancellationToken.None);
+            _player.Stop();
+            bool sought = await seek.AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(sought);
+            Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
+            float elapsed = 0f;
+            while ((_player.CurrentFrame != 0 || _player.IsSeeking) && elapsed < WaitSeconds)
+            {
+                await UniTask.Yield();
+                elapsed += Time.unscaledDeltaTime;
+            }
+
+            Assert.IsFalse(_player.IsSeeking, "Stop 뒤 탐색이 끝나지 않음");
+            Assert.AreEqual(0, _player.CurrentFrame, "Stop 뒤 첫 프레임으로 돌아가지 않음");
+        });
+
+        /// <summary>
+        /// 재생하면 첫 그림 알림이 오고 CurrentFrame이 지금 보이는 그림의 번호와 같아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 재생하면_첫_그림이_오고_CurrentFrame이_보이는_그림과_같다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _player.Play();
+
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 10).AwaitWithRealtimeTimeout(WaitSeconds, "재생해도 프레임이 넘어가지 않음");
+            _player.Pause();
+            await UniTask.DelayFrame(3);
+
+            Assert.AreEqual(MovieState.Paused, _player.State.CurrentValue);
+            CollectionAssert.Contains(_received, MovieEventType.Started);
+            CollectionAssert.Contains(_received, MovieEventType.FirstFrameReady);
+            await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+        });
+
+        /// <summary>
+        /// 멈춘 상태에서 프레임을 탐색하면 그 근처 그림이 올라오고, CurrentFrame이 보이는 그림과 같아야 함.
+        /// Unity VideoPlayer 백엔드는 근사 탐색이므로 한 프레임 차이까지 허용함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 멈춘_상태에서_탐색하면_그_프레임이_보인다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+
+            bool sought = await _player.SeekToFrameAsync(45, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsTrue(sought, "탐색이 끝나지 않음");
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - 45)), 1, $"요청 45, 보이는 그림 {shown}");
+            CollectionAssert.Contains(_received, MovieEventType.StartedSeeking);
+            CollectionAssert.Contains(_received, MovieEventType.FinishedSeeking);
+        });
+
+        /// <summary>
+        /// 탐색이 끝나기 전에 다른 프레임으로 탐색하면 앞의 탐색은 false, 뒤의 탐색만 true여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 탐색_중에_다시_탐색하면_앞의_탐색은_false다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+
+            UniTask<bool> first = _player.SeekToFrameAsync(30, CancellationToken.None);
+            UniTask<bool> second = _player.SeekToFrameAsync(60, CancellationToken.None);
+            (bool firstDone, bool secondDone) = await UniTask.WhenAll(first, second).AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(firstDone);
+            Assert.IsTrue(secondDone);
+            Assert.LessOrEqual(Mathf.Abs((int)(_player.CurrentFrame - 60)), 1, $"요청 60, 보이는 그림 {_player.CurrentFrame}");
+        });
+
+        /// <summary>
+        /// 끝난 영상을 탐색한 뒤 Play하면 처음이 아니라 탐색한 곳부터 재생해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 끝난_뒤_탐색하고_Play하면_그곳부터_재생한다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _player.PlaybackRate = 4f;
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.State.CurrentValue == MovieState.Finished)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "끝까지 재생해도 Finished가 되지 않음");
+
+            _player.PlaybackRate = 1f;
+            Assert.IsTrue(await _player.SeekToFrameAsync(60, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            Assert.AreEqual(MovieState.Paused, _player.State.CurrentValue);
+            _player.Play();
+            // 처음으로 되감았다면 앞쪽 프레임이, 아니면 60 다음 프레임이 먼저 보임.
+            await UniTask.WaitUntil(() => _player.CurrentFrame > 62 || (_player.CurrentFrame >= 0 && _player.CurrentFrame < 30))
+                .AwaitWithRealtimeTimeout(WaitSeconds, "재생해도 그림이 넘어가지 않음");
+
+            Assert.Greater(_player.CurrentFrame, 62, "Play가 처음으로 되감음");
+        });
+
+        /// <summary>
+        /// 이미 취소된 토큰으로 열면 열려 있던 영상을 닫지 않고 false를 돌려줘야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 취소된_토큰으로_열면_열린_영상을_건드리지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            using CancellationTokenSource cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            bool opened = await _player.OpenAsync(GetTestVideoPath(), null, cts.Token);
+
+            Assert.IsFalse(opened);
+            Assert.IsTrue(_player.IsPrepared);
+            Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
+        });
+
+        /// <summary>
+        /// 반복하지 않는 영상은 끝까지 재생하면 Finished 상태와 끝남 알림이 와야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 반복하지_않는_영상은_끝나면_Finished가_된다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _player.PlaybackRate = 4f;
+            _player.Play();
+
+            await UniTask.WaitUntil(() => _player.State.CurrentValue == MovieState.Finished)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "끝까지 재생해도 Finished가 되지 않음");
+
+            CollectionAssert.Contains(_received, MovieEventType.FinishedPlaying);
+            CollectionAssert.DoesNotContain(_received, MovieEventType.Looped);
+        });
+
+        /// <summary>
+        /// 반복 영상은 끝에서 반복 알림을 보내고 계속 재생해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 반복_영상은_끝에서_Looped를_보내고_계속_재생한다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(true));
+            _player.PlaybackRate = 4f;
+            _player.Play();
+
+            await UniTask.WaitUntil(() => _received.Contains(MovieEventType.Looped))
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 알림이 오지 않음");
+
+            Assert.AreEqual(MovieState.Playing, _player.State.CurrentValue);
+            Assert.IsTrue(_player.IsPlaying);
+
+            // 처음 쪽으로 돌아가 그림이 실제로 계속 넘어가는지 확인함.
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 0 && _player.CurrentFrame < FrameCount / 2)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 뒤 처음 쪽 그림이 오지 않음");
+            long restarted = _player.CurrentFrame;
+            await UniTask.WaitUntil(() => _player.CurrentFrame > restarted)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 뒤 그림이 넘어가지 않음");
+        });
+
+        /// <summary>
+        /// MovieToRenderTexture는 위아래를 바로 세운 RGBA 그림을 내보내야 함(위쪽 줄이 흰색).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MovieToRenderTexture는_바로_선_그림을_내보낸다() => UniTask.ToCoroutine(async () =>
+        {
+            MovieToRenderTexture output = _go.AddComponent<MovieToRenderTexture>();
+            output.Player = _player;
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            Assert.IsTrue(await _player.SeekToFrameAsync(20, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            await UniTask.DelayFrame(2);
+
+            RenderTexture rt = output.Output;
+            Assert.IsTrue(rt, "RenderTexture가 만들어지지 않음");
+            Assert.AreEqual(VideoWidth, rt.width);
+            // 새 그림 뒤 추가 복사가 늦게 바뀐 텍스처 내용까지 RenderTexture에 옮기는지 확인함. 위아래 방향은 아래 픽셀로 따로 봄.
+            await AssertTextureShowsCurrentFrameAsync(() => output.Output);
+            Texture2D pixels = ReadPixels(rt);
+            try
+            {
+                Assert.Greater(pixels.GetPixel(AlwaysBlackColumnX, VideoHeight - 4).grayscale, 0.5f, "위쪽 줄이 흰색이 아님(뒤집힘)");
+                Assert.Less(pixels.GetPixel(AlwaysBlackColumnX, 4).grayscale, 0.5f, "아래쪽 줄이 흰색임(뒤집힘)");
+            }
+            finally
+            {
+                Object.DestroyImmediate(pixels);
+            }
+        });
+
+        /// <summary>
+        /// 열기를 취소하면 false를 돌려주고 닫힌 상태로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열기를_취소하면_false와_Closed가_된다() => UniTask.ToCoroutine(async () =>
+        {
+            using CancellationTokenSource cts = new CancellationTokenSource();
+            UniTask<bool> open = _player.OpenAsync(GetTestVideoPath(), null, cts.Token);
+            cts.Cancel();
+
+            bool opened = await open.AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(opened);
+            Assert.AreEqual(MovieState.Closed, _player.State.CurrentValue);
+            Assert.IsFalse(_player.IsPrepared);
+        });
+
+        /// <summary>
+        /// 열기를 기다리는 중에 다른 영상을 열면 앞의 열기는 false를 돌려주고 뒤의 열기만 성공해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열기_중에_다시_열면_앞의_열기는_false다() => UniTask.ToCoroutine(async () =>
+        {
+            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+
+            (bool firstOpened, bool secondOpened) = await UniTask.WhenAll(first, second).AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(firstOpened);
+            Assert.IsTrue(secondOpened);
+            Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
+        });
+
+        /// <summary>
+        /// Closing 알림 안에서 다시 Close를 불러도 닫힌 상태로 끝나야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Closing_알림_중에_다시_Close해도_Closed가_된다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            using System.IDisposable reentry = _player.Events.Subscribe(e =>
+            {
+                if (e.Type == MovieEventType.Closing) _player.Close();
+            });
+
+            _player.Close();
+
+            Assert.AreEqual(MovieState.Closed, _player.State.CurrentValue);
+            Assert.IsFalse(_player.IsPrepared);
+        });
+
+        /// <summary>
+        /// 열기 중인 영상을 닫는 Closing 알림 안에서 다시 Close를 불러도 새 열기는 성공해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열기_중_Closing_알림에서_다시_Close해도_새_열기는_성공한다() => UniTask.ToCoroutine(async () =>
+        {
+            using System.IDisposable reentry = _player.Events.Subscribe(e =>
+            {
+                if (e.Type == MovieEventType.Closing) _player.Close();
+            });
+            UniTask<bool> first = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+            UniTask<bool> second = _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None);
+
+            (bool firstOpened, bool secondOpened) = await UniTask.WhenAll(first, second).AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(firstOpened);
+            Assert.IsTrue(secondOpened);
+            Assert.AreEqual(MovieState.Ready, _player.State.CurrentValue);
+        });
+
+        /// <summary>
+        /// Opening 상태 알림 안에서 닫으면 그 열기는 false로 끝나고 닫힌 상태로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Opening_알림_중에_닫으면_열기는_false다() => UniTask.ToCoroutine(async () =>
+        {
+            using System.IDisposable reentry = _player.State.Subscribe(s =>
+            {
+                if (s == MovieState.Opening) _player.Close();
+            });
+
+            bool opened = await _player.OpenAsync(GetTestVideoPath(), null, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+
+            Assert.IsFalse(opened);
+            Assert.AreEqual(MovieState.Closed, _player.State.CurrentValue);
+            Assert.IsFalse(_player.IsPrepared);
+        });
+
+        /// <summary>
+        /// 한글과 공백이 든 경로의 영상도 열고 첫 그림을 보여 줘야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 한글과_공백이_든_경로도_연다() => UniTask.ToCoroutine(async () =>
+        {
+            string folder = Path.Combine(Application.temporaryCachePath, "영상 시험 폴더");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "프레임 번호.mp4");
+            File.Copy(GetTestVideoPath(), path, true);
+            try
+            {
+                MovieOpenOptions options = new MovieOpenOptions { Muted = true };
+                Assert.IsTrue(await _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+                _player.Play();
+                await UniTask.WaitUntil(() => _received.Contains(MovieEventType.FirstFrameReady))
+                    .AwaitWithRealtimeTimeout(WaitSeconds, "첫 그림 알림이 오지 않음");
+            }
+            finally
+            {
+                _player.Close();
+                try
+                {
+                    Directory.Delete(folder, true);
+                }
+                catch (IOException)
+                {
+                    // 재생기가 파일을 아직 놓지 않았으면 임시 폴더는 남겨 둠(다음 실행에서 덮어씀).
+                }
+            }
+        });
+
+        /// <summary>
+        /// 시험 영상을 열고 결과를 돌려줌.
+        /// </summary>
+        private UniTask<bool> OpenTestVideoAsync(bool loop)
+        {
+            MovieOpenOptions options = new MovieOpenOptions { Loop = loop, Muted = true };
+            return _player.OpenAsync(GetTestVideoPath(), options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+        }
+
+        /// <summary>
+        /// 패키지 안 시험 영상 폴더의 전체 경로를 돌려줌.
+        /// </summary>
+        private static string GetMediaFolder()
+        {
+            return Path.GetFullPath(MediaFolder);
+        }
+
+        /// <summary>
+        /// 시험 영상의 전체 경로를 돌려줌.
+        /// </summary>
+        private static string GetTestVideoPath()
+        {
+            return Path.Combine(GetMediaFolder(), H264File);
+        }
+
+        /// <summary>
+        /// 텍스처에 보이는 그림의 번호가 CurrentFrame과 같아질 때까지 기다린 뒤 확인하고, 보이는 번호를 돌려줌.
+        /// </summary>
+        private async UniTask<long> AssertTextureShowsCurrentFrameAsync(System.Func<Texture> getTexture)
+        {
+            float elapsed = 0f;
+            long shown = ReadFrameIndex(getTexture());
+            while (shown != _player.CurrentFrame && elapsed < TextureCatchUpSeconds)
+            {
+                await UniTask.Yield();
+                elapsed += Time.unscaledDeltaTime;
+                shown = ReadFrameIndex(getTexture());
+            }
+
+            Assert.AreEqual(_player.CurrentFrame, shown, "CurrentFrame이 텍스처에 보이는 그림과 다름");
+            return shown;
+        }
+
+        /// <summary>
+        /// 텍스처를 읽어 그려진 프레임 번호를 돌려줌.
+        /// </summary>
+        private static long ReadFrameIndex(Texture texture)
+        {
+            Assert.IsTrue(texture, "텍스처가 없음");
+            RenderTexture rt = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(texture, rt);
+            Texture2D pixels = ReadPixels(rt);
+            RenderTexture.ReleaseTemporary(rt);
+            try
+            {
+                return DecodeFrameIndex(pixels);
+            }
+            finally
+            {
+                Object.DestroyImmediate(pixels);
+            }
+        }
+
+        /// <summary>
+        /// RenderTexture를 CPU 텍스처로 읽어 옴.
+        /// </summary>
+        private static Texture2D ReadPixels(RenderTexture rt)
+        {
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = rt;
+            Texture2D pixels = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+            pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            pixels.Apply(false);
+            RenderTexture.active = previous;
+            return pixels;
+        }
+
+        /// <summary>
+        /// 막대 8개의 밝기로 프레임 번호를 되읽음. 세로 가운데 줄은 위아래가 뒤집혀도 막대 영역이라 방향과 상관없음.
+        /// </summary>
+        private static long DecodeFrameIndex(Texture2D pixels)
+        {
+            int y = pixels.height / 2;
+            int barWidth = pixels.width / 8;
+            long value = 0;
+            for (int bit = 0; bit < 8; bit++)
+            {
+                if (pixels.GetPixel(bit * barWidth + barWidth / 2, y).grayscale > 0.5f) value |= 1L << bit;
+            }
+
+            return value;
+        }
+    }
+}

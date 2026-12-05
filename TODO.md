@@ -6,6 +6,8 @@
 
 ## 진행 중
 
+- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 다음은 2단계(네이티브 DLL + FFmpeg 일반 경로) — 담당: Claude / 검증: Antigravity
+
 ## 할 일
 
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24

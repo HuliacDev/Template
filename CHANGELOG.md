@@ -1,6 +1,11 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-1] - 2026-12-06
+
+### Added
+- **영상 재생기 `MoviePlayer`와 화면 출력 컴포넌트 추가(`Runtime/Video/`, 네임스페이스 `HuliacDev.Video`):** 지금 보이는 그림의 프레임 번호를 알 수 없고 프레임 탐색이 끝난 때를 알기 어렵던 `VideoPlayer`를 대신할 공통 API의 1단계. `OpenAsync`(StreamingAssets 기준 상대 경로, 열기 시간 제한·취소, 다시 열면 앞의 열기는 `false`), `Play`·`Pause`·`Stop`, 반복·배속·음량·음소거, `SeekAsync`·`SeekToFrameAsync`(그 프레임 그림이 텍스처에 올라온 뒤 끝남), `CurrentFrame`·`CurrentTime`(보이는 그림 기준), R3 `State`·`Events`(준비·첫 그림·끝남·반복·탐색·오류 등)를 제공함. 화면 출력은 `MovieRawImage`(RawImage), `MovieToMaterial`(머티리얼 텍스처 속성, 기본 `_BaseMap`), `MovieToRenderTexture`(새 그림이 올라올 때만(Unity 백엔드는 그 뒤 0.2초까지) RGBA RenderTexture로 복사). 디코딩은 내부 백엔드가 맡으며 지금은 Unity `VideoPlayer`(APIOnly) 백엔드만 있음. FFmpeg 네이티브 백엔드(WebM 알파·HAP 등)는 다음 버전에서 같은 API 아래 더할 예정이고 설계는 `docs/VIDEO_DESIGN.md`에 있음. 기존 `VideoManager`는 그대로 둠. 새 `MoviePlayerTests` 18건(60fps로 묶어 실행, 프레임 번호를 그려 넣은 시험 영상 `Tests/Runtime/Media~/frame_index_h264.mp4`로 보이는 그림과 `CurrentFrame` 일치, 열기만 했을 때 첫 그림, 멈춘 상태 탐색, 겹친 탐색, 탐색 중 `Stop`, 끝남 뒤 탐색·재생, 반복, 위아래 방향, 열기 취소·겹친 열기·취소된 토큰, 알림 안에서 다시 닫기, 한글·공백 경로 확인). 셸 스크립트가 Windows에서 CRLF로 바뀌지 않도록 `.gitattributes`에 `*.sh eol=lf`를 둠.
+
 ## [26.12.3-2] - 2026-12-03
 
 ### Added

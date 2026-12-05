@@ -115,6 +115,35 @@ _videoManager.StopSeamlessLoop(videoPlayer);
 - 재생 중 오류가 나면 화면을 바꾸는 코드가 있으면 `videoPlayer.errorReceived`를 구독하고, 같은 처리기를 `errorHandler` 인자로도 넘기세요(두 번째 재생기의 오류를 받음). 두 번째 재생기에 오류가 나도 재생은 이어지므로(보이는 동안이면 원래 재생기의 반복으로, 쉬는 동안이면 다시 준비), 화면을 내릴 필요가 없으면 넘기지 않아도 됩니다.
 - 처음과 끝 그림이 이어지지 않는 영상의 튐은 고치지 못합니다. 영상을 이어지게 만드세요.
 
+## 영상 재생기 (MoviePlayer)
+
+`HuliacDev.Video.MoviePlayer` 는 영상 열기·재생·프레임 탐색을 한 API로 다룹니다. 지금 보이는 그림의 프레임 번호(`CurrentFrame`)를 알 수 있고, 탐색은 그 프레임의 그림이 화면용 텍스처에 올라온 뒤 끝납니다. 설계와 진행 단계는 [VIDEO_DESIGN.md](VIDEO_DESIGN.md)에 있습니다.
+
+```csharp
+// 씬: MoviePlayer 오브젝트 하나, 화면용 RawImage 에 MovieRawImage(player 칸에 재생기 연결)
+CancellationToken cancellationToken = this.GetCancellationTokenOnDestroy();
+MovieOpenOptions options = new MovieOpenOptions { AutoPlay = true };
+bool isOpened = await _moviePlayer.OpenAsync("Videos/Intro.mp4", options, cancellationToken);
+
+_moviePlayer.Events.Subscribe(e =>
+{
+    if (e.Type == MovieEventType.FinishedPlaying) ShowNextScreen();
+}).AddTo(this);
+
+// 반복 영상(Loop = true)은 끝에서 FinishedPlaying 대신 Looped 를 보냄
+
+// 120번 프레임 그림이 올라올 때까지 기다림
+await _moviePlayer.SeekToFrameAsync(120, cancellationToken);
+long shownFrame = _moviePlayer.CurrentFrame;
+```
+
+- 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MovieEventType.Error` 로 알립니다.
+- 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
+- 화면 출력: UI는 `MovieRawImage`, 3D 오브젝트는 `MovieToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MovieToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
+- 소리: `MovieOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
+- 지금은 Unity `VideoPlayer` 백엔드만 있어 코덱은 기존 `VideoManager` 와 같습니다. FFmpeg 백엔드(WebM·HAP 등)가 들어가면 같은 API로 고를 수 있습니다(`MovieOpenOptions.Backend`).
+- 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 이 재생기를 쓰세요.
+
 ## 외부 API 호출 로깅 (wavespeed, GPT 등)
 
 프로젝트 내에서 외부 API를 호출할 때 사내 로깅 서버(`Settings.json`의 `apiUrl`)로 호출 및 반환 상태를 전송해야 하는 경우 세 가지 방식 중 상황에 맞춰 사용할 수 있습니다.

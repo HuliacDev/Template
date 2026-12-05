@@ -1,0 +1,145 @@
+using UnityEngine;
+
+namespace HuliacDev.Video
+{
+    /// <summary>
+    /// 영상을 실제로 디코딩하는 백엔드 종류.
+    /// </summary>
+    public enum MovieBackendKind
+    {
+        /// <summary>네이티브 DLL을 쓸 수 있으면 FFmpeg, 아니면 Unity VideoPlayer.</summary>
+        Auto = 0,
+        /// <summary>Unity VideoPlayer. 네이티브 DLL 없이 동작하지만 코덱이 OS에 묶이고 프레임 탐색이 근사임.</summary>
+        UnityVideo = 1,
+        /// <summary>FFmpeg 네이티브 DLL. HAP 포함 대부분의 코덱, 정확한 프레임 탐색.</summary>
+        Ffmpeg = 2,
+    }
+
+    /// <summary>
+    /// 재생기의 현재 상태.
+    /// </summary>
+    public enum MovieState
+    {
+        Closed = 0,
+        Opening = 1,
+        /// <summary>열렸고 재생하지 않는 상태(처음 연 뒤, Stop 뒤).</summary>
+        Ready = 2,
+        Playing = 3,
+        Paused = 4,
+        /// <summary>반복하지 않는 영상이 끝까지 재생됨.</summary>
+        Finished = 5,
+        Error = 6,
+    }
+
+    /// <summary>
+    /// 재생기가 내보내는 알림 종류.
+    /// </summary>
+    public enum MovieEventType
+    {
+        /// <summary>길이·해상도 등 정보를 읽음.</summary>
+        MetaDataReady = 0,
+        /// <summary>재생할 준비가 됨.</summary>
+        ReadyToPlay = 1,
+        Started = 2,
+        /// <summary>열고 나서 첫 그림이 Texture에 올라옴.</summary>
+        FirstFrameReady = 3,
+        /// <summary>반복하지 않는 영상이 끝남.</summary>
+        FinishedPlaying = 4,
+        /// <summary>반복 영상이 처음으로 돌아감.</summary>
+        Looped = 5,
+        Paused = 6,
+        Unpaused = 7,
+        StartedSeeking = 8,
+        FinishedSeeking = 9,
+        Error = 10,
+        Closing = 11,
+    }
+
+    /// <summary>
+    /// 재생기가 내보내는 텍스처의 픽셀 형식. 백엔드가 YUV 등으로 디코딩해도 재생기 안에서 RGBA로 바꾸므로 지금은 Rgba 하나.
+    /// </summary>
+    public enum MoviePixelFormat
+    {
+        Rgba = 0,
+    }
+
+    /// <summary>
+    /// 재생기가 내보내는 알림 한 건. 오류일 때만 Message 가 있음.
+    /// </summary>
+    public readonly struct MovieEvent
+    {
+        public readonly string Message;
+        public readonly MovieEventType Type;
+
+        /// <summary>
+        /// 알림 종류와 메시지로 알림을 만듦.
+        /// </summary>
+        public MovieEvent(MovieEventType type, string message = null)
+        {
+            Message = message;
+            Type = type;
+        }
+    }
+
+    /// <summary>
+    /// 연 영상의 정보. 열기 전에는 모든 값이 0.
+    /// </summary>
+    public readonly struct MovieInfo
+    {
+        public readonly double Duration;
+        public readonly double FrameRate;
+        public readonly long FrameCount;
+        public readonly int Width;
+        public readonly int Height;
+        public readonly bool HasAudio;
+
+        /// <summary>
+        /// 영상 정보를 만듦.
+        /// </summary>
+        public MovieInfo(double duration, double frameRate, long frameCount, int width, int height, bool hasAudio)
+        {
+            Duration = duration;
+            FrameRate = frameRate;
+            FrameCount = frameCount;
+            Width = width;
+            Height = height;
+            HasAudio = hasAudio;
+        }
+    }
+
+    /// <summary>
+    /// 백엔드 텍스처를 화면에 그릴 때 필요한 정보(픽셀 형식, 위아래 뒤집힘, 알파 유무).
+    /// </summary>
+    public readonly struct MovieTextureLayout
+    {
+        public readonly MoviePixelFormat Format;
+        public readonly bool FlipY;
+        public readonly bool HasAlpha;
+
+        /// <summary>
+        /// 텍스처 배치 정보를 만듦.
+        /// </summary>
+        public MovieTextureLayout(MoviePixelFormat format, bool flipY, bool hasAlpha)
+        {
+            Format = format;
+            FlipY = flipY;
+            HasAlpha = hasAlpha;
+        }
+    }
+
+    /// <summary>
+    /// 영상을 열 때 쓰는 옵션.
+    /// </summary>
+    public sealed class MovieOpenOptions
+    {
+        /// <summary>소리를 이 AudioSource로 보냄. 없으면 백엔드가 직접 출력함.</summary>
+        public AudioSource AudioSource;
+        /// <summary>열기를 기다리는 최대 시간(초).</summary>
+        public float OpenTimeoutSeconds = 30f;
+        public float Volume = 1f;
+        public MovieBackendKind Backend = MovieBackendKind.Auto;
+        public bool Loop;
+        public bool AutoPlay;
+        public bool Muted;
+    }
+}

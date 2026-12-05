@@ -1,0 +1,91 @@
+using System;
+using UnityEngine;
+
+namespace HuliacDev.Video
+{
+    /// <summary>
+    /// 백엔드가 재생기에 알리는 일. 재생기만 구현하며, 대리자 대신 인터페이스로 받아 열 때마다 할당하지 않음.
+    /// </summary>
+    internal interface IMovieBackendListener
+    {
+        /// <summary>
+        /// 열기가 끝나 재생할 수 있게 됨.
+        /// </summary>
+        void OnBackendPrepared(IMovieBackend source);
+
+        /// <summary>
+        /// 반복하지 않는 영상이 끝까지 재생됨.
+        /// </summary>
+        void OnBackendFinished(IMovieBackend source);
+
+        /// <summary>
+        /// 반복 영상이 처음으로 돌아감.
+        /// </summary>
+        void OnBackendLooped(IMovieBackend source);
+
+        /// <summary>
+        /// 열기·디코딩 중 오류가 남.
+        /// </summary>
+        void OnBackendError(IMovieBackend source, string message);
+    }
+
+    /// <summary>
+    /// 영상 하나를 열어 디코딩하는 백엔드. MoviePlayer 안에서만 씀.
+    /// </summary>
+    internal interface IMovieBackend : IDisposable
+    {
+        MovieBackendKind Kind { get; }
+
+        bool IsPrepared { get; }
+
+        bool IsPlaying { get; }
+
+        /// <summary>
+        /// 탐색을 요청했고 아직 그 그림이 올라오지 않음.
+        /// </summary>
+        bool IsSeeking { get; }
+
+        MovieInfo Info { get; }
+
+        /// <summary>
+        /// 지금 보이는 그림의 텍스처. 첫 그림이 올라오기 전에는 null일 수 있음.
+        /// </summary>
+        Texture Texture { get; }
+
+        MovieTextureLayout TextureLayout { get; }
+
+        /// <summary>
+        /// Texture에 올라와 있는 그림의 프레임 번호. 첫 그림이 올라오기 전에는 -1.
+        /// </summary>
+        long TextureFrame { get; }
+
+        /// <summary>
+        /// 경로의 파일을 열기 시작함. 끝나면 리스너의 OnBackendPrepared 나 OnBackendError 가 불림.
+        /// </summary>
+        void Open(string path, MovieOpenOptions options);
+
+        void Play();
+
+        void Pause();
+
+        void SeekToFrame(long frame);
+
+        /// <summary>
+        /// 끝나지 않은 탐색을 기다리지 않기로 하고 IsSeeking을 풂. 재생기가 탐색 시간 초과 때 부름.
+        /// </summary>
+        void CancelSeek();
+
+        void SetLooping(bool loop);
+
+        void SetPlaybackRate(float rate);
+
+        void SetVolume(float volume);
+
+        void SetMuted(bool muted);
+
+        /// <summary>
+        /// 매 프레임 재생기의 Update에서 불림.
+        /// </summary>
+        void Update();
+    }
+}
