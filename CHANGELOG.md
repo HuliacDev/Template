@@ -1,6 +1,15 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-3] - 2026-12-06
+
+### Added
+- **영상 재생기 FFmpeg 백엔드가 소리를 냄(`Native~/src/`, `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`, `Runtime/Video/Backends/FfmpegBackend.cs`·`FfmpegNative.cs`·새 `FfmpegAudioOutput.cs`):** 3단계 중 오디오(3a). AAC·MP3·Opus·Vorbis·FLAC·PCM·AC-3를 디코딩해 Unity 출력 형식(샘플레이트·스피커 채널)으로 바꾸고, `MovieOpenOptions.AudioSource`(없으면 재생기 아래에 만든 AudioSource)에 붙인 필터로 냄. 재생 시계는 영상 쪽이 기준이며, 소리는 매 프레임 받은 시계에 맞춰 45ms 넘게 어긋나면 버리거나 무음을 넣어 맞춤. 재생을 시작하거나 탐색이 끝나면 오디오 버퍼 지연(보통 0.02~0.1초)만큼 그림을 멈춰 두어 첫 소리와 그림이 함께 나옴. 멈춤·탐색 중에는 소리를 내지 않고, 배속이 1이 아니면 무음. `Volume`·`IsMuted`는 소리 데이터에 곱하므로 지정한 AudioSource의 `volume`·`mute`와 따로 적용됨. 지정한 AudioSource는 클립을 무음 클립으로 바꿔 반복 재생하고, 닫으면 멈추고 원래 클립·반복 설정을 되돌림. 반복 재생할 때는 처음 약 0.1초의 소리가 빠질 수 있음. 새 `MoviePlayerAudioTests` 9건(재생·멈춤·음소거·탐색·재생 시간만큼 소리·소리 없는 영상·지정한 AudioSource)과 시험 영상 2개(`audio_tone_aac.mp4`, `audio_tone_opus.webm`).
+  - 패키지를 이 버전으로 바꾼 뒤에는 Editor를 다시 켤 것(네이티브 DLL 버전이 2로 올라, 이미 불러온 1버전 DLL로는 FFmpeg 백엔드를 쓰지 않고 Unity 백엔드로 내려감).
+
+### Changed
+- **`MovieBackendKind.Auto`가 FFmpeg 백엔드를 먼저 고름(`Runtime/Video/MoviePlayer.cs`):** FFmpeg 백엔드가 소리를 내게 되어, 네이티브 DLL을 쓸 수 있으면(Windows x64, Direct3D 11) FFmpeg로, 아니면 경고 없이 Unity `VideoPlayer`로 엶. 26.12.6-1·-2에서 기본값으로 연 영상이 이제 FFmpeg로 열리므로, Unity 백엔드가 필요하면 `Backend = MovieBackendKind.UnityVideo`로 고를 것. HAP 영상은 아직 FFmpeg 백엔드로 열지 못함.
+
 ## [26.12.6-2] - 2026-12-06
 
 ### Added

@@ -141,10 +141,12 @@ long shownFrame = _moviePlayer.CurrentFrame;
 - 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
 - 화면 출력: UI는 `MovieRawImage`, 3D 오브젝트는 `MovieToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MovieToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
 - 소리: `MovieOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
-- 백엔드: 기본(`Auto`)과 `UnityVideo` 는 Unity `VideoPlayer` 로 열어 코덱이 기존 `VideoManager` 와 같습니다. `MovieOpenOptions.Backend = MovieBackendKind.Ffmpeg` 로 고르면 패키지에 든 FFmpeg DLL로 엽니다.
+  - FFmpeg 백엔드는 넣은 AudioSource의 클립을 무음 클립으로 바꿔 재생하고 그 위에 소리를 채웁니다(닫으면 멈추고 원래 클립·반복 설정을 되돌림). `Volume`·`IsMuted` 는 AudioSource의 `volume`·`mute` 와 따로 곱해집니다.
+  - FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않습니다. 재생을 시작하거나 탐색한 뒤에는 소리가 나올 때까지(오디오 버퍼 지연, 보통 0.02~0.1초) 그림이 멈춰 있다가 함께 움직입니다. 반복할 때는 처음 약 0.1초의 소리가 빠질 수 있습니다.
+- 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 기존 `VideoManager` 와 같음), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
   - WebM(VP8·VP9, 알파 포함)·AV1·H.265·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD처럼 `VideoPlayer` 가 열지 못하거나 알파를 잃는 영상에 씁니다. 알파 영상은 RawImage에 그대로 투명하게 나옵니다.
   - `CurrentFrame` 이 보이는 그림과 정확히 맞습니다(Unity 백엔드는 한 프레임 어긋날 수 있음).
-  - 아직 소리를 내지 않습니다. 소리가 필요한 영상은 Unity 백엔드로 여세요.
+  - 소리: AAC·MP3·Opus·Vorbis·FLAC·PCM·AC-3를 냅니다. HAP 영상은 아직 열지 못합니다.
   - CPU로 디코딩합니다. 16스레드 CPU에서 4K30 영상을 2배속까지 끊김 없이 재생했지만, 4K 영상 여러 개를 동시에 틀면 부하를 확인하세요.
   - Windows x64·Direct3D 11에서만 씁니다. DLL을 불러오지 못하면 경고를 남기고 Unity 백엔드로 엽니다. 패키지를 새 버전으로 바꾼 뒤에는 Editor를 다시 켜세요.
   - DLL은 이 백엔드를 쓰지 않아도 모든 Windows 빌드에 들어갑니다. 앱을 배포할 때 패키지의 `Third Party Notices.md` 와 `Native~/licenses/` 를 함께 넣으세요(FFmpeg LGPL 고지).

@@ -26,3 +26,10 @@ ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libx265 -crf 12 -x265-params "keyi
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libsvtav1 -crf 20 -g 30 -pix_fmt yuv420p frame_index_av1.mp4
 # ProRes 4444(4:4:4, 10비트, 알파)
 ffmpeg -y -v error -f lavfi -i "$ALPHA444_SOURCE" -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le frame_index_prores4444.mov
+
+# 소리가 있는 영상: 같은 그림 + 440Hz 사인파(스테레오 48kHz, 3초)
+TONE="sine=frequency=440:sample_rate=48000:duration=3"
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1:a]pan=stereo|c0=c0|c1=c0[a]" -map 0:v -map "[a]" \
+    -c:v libx264 -preset veryslow -crf 12 -g 30 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart audio_tone_aac.mp4
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1:a]pan=stereo|c0=c0|c1=c0[a]" -map 0:v -map "[a]" \
+    -c:v libvpx-vp9 -crf 10 -b:v 0 -g 30 -pix_fmt yuv420p -c:a libopus -b:a 64k audio_tone_opus.webm
