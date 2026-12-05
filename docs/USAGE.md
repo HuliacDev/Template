@@ -154,7 +154,21 @@ long shownFrame = _moviePlayer.CurrentFrame;
 - 프레임 추출: `ExtractFrameAsync(frame, cancellationToken)` 은 그 프레임으로 탐색한 뒤 그 그림을, `CaptureFrameAsync(cancellationToken)` 은 지금 보이는 그림을 새 `Texture2D`(RGBA32, 위아래가 바로 섬)로 GPU에서 비동기로 읽어 옵니다. 썸네일·저장·분석용이며, 돌려받은 텍스처는 쓰고 나서 `Destroy` 하세요. 탐색·읽기에 실패하거나 취소되면 `null` 이고, Unity 백엔드는 탐색처럼 가까운 프레임일 수 있습니다.
 - 재생 통계: `Statistics` 에 재생 중 올라온 그림 수(`PresentedFrames`), 앞으로 넘어가며 건너뛴 프레임 수(`SkippedFrames`, 탐색·반복은 빼고 셈), 최근 1초의 초당 그림 수(`MeasuredFrameRate`)가 있습니다. `ResetStatistics()` 로 0으로 돌립니다. 현장 PC에서 영상이 끊기는지 볼 때 로그로 남기세요.
 - 외부 시계 동기화: 여러 PC·여러 화면의 영상을 맞출 때, 따라가는 쪽에서 재생 중 매 프레임 `SyncToTime(기준 시각)` 을 부릅니다(기준 시각은 네트워크로 받은 마스터의 `CurrentTime` 에 전송 지연과 받은 뒤 흐른 시간을 더한 값 등). 0.5초 이상 어긋나면 탐색하고, 그보다 작으면 배속을 최대 10% 바꿔 천천히 맞춥니다. 반복 영상은 길이로 나눈 나머지로 맞추고, 부르지 않는 프레임이 생기면 `PlaybackRate` 로 돌아갑니다. FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않으므로 소리는 마스터에서만 내세요.
-- 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 이 재생기를 쓰세요.
+- 재생 목록(`MoviePlaylist`): 영상 여러 개를 차례로 틀고 바뀔 때 크로스페이드합니다(`CrossfadeSeconds`, 0이면 바로 바꿈). 영상 하나를 넣고 `loop` 를 켜면 반복 지점에서 멈칫 없이 이어집니다(재생기 두 개를 번갈아 씀). 그림은 `Output` RenderTexture에 그리므로 RawImage·머티리얼에 직접 넣습니다.
+
+  ```csharp
+  // 씬: MoviePlaylist 오브젝트 하나(targetTexture에 RenderTexture 연결), 화면용 RawImage
+  _rawImage.texture = _playlist.Output; // targetTexture를 연결했으므로 처음부터 그것
+  // 첫 항목 알림은 PlayAsync가 돌아오기 전에 나가므로 먼저 구독함
+  _playlist.ItemStarted.Subscribe(index => _logger.ZLogInformation($"Item {index} started")).AddTo(this);
+  string[] paths = { "Videos/Intro.mp4", "Videos/Loop.webm" };
+  bool isPlaying = await _playlist.PlayAsync(paths, new MovieOpenOptions(), true, cancellationToken);
+  ```
+
+  - `targetTexture` 를 비우면 `Output` 은 첫 그림이 올라온 뒤에 생기고, 크기가 다른 영상으로 넘어가면 새로 만들어집니다. 이때는 RawImage에 매 프레임 `Output` 을 다시 넣으세요.
+  - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MovieOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
+  - 크로스페이드 동안 두 영상을 함께 디코딩하므로, 4K 두 개를 동시에 풀 수 있는지 확인하세요. `CurrentPlayer` 로 지금 영상의 `CurrentFrame`·통계를 볼 수 있습니다.
+- 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 `MoviePlayer`·`MoviePlaylist` 를 쓰세요.
 
 ## 외부 API 호출 로깅 (wavespeed, GPT 등)
 

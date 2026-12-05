@@ -2,7 +2,7 @@
 
 전시 앱에서 영상을 다루는 기능을 Template 안의 한 가지 API로 모으기 위한 설계입니다. 단계마다 구현하면서 이 문서를 고쳐 갑니다.
 
-- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3, HAP 경로(3b)는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계 동기화(4a)는 26.12.6-5에 넣음. 다음은 4단계 `MoviePlaylist`·`VideoManager` 정리(4b)(2026-12-06)
+- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3, HAP 경로(3b)는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계 동기화(4a)는 26.12.6-5, `MoviePlaylist`(4b)는 26.12.6-6에 넣음. 남은 것은 `VideoManager` 사용처(`UIManager` 의 영상 설정)를 옮긴 뒤 `[Obsolete]`(2026-12-06)
 - 대상 플랫폼: Windows 스탠드얼론(x64)과 Windows Editor, 그래픽 API는 Direct3D 11
 - 참고: 상용 플레이어 AVPro Video의 **기능 목록과 사용 흐름**만 참고합니다. 그 제품의 코드·DLL은 복사하거나 디컴파일하지 않고, 공개 스펙(HAP)과 오픈소스 라이선스 코드(FFmpeg LGPL 빌드 등)만 씁니다.
 
@@ -42,7 +42,7 @@ Runtime/Video/                     네임스페이스 HuliacDev.Video
 │  ├─ MovieRawImage                RawImage에 텍스처 적용(위아래 뒤집기는 uvRect로)
 │  ├─ MovieToMaterial              지정한 머티리얼 속성에 텍스처 적용(MaterialPropertyBlock)
 │  └─ MovieToRenderTexture         새 그림이 올라올 때만 RGBA RenderTexture로 복사
-├─ Playlist/MoviePlaylist          (4단계) 재생기 두 개로 끊김 없는 반복·크로스페이드
+├─ MoviePlaylist                   재생기 두 개로 끊김 없는 반복·크로스페이드(26.12.6-6)
 ├─ Backends/
 │  ├─ IMovieBackend                내부 인터페이스(공개하지 않음)
 │  ├─ UnityVideoBackend            Unity VideoPlayer(APIOnly) 감쌈. 네이티브 DLL 없이 동작
@@ -188,6 +188,7 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 2. **네이티브 DLL 뼈대 + FFmpeg 빌드 + 일반 경로(비디오)**: MSYS2 빌드 스크립트, 버전 확인, D3D11 텍스처 넘기기, 소프트웨어 디코딩 + 셰이더 변환, WebM 알파(D3D11VA 하드웨어 디코딩은 측정 결과 뒤로 미룸). 확인: 코덱별 시험 영상 재생, 4K 30·60fps 재생 시간(메인 스레드·렌더 스레드), 프레임 탐색 정확도 자동 테스트.
 3. **HAP 경로 + 오디오**: HAP 전 계열, 오디오 디코딩과 `AudioSource` 출력, 오디오 시계 동기화. 확인: 2단계와 같은 측정, 오디오·영상 어긋남.
 4. **부가 기능**: `MoviePlaylist`(크로스페이드), 프레임 추출, 재생 통계, 외부 시계 동기화. `VideoManager` 사용처를 옮긴 뒤 `[Obsolete]`.
+   - 4b(26.12.6-6): `MoviePlaylist` 는 자식 `MoviePlayer` 두 개를 번갈아 씀. 다음 영상을 첫 그림에서 멈춘 채 열어 두고, 남은 시간이 `CrossfadeSeconds` 이하가 되면(0이면 끝남 상태가 되면) 재생하며 셰이더(`MovieCrossfade.shader`)로 그림을, 음량으로 소리를 섞음. 영상 하나를 반복할 때도 같은 방식이라 반복 지점에서 멈칫하지 않음. 출력은 `Output` RenderTexture 하나(출력 컴포넌트는 `MoviePlayer` 를 받으므로 RawImage 에는 `Output` 을 직접 넣음). `VideoManager` 의 `[Obsolete]` 는 `UIManager` 가 아직 `VideoManager` 에 의존해 미룸.
    - 4a(26.12.6-5): `ExtractFrameAsync`·`CaptureFrameAsync`(그 순간 그림을 임시 RenderTexture에 복사한 뒤 `AsyncGPUReadback` 으로 읽음), `Statistics`(재생 중 새 그림마다 셈, 탐색·처음으로 돌아간 뒤 첫 그림은 건너뜀으로 보지 않음), `SyncToTime`(0.5초 이상이면 탐색, 그 안은 배속 ±10% 이내로 맞춤. 백엔드 배속만 바꾸고 `PlaybackRate` 는 그대로 둠). 백엔드 인터페이스는 바꾸지 않음.
 
 ## 시험 방법

@@ -25,6 +25,7 @@ Runtime/
 │              LogRetentionService  — 로그 파일 회전 및 만료 정리
 ├─ Video/      MoviePlayer          — 영상 열기·재생·프레임 탐색·이벤트 (백엔드 교체식, 설계는 VIDEO_DESIGN.md)
 │              MovieRawImage · MovieToMaterial · MovieToRenderTexture — 화면 출력
+│              MoviePlaylist        — 여러 영상 차례·반복 재생과 크로스페이드(재생기 두 개)
 │              Backends/            — UnityVideoBackend · FfmpegBackend · FfmpegNative(P/Invoke) · FfmpegAudioOutput(소리 필터)
 ├─ Plugins/    HuliacVideo.dll      — FFmpeg 백엔드 네이티브 DLL(Windows x64, 소스는 Native~/)
 └─ ThirdParty/ RuntimeInspector · LogViewer(Reporter)

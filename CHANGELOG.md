@@ -1,6 +1,11 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-6] - 2026-12-06
+
+### Added
+- **영상 재생 목록 `MoviePlaylist` 추가(`Runtime/Video/MoviePlaylist.cs`, `Runtime/Video/Resources/HuliacDev/MovieCrossfade.shader`):** 4단계 중 4b. 영상 여러 개를 차례로(`loop` 를 켜면 반복) 재생하고, 다음 영상으로 넘어갈 때 `CrossfadeSeconds`(기본 0.5초, 0이면 바로) 동안 그림과 소리를 섞음. 자식 `MoviePlayer` 두 개를 번갈아 써서 다음 영상을 첫 그림에서 멈춘 채 미리 열어 두므로, 영상 하나를 반복할 때도 반복 지점에서 멈칫하지 않음. 그림은 `Output` RenderTexture(또는 연결한 `targetTexture`)에 그리고, `ItemStarted`·`Finished` 알림과 `CurrentIndex`·`CurrentPlayer`를 제공함. 열지 못한 항목은 건너뜀. 새 `MoviePlaylistTests` 9건. 기존 `VideoManager`는 `UIManager`가 의존하고 있어 그대로 둠.
+
 ## [26.12.6-5] - 2026-12-06
 
 ### Added
