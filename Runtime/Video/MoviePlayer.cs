@@ -330,7 +330,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// frame 으로 옮기고 그 그림이 Texture에 올라올 때까지 기다림. 끝났으면 true, 열려 있지 않거나 시간 초과·취소·다른 열기로 끊기면 false.
         /// <para>
-        /// FFmpeg 백엔드는 요청한 프레임이 정확히 올라옴. Unity VideoPlayer 백엔드는 가까운 프레임일 수 있으므로 CurrentFrame으로 확인할 것.
+        /// FFmpeg 백엔드는 요청한 프레임이 올라옴(그 번호의 프레임이 없는 구간·파일 끝에서는 그 앞 프레임). Unity VideoPlayer 백엔드는 가까운 프레임일 수 있음. 보이는 번호는 CurrentFrame으로 확인할 것.
         /// 재생 중이면 탐색 뒤에도 계속 재생함.
         /// </para>
         /// </summary>
@@ -389,6 +389,9 @@ namespace HuliacDev.Video
             if (_backend == null) return;
 
             _backend.Update();
+            // 끝남·반복·오류 알림을 받은 쪽이 닫았으면 백엔드가 없음.
+            if (_backend == null) return;
+
             TrackTextureUpdate();
         }
 
@@ -484,13 +487,19 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 요청한 백엔드를 만듦. FFmpeg 백엔드를 쓸 수 없으면 경고를 남기고 Unity VideoPlayer로 내려감.
+        /// 요청한 백엔드를 만듦. Ffmpeg는 네이티브 DLL을 쓸 수 있으면 FFmpeg 백엔드, 아니면 이유를 경고로 남기고 Unity VideoPlayer.
+        /// Auto는 FFmpeg 백엔드가 소리를 내기 전(3단계)까지 Unity VideoPlayer를 씀.
         /// </summary>
         private IMovieBackend CreateBackend(MovieBackendKind kind)
         {
-            if (kind == MovieBackendKind.Ffmpeg && _logger != null)
+            if (kind == MovieBackendKind.Ffmpeg)
             {
-                _logger.ZLogWarning($"[MoviePlayer] FFmpeg backend is not available; using Unity VideoPlayer: {_openedPath}");
+                if (FfmpegNative.IsAvailable) return new FfmpegBackend(this);
+
+                if (_logger != null)
+                {
+                    _logger.ZLogWarning($"[MoviePlayer] FFmpeg backend is not available ({FfmpegNative.UnavailableReason}); using Unity VideoPlayer: {_openedPath}");
+                }
             }
 
             return new UnityVideoBackend(transform, this);

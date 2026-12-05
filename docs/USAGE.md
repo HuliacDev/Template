@@ -141,7 +141,13 @@ long shownFrame = _moviePlayer.CurrentFrame;
 - 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
 - 화면 출력: UI는 `MovieRawImage`, 3D 오브젝트는 `MovieToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MovieToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
 - 소리: `MovieOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
-- 지금은 Unity `VideoPlayer` 백엔드만 있어 코덱은 기존 `VideoManager` 와 같습니다. FFmpeg 백엔드(WebM·HAP 등)가 들어가면 같은 API로 고를 수 있습니다(`MovieOpenOptions.Backend`).
+- 백엔드: 기본(`Auto`)과 `UnityVideo` 는 Unity `VideoPlayer` 로 열어 코덱이 기존 `VideoManager` 와 같습니다. `MovieOpenOptions.Backend = MovieBackendKind.Ffmpeg` 로 고르면 패키지에 든 FFmpeg DLL로 엽니다.
+  - WebM(VP8·VP9, 알파 포함)·AV1·H.265·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD처럼 `VideoPlayer` 가 열지 못하거나 알파를 잃는 영상에 씁니다. 알파 영상은 RawImage에 그대로 투명하게 나옵니다.
+  - `CurrentFrame` 이 보이는 그림과 정확히 맞습니다(Unity 백엔드는 한 프레임 어긋날 수 있음).
+  - 아직 소리를 내지 않습니다. 소리가 필요한 영상은 Unity 백엔드로 여세요.
+  - CPU로 디코딩합니다. 16스레드 CPU에서 4K30 영상을 2배속까지 끊김 없이 재생했지만, 4K 영상 여러 개를 동시에 틀면 부하를 확인하세요.
+  - Windows x64·Direct3D 11에서만 씁니다. DLL을 불러오지 못하면 경고를 남기고 Unity 백엔드로 엽니다. 패키지를 새 버전으로 바꾼 뒤에는 Editor를 다시 켜세요.
+  - DLL은 이 백엔드를 쓰지 않아도 모든 Windows 빌드에 들어갑니다. 앱을 배포할 때 패키지의 `Third Party Notices.md` 와 `Native~/licenses/` 를 함께 넣으세요(FFmpeg LGPL 고지).
 - 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 이 재생기를 쓰세요.
 
 ## 외부 API 호출 로깅 (wavespeed, GPT 등)

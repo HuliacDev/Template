@@ -7,11 +7,11 @@ namespace HuliacDev.Video
     /// </summary>
     public enum MovieBackendKind
     {
-        /// <summary>네이티브 DLL을 쓸 수 있으면 FFmpeg, 아니면 Unity VideoPlayer.</summary>
+        /// <summary>지금은 Unity VideoPlayer. FFmpeg 백엔드가 소리를 내게 되면(3단계) 네이티브 DLL을 쓸 수 있을 때 FFmpeg로 바뀜.</summary>
         Auto = 0,
         /// <summary>Unity VideoPlayer. 네이티브 DLL 없이 동작하지만 코덱이 OS에 묶이고 프레임 탐색이 근사임.</summary>
         UnityVideo = 1,
-        /// <summary>FFmpeg 네이티브 DLL. HAP 포함 대부분의 코덱, 정확한 프레임 탐색.</summary>
+        /// <summary>FFmpeg 네이티브 DLL(Windows x64, Direct3D 11). 대부분의 코덱과 WebM 알파, 정확한 프레임 탐색. 소리는 아직 내지 않음. 쓸 수 없으면 Unity VideoPlayer로 내려감.</summary>
         Ffmpeg = 2,
     }
 

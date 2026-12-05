@@ -23,6 +23,7 @@ Unity 프로젝트가 아니라 **패키지 저장소**다. `Assets/`, `ProjectS
 
 - `Runtime/{App,Core,Data,Hardware,Input,Network,UI,Utils,Video}` — 네임스페이스는 `HuliacDev.<폴더명>`
 - `Editor/` — 에디터 전용. 빌드에 포함되지 않으므로 리플렉션 금지 규칙의 예외다
+- `Native~/` — 영상 재생기 FFmpeg 백엔드의 C++ 소스·빌드 스크립트(Unity가 가져오지 않음). 빌드 결과 `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll` 을 커밋한다. 함수·구조체를 바꾸면 `HV_VERSION` 과 `FfmpegNative.ExpectedVersion` 을 함께 올리고, 빌드 방법은 `Native~/README.md` 를 따른다
 - `Tests/Runtime` — `[UnityTest]` 기반 테스트. 테스트를 언제 쓰는지는 `unity-stack-scaffold` 13번을 따른다
 
 ## CHANGELOG

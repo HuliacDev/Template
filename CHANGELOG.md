@@ -1,6 +1,13 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-2] - 2026-12-06
+
+### Added
+- **영상 재생기 FFmpeg 백엔드 추가(`Runtime/Video/Backends/FfmpegBackend.cs`, `FfmpegNative.cs`, `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`, `Runtime/Video/Resources/HuliacDev/YuvToRgba.shader`):** Unity `VideoPlayer`가 열지 못하거나 알파를 잃는 영상을 같은 `MoviePlayer` API로 재생하는 2단계. `MovieOpenOptions.Backend = MovieBackendKind.Ffmpeg`로 고르며, 컨테이너 MP4·MOV·MKV·WebM·AVI·MPEG-TS와 코덱 H.264·H.265·VP8·VP9(10비트 포함)·AV1·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD를 디코딩하고 VP8·VP9 WebM 알파와 ProRes 4444 알파를 살림. 디코딩은 작업 스레드의 CPU 소프트웨어 디코더가 맡고 YUV 평면을 GPU 셰이더로 RGBA로 바꿈(16스레드 CPU에서 4K30 1배속·2배속을 60Hz 화면으로 재생할 때 모든 프레임이 올라옴). 재생 시계는 C#이 맡아 `CurrentFrame`이 보이는 그림과 정확히 맞고(허용 오차 0), 프레임 탐색은 그 프레임 그림이 올라온 뒤 끝남. 아직 소리는 내지 않으며(3단계), 그래서 `Auto`는 계속 Unity 백엔드를 씀. DLL을 불러오지 못하거나 버전이 다르거나 그래픽 API가 Direct3D 11이 아니면 경고를 남기고 Unity 백엔드로 엶. 네이티브 소스와 빌드 스크립트는 `Native~/`(설명 `Native~/README.md`), 정적 링크한 FFmpeg 9.1(LGPL)·libvpx·dav1d 고지와 라이선스 원문은 `Third Party Notices.md`·`Native~/licenses/`에 있음. 새 `MoviePlayerCodecTests` 10건(코덱 7종 열기·정확한 탐색, 알파 3종)과 시험 영상 6개(`Tests/Runtime/Media~/`), `MoviePlayerTests`를 백엔드별로 나눠 FFmpeg 백엔드로도 돌리고 끝남 알림 안에서 닫는 시험 1건을 더함(백엔드마다 19건).
+  - **배포:** DLL(약 13.8MB)이 모든 Windows 빌드에 들어감. FFmpeg 백엔드를 쓰지 않아도 DLL이 들어가므로, 이 패키지를 쓰는 Windows 앱을 배포할 때는 `Third Party Notices.md`와 `Native~/licenses/`를 함께 넣을 것. H.264·H.265는 나라에 따라 특허 사용료 대상일 수 있음.
+  - 패키지를 이 버전으로 바꾼 뒤에는 Editor를 다시 켤 것(이미 불러온 네이티브 DLL은 Editor를 끄기 전까지 바뀌지 않음).
+
 ## [26.12.6-1] - 2026-12-06
 
 ### Added

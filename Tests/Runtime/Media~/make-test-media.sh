@@ -10,3 +10,19 @@ SOURCE="color=c=black:s=128x64:r=30:d=3,format=yuv420p,$PATTERN"
 
 # H.264: 키프레임 간격 30(1초)이라 탐색 시 키프레임부터 다시 디코딩해야 함
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libx264 -preset veryslow -crf 12 -g 30 -bf 0 -pix_fmt yuv420p -movflags +faststart frame_index_h264.mp4
+
+# 아래는 FFmpeg 백엔드용. 같은 그림에 알파를 넣은 것은 왼쪽 64픽셀(0~3번 비트 막대)만 불투명, 오른쪽은 투명.
+ALPHA_SOURCE="color=c=black:s=128x64:r=30:d=3,format=yuva420p,$PATTERN:a='if(lt(X,64),255,0)'"
+ALPHA444_SOURCE="color=c=black:s=128x64:r=30:d=3,format=yuva444p,$PATTERN:a='if(lt(X,64),255,0)'"
+
+# VP8·VP9 WebM 알파(libvpx 가 알파를 별도 스트림으로 넣음)
+ffmpeg -y -v error -f lavfi -i "$ALPHA_SOURCE" -c:v libvpx -crf 4 -b:v 0 -g 30 -auto-alt-ref 0 -pix_fmt yuva420p frame_index_vp8_alpha.webm
+ffmpeg -y -v error -f lavfi -i "$ALPHA_SOURCE" -c:v libvpx-vp9 -crf 10 -b:v 0 -g 30 -pix_fmt yuva420p frame_index_vp9_alpha.webm
+# VP9 10비트(16비트 칸에 값이 아래쪽 비트로 들어가는 경로)
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libvpx-vp9 -crf 10 -b:v 0 -g 30 -pix_fmt yuv420p10le -profile:v 2 frame_index_vp9_10bit.webm
+# H.265
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libx265 -crf 12 -x265-params "keyint=30:min-keyint=30:bframes=0:log-level=error" -tag:v hvc1 -pix_fmt yuv420p -movflags +faststart frame_index_hevc.mp4
+# AV1
+ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v libsvtav1 -crf 20 -g 30 -pix_fmt yuv420p frame_index_av1.mp4
+# ProRes 4444(4:4:4, 10비트, 알파)
+ffmpeg -y -v error -f lavfi -i "$ALPHA444_SOURCE" -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le frame_index_prores4444.mov

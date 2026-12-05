@@ -4,6 +4,17 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-06 07:00] Claude → Antigravity + 서브에이전트 · 영상 재생기 2단계: FFmpeg 네이티브 백엔드 (feat/video-ffmpeg)
+- 요청: 영상 재생기에 FFmpeg(LGPL) 네이티브 DLL 백엔드를 더함. 코덱은 거의 전부, WebM(알파 포함)을 주로 씀. 1단계 API는 그대로.
+- 변경: `Native~/`(C++ 소스·MSYS2 CLANG64 빌드 스크립트·라이선스 원문), `HuliacVideo.dll`(FFmpeg 9.1·libvpx·dav1d 정적 링크, 약 13.8MB), `FfmpegNative`·`FfmpegBackend`·`YuvToRgba.shader`, `Backend = Ffmpeg` 로 고름(`Auto` 는 소리가 들어가는 3단계 전까지 Unity). `MoviePlayerTests` 를 백엔드별 fixture로, `MoviePlayerCodecTests` 10건과 시험 영상 6개, `Third Party Notices.md`. 버전 26.12.6-2.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 262건 통과(리뷰 반영마다 DLL을 다시 빌드해 다시 돌림). 4K30 H.264·VP9를 Editor에서 1배속·2배속(60fps 상당)으로 60Hz 화면에 틀어 모든 프레임이 올라오는 것을 확인(한 프레임 최대 17~18ms). 이 측정에서 프레임 경계 선택이 60Hz에서 프레임을 건너뛰게 함(약 22%)을 찾아 반 프레임 반올림으로 고침. D3D11VA는 이 결과로 미룸. 실제 프로젝트 빌드·멀티스레드 렌더링 스탠드얼론 확인은 하지 않음.
+- 교차 검증 (agy gemini-4-neon-xhigh + 서브에이전트, 네이티브 디코더 묶음): 둘 다 탐색 뒤에도 탐색 전 `_presented` 로 판단해 옛 그림인 채 자리 잡음을 알리거나(멈춘 상태 앞 탐색 직후 뒤 탐색), 목표 번호 프레임이 없는 영상에서 탐색을 끝없이 되풀이함, 작업 스레드 예외가 앱을 끝냄을 지적 → 탐색 뒤 첫 그림 전 상태(`_freshSeek`), 목표 앞 마지막 프레임 남기기, 키프레임이 목표 뒤면 앞에서 다시 탐색·빈 구간 기록, 첫 프레임 번호 아래 요청 올림, `Run` try/catch, 할당 null 확인, 프레임 없는 파일 오류로 고침. agy는 이 뒤 할당량 소진(429)이라 재확인은 서브에이전트가 함: 꺼낸 그림 번호를 잠금 밖에서 바꿔 끝에서 자리 잡음이 화면과 어긋남, 탐색 뒤 그림이 없으면 영영 끝나지 않음 → 잠금 안에서 바꾸고 파일 끝에서 풂.
+- 교차 검증 (agy + 서브에이전트, 플러그인 묶음): 둘 다 닫은 영상 텍스처를 아무 렌더 이벤트에서나 놓아 멀티스레드 렌더링에서 앞서 보낸 Blit보다 먼저 놓일 수 있음을 지적 → C#이 닫은 뒤 보내는 `-id` 이벤트에서 그 영상만 놓게 함. agy: 닫기 중 장치 종료 틈, `g_device` 경쟁, 진입점 예외, 호출 규약 명시, 빈 경로 → 고침. 서브에이전트 재확인 통과, 렌더 스레드에서 디코더 해제 비용 → 닫을 때 메인 스레드에서 먼저 놓음. 구조체 배치·UTF-8 경로는 둘 다 통과.
+- 교차 검증 (agy + 서브에이전트, C# 백엔드·셰이더 묶음): 둘 다 끝남·반복 알림에서 닫으면 같은 Update가 닫힌 뒤에도 Blit함, 이전 요청의 자리 잡음 값으로 탐색을 끝냄을 지적 → 고침. agy: 반올림과 끝 경계가 어긋나 반복 때 첫 프레임을 건너뜀, `RenderTexture.active` 미복원, HideFlags → 고침. 서브에이전트 재확인에서 `MoviePlayer.Update` 가 알림에서 닫힌 뒤 null 백엔드를 씀 → 고치고 시험 추가. 색 변환 계수·범위·Linear 처리는 둘 다 통과.
+- 서브에이전트 (재생기 연결·시험 묶음): `Assert.Ignore` 가 저장 전에 던져 TearDown이 프레임 설정을 0으로 덮음 → 고침. 나머지 통과.
+- agy (빌드·라이선스·문서 묶음): LGPL 구성 통과. 앱 받는 사람이 다시 링크할 저장소 주소·DLL 교체 위치가 없음, "FFmpeg를 쓰는 앱만" 고지라고 쓴 곳(DLL은 모든 Windows 빌드에 들어감), 설계 문서의 2단계·오디오 표기 → 고침.
+- 남은 것(낮음, 기록만): EOF 플러시 때 풀이 커질 수 있음, P010(하드웨어 디코딩용) 정규화 오차·HDR 미지원, 반복 이음매에서 GOP가 긴 4K는 첫 프레임 몇 장이 늦을 수 있음, `nb_frames`·길이를 모르는 파일은 끝을 알 수 없음, Play 중 도메인 리로드 때 네이티브 영상이 남음, `CreateExternalTexture` 의 참조 관리(Unity 내부)는 확인 못 함. 마지막 확인에서 남은 낮음: 탐색이 실패해 그림이 하나도 안 나오면 탐색 전 그림인 채 끝남, 시각 없는 스트림은 정확한 탐색이 안 됨(한계). 소리·HAP은 3단계.
+
 ### [2026-12-06 06:40] Claude → Antigravity + 서브에이전트 · 영상 재생기 1단계: 공통 API + Unity VideoPlayer 백엔드 (feat/video-player)
 - 요청: AVPro를 참고한 사내 영상 재생기를 Template에 넣음(FFmpeg 네이티브 DLL까지 단계별로 진행). 1단계는 공통 API와 대비용 Unity `VideoPlayer` 백엔드.
 - 변경: `HuliacDev.Video` 의 `MoviePlayer`(열기·재생·탐색·상태·알림), 출력 3종(`MovieRawImage`·`MovieToMaterial`·`MovieToRenderTexture`), `IMovieBackend`·`UnityVideoBackend`, 프레임 번호를 그린 시험 영상과 `MoviePlayerTests` 18건, 설계 `docs/VIDEO_DESIGN.md`·USAGE 절. 버전 26.12.6-1.
