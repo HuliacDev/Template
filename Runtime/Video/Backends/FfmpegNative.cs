@@ -15,7 +15,7 @@ namespace HuliacDev.Video
     /// </summary>
     internal static class FfmpegNative
     {
-        public const int ExpectedVersion = 1;
+        public const int ExpectedVersion = 2;
 
         public const int StateOpening = 0;
         public const int StateReady = 1;
@@ -101,13 +101,14 @@ namespace HuliacDev.Video
 
         /// <summary>
         /// UTF-8 경로로 영상을 열기 시작함. 0보다 큰 번호를 돌려주며 실패하면 0.
+        /// 소리는 audioSampleRate·audioChannels 형식으로 받으며, audioChannels가 0이면 디코딩하지 않음.
         /// </summary>
-        public static int Open(string path)
+        public static int Open(string path, int audioSampleRate, int audioChannels)
         {
             if (string.IsNullOrEmpty(path)) return 0;
 
             byte[] bytes = Encoding.UTF8.GetBytes(path + "\0");
-            return HV_Open(bytes, 0);
+            return HV_Open(bytes, 0, audioSampleRate, audioChannels);
         }
 
         /// <summary>
@@ -180,7 +181,7 @@ namespace HuliacDev.Video
         private static extern int HV_GetVersion();
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        private static extern int HV_Open(byte[] utf8Path, int flags);
+        private static extern int HV_Open(byte[] utf8Path, int flags, int audioSampleRate, int audioChannels);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void HV_Close(int id);
@@ -205,5 +206,15 @@ namespace HuliacDev.Video
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr HV_GetRenderEventFunc();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void HV_SetClock(int id, double time, double rate, double latency);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void HV_SetAudioGain(int id, float gain);
+
+        // 오디오 스레드에서 부름. float 배열은 고정(pin)돼 복사 없이 넘어감.
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int HV_ReadAudio(int id, [In, Out] float[] buffer, int frames, int channels);
     }
 }

@@ -487,16 +487,16 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 요청한 백엔드를 만듦. Ffmpeg는 네이티브 DLL을 쓸 수 있으면 FFmpeg 백엔드, 아니면 이유를 경고로 남기고 Unity VideoPlayer.
-        /// Auto는 FFmpeg 백엔드가 소리를 내기 전(3단계)까지 Unity VideoPlayer를 씀.
+        /// 요청한 백엔드를 만듦. Auto·Ffmpeg는 네이티브 DLL을 쓸 수 있으면 FFmpeg 백엔드, 아니면 Unity VideoPlayer.
+        /// Ffmpeg를 골랐는데 쓸 수 없으면 이유를 경고로 남김.
         /// </summary>
         private IMovieBackend CreateBackend(MovieBackendKind kind)
         {
-            if (kind == MovieBackendKind.Ffmpeg)
+            if (kind != MovieBackendKind.UnityVideo)
             {
-                if (FfmpegNative.IsAvailable) return new FfmpegBackend(this);
+                if (FfmpegNative.IsAvailable) return new FfmpegBackend(transform, this);
 
-                if (_logger != null)
+                if (kind == MovieBackendKind.Ffmpeg && _logger != null)
                 {
                     _logger.ZLogWarning($"[MoviePlayer] FFmpeg backend is not available ({FfmpegNative.UnavailableReason}); using Unity VideoPlayer: {_openedPath}");
                 }

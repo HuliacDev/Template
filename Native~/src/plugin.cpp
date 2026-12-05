@@ -165,13 +165,13 @@ HV_API int32_t HV_GetVersion()
     return HV_VERSION;
 }
 
-HV_API int32_t HV_Open(const char* utf8Path, int32_t flags)
+HV_API int32_t HV_Open(const char* utf8Path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels)
 {
     if (!utf8Path) return 0;
 
     try
     {
-        std::shared_ptr<hv::Movie> movie = std::make_shared<hv::Movie>(utf8Path, flags);
+        std::shared_ptr<hv::Movie> movie = std::make_shared<hv::Movie>(utf8Path, flags, audioSampleRate, audioChannels);
         int32_t id;
         {
             std::lock_guard<std::mutex> lock(g_lock);
@@ -316,4 +316,44 @@ HV_API int32_t HV_GetPlaneViews(int32_t id, void** views, int32_t viewCount)
 HV_API void* HV_GetRenderEventFunc()
 {
     return reinterpret_cast<void*>(&OnRenderEvent);
+}
+
+HV_API void HV_SetClock(int32_t id, double time, double rate, double latency)
+{
+    try
+    {
+        std::shared_ptr<hv::Movie> movie = Find(id);
+        if (movie) movie->SetClock(time, rate, latency);
+    }
+    catch (...)
+    {
+    }
+}
+
+HV_API void HV_SetAudioGain(int32_t id, float gain)
+{
+    try
+    {
+        std::shared_ptr<hv::Movie> movie = Find(id);
+        if (movie) movie->SetAudioGain(gain);
+    }
+    catch (...)
+    {
+    }
+}
+
+HV_API int32_t HV_ReadAudio(int32_t id, float* buffer, int32_t frames, int32_t channels)
+{
+    try
+    {
+        // 닫은 영상이면 무음.
+        std::shared_ptr<hv::Movie> movie = Find(id);
+        if (movie) return movie->ReadAudio(buffer, frames, channels);
+        if (buffer && frames > 0 && channels > 0) std::memset(buffer, 0, sizeof(float) * static_cast<size_t>(frames) * static_cast<size_t>(channels));
+        return 0;
+    }
+    catch (...)
+    {
+        return 0;
+    }
 }

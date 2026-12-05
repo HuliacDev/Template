@@ -1,6 +1,7 @@
 #include "movie.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -9,8 +10,10 @@ extern "C"
 {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
 #include <libavutil/dict.h>
 #include <libavutil/pixdesc.h>
+#include <libswresample/swresample.h>
 }
 
 namespace hv
@@ -22,6 +25,21 @@ namespace hv
         // 탐색한 키프레임이 목표보다 뒤에 떨어지면 이만큼(초)씩 앞에서 다시 탐색한다(최대 횟수).
         constexpr double SeekBackoffSeconds = 1.0;
         constexpr int32_t MaxSeekBackoff = 3;
+        // 소리가 이만큼(초)보다 적게 쌓여 있으면 영상 큐가 차 있어도 패킷을 더 읽는다. 링은 AudioRingSeconds 만큼 담는다.
+        constexpr double AudioTargetSeconds = 1.0;
+        constexpr double AudioRingSeconds = 4.0;
+        constexpr int32_t MaxAudioChannels = 8;
+        // 재생 시계와 소리가 이만큼(초) 넘게 어긋나면 소리를 버리거나 무음을 넣어 맞춘다.
+        constexpr double AudioSyncTolerance = 0.045;
+        // 이어서 디코딩한 소리의 시각이 이만큼(초) 넘게 튀면 끊긴 것으로 보고 무음을 넣거나 겹친 앞부분을 버린다.
+        constexpr double AudioGapSeconds = 0.1;
+        // 메인 스레드가 이만큼(초) 넘게 시계를 넘기지 않으면(재생기를 끔, 오류, 긴 멈칫) 멈춘 것으로 본다.
+        constexpr double ClockStaleSeconds = 0.5;
+
+        int64_t NowNanoseconds()
+        {
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
 
         std::string AvError(int code)
         {
@@ -76,7 +94,11 @@ namespace hv
         }
     }
 
-    Movie::Movie(std::string path, int32_t flags) : _path(std::move(path)), _flags(flags)
+    Movie::Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels)
+        : _path(std::move(path)),
+          _audioSampleRate(audioSampleRate > 0 && audioChannels > 0 ? audioSampleRate : 0),
+          _audioChannels(audioSampleRate > 0 && audioChannels > 0 ? std::min(audioChannels, MaxAudioChannels) : 0),
+          _flags(flags)
     {
     }
 
@@ -242,6 +264,87 @@ namespace hv
         _wake.notify_all();
     }
 
+    void Movie::SetClock(double time, double rate, double latency)
+    {
+        std::lock_guard<std::mutex> lock(_audioMutex);
+        _clockTime = time;
+        _clockRate = rate;
+        _clockLatency = std::max(0.0, latency);
+        _clockStamp = NowNanoseconds();
+    }
+
+    void Movie::SetAudioGain(float gain)
+    {
+        std::lock_guard<std::mutex> lock(_audioMutex);
+        _gain = std::clamp(gain, 0.0f, 1.0f);
+    }
+
+    int32_t Movie::ReadAudio(float* buffer, int32_t frames, int32_t channels)
+    {
+        if (!buffer || frames <= 0 || channels <= 0) return 0;
+
+        std::memset(buffer, 0, sizeof(float) * static_cast<size_t>(frames) * static_cast<size_t>(channels));
+        if (_audioChannels <= 0) return 0;
+
+        size_t written = 0;
+        size_t remaining = 0;
+        {
+            std::lock_guard<std::mutex> lock(_audioMutex);
+            // 멈춰 있으면 소리를 꺼내지 않는다.
+            if (_ring.empty() || _clockRate <= 0) return 0;
+
+            double elapsed = static_cast<double>(NowNanoseconds() - _clockStamp) * 1e-9;
+            if (elapsed > ClockStaleSeconds) return 0;
+
+            double rate = static_cast<double>(_audioSampleRate);
+            size_t capacity = _ring.size() / static_cast<size_t>(_audioChannels);
+            size_t count = _ringCount.load();
+            // 이 버퍼의 첫 소리가 들릴 때의 재생 시각.
+            double target = _clockTime + (elapsed + _clockLatency) * _clockRate;
+            double diff = _ringTime - target;
+            size_t lead = 0;
+            if (count > 0 && diff > AudioSyncTolerance)
+            {
+                // 소리가 시계보다 앞섰다: 그만큼 무음을 먼저 낸다.
+                lead = std::min<size_t>(static_cast<size_t>(frames), static_cast<size_t>(std::llround(diff * rate)));
+            }
+            else if (count > 0 && diff < -AudioSyncTolerance)
+            {
+                // 소리가 시계보다 늦었다: 늦은 만큼 버린다.
+                size_t drop = std::min<size_t>(count, static_cast<size_t>(std::llround(-diff * rate)));
+                _ringRead = (_ringRead + drop) % capacity;
+                count -= drop;
+                _ringTime += static_cast<double>(drop) / rate;
+            }
+
+            // 배속이 1이 아니면 소리는 무음으로 내고 시계만 따라간다.
+            bool audible = std::fabs(_clockRate - 1.0) < 0.001 && _gain > 0.0f;
+            size_t take = std::min<size_t>(count, static_cast<size_t>(frames) - lead);
+            if (audible)
+            {
+                int32_t copyChannels = std::min(channels, _audioChannels);
+                for (size_t i = 0; i < take; i++)
+                {
+                    const float* src = _ring.data() + ((_ringRead + i) % capacity) * static_cast<size_t>(_audioChannels);
+                    float* dst = buffer + (lead + i) * static_cast<size_t>(channels);
+                    for (int32_t c = 0; c < copyChannels; c++) dst[c] = src[c] * _gain;
+                }
+
+                written = take;
+            }
+
+            _ringRead = (_ringRead + take) % capacity;
+            count -= take;
+            _ringTime += static_cast<double>(take) / rate;
+            _ringCount = count;
+            remaining = count;
+        }
+
+        // 쌓인 소리가 줄었으면 작업 스레드가 패킷을 더 읽게 깨운다.
+        if (remaining < static_cast<size_t>(_audioSampleRate * AudioTargetSeconds)) _wake.notify_all();
+        return static_cast<int32_t>(written);
+    }
+
     int64_t Movie::MapRequest(int64_t frame) const
     {
         // 첫 프레임 앞과 탐색으로 찾지 못한 빈 구간은 그 뒤의 첫 프레임으로 본다(같은 번호로 탐색을 되풀이하지 않게).
@@ -375,18 +478,28 @@ namespace hv
 
         _timeBase = av_q2d(stream->time_base);
         _startPts = stream->start_time != AV_NOPTS_VALUE ? stream->start_time : 0;
+        _startSeconds = _startPts * _timeBase;
         _info.duration = duration;
         _info.frameRate = frameRate;
         _info.frameCount = stream->nb_frames > 0 ? stream->nb_frames : static_cast<int64_t>(std::llround(duration * frameRate));
         _info.width = stream->codecpar->width;
         _info.height = stream->codecpar->height;
-        _info.hasAudio = av_find_best_stream(_format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0) >= 0 ? 1 : 0;
+        if (_audioChannels > 0) _info.hasAudio = OpenAudio() ? 1 : 0;
+        else _info.hasAudio = av_find_best_stream(_format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0) >= 0 ? 1 : 0;
+
+        // 쓰지 않는 스트림의 패킷은 읽지 않는다.
+        for (unsigned int i = 0; i < _format->nb_streams; i++)
+        {
+            int32_t index = static_cast<int32_t>(i);
+            if (index != _videoStream && index != _audioStream) _format->streams[i]->discard = AVDISCARD_ALL;
+        }
         std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", decoder->name);
 
         _frame = av_frame_alloc();
         _candidate = av_frame_alloc();
+        _audioFrame = av_frame_alloc();
         _packet = av_packet_alloc();
-        if (!_frame || !_candidate || !_packet)
+        if (!_frame || !_candidate || !_audioFrame || !_packet)
         {
             Fail("Out of memory");
             return false;
@@ -445,11 +558,17 @@ namespace hv
         while (true)
         {
             int64_t seek = -1;
+            bool videoRoom = false;
             {
                 std::unique_lock<std::mutex> lock(_mutex);
-                _wake.wait(lock, [this] { return !_running || _seekTarget >= 0 || (_queue.size() < QueueCapacity && !_endOfFile); });
+                // 오디오 스레드는 _mutex 없이 깨우므로 놓친 깨움에 대비해 짧게 기다린다.
+                _wake.wait_for(lock, std::chrono::milliseconds(10), [this]
+                {
+                    return !_running || _seekTarget >= 0 || (_queue.size() < QueueCapacity && !_endOfFile) || NeedAudio();
+                });
                 if (!_running) return;
                 seek = _seekTarget;
+                videoRoom = _queue.size() < QueueCapacity && !_endOfFile;
             }
 
             if (seek >= 0)
@@ -458,26 +577,31 @@ namespace hv
                 continue;
             }
 
+            // 소리 때문에 먼저 읽어 둔 비디오 패킷부터 디코딩한다.
+            if (videoRoom && !_pendingVideo.empty())
+            {
+                AVPacket* pending = _pendingVideo.front();
+                _pendingVideo.pop_front();
+                _pendingBytes -= static_cast<size_t>(pending->size);
+                bool ok = DecodeVideoPacket(pending);
+                av_packet_free(&pending);
+                if (!ok) return;
+                continue;
+            }
+
+            if (_demuxEof)
+            {
+                if (videoRoom && !FinishVideo()) return;
+                continue;
+            }
+
+            if (!videoRoom && !NeedAudio()) continue;
+
             int ret = av_read_frame(_format, _packet);
             if (ret == AVERROR_EOF || ret == AVERROR(EIO))
             {
-                avcodec_send_packet(_codec, nullptr);
-                if (!ReceiveFrames()) return;
-                if (_state.load() == HV_STATE_OPENING)
-                {
-                    // 그림을 하나도 얻지 못하고 파일이 끝났다.
-                    Fail("No video frames");
-                    return;
-                }
-
-                // 목표가 마지막 프레임 뒤였으면 남겨 둔 마지막 프레임을 보여 준다.
-                if (_seekLanding && _candidate->format >= 0) PushFrame(_candidate, _candidateIndex);
-                _seekLanding = false;
-                av_frame_unref(_candidate);
-                std::lock_guard<std::mutex> lock(_mutex);
-                _endOfFile = true;
-                // 탐색 뒤 올릴 그림이 하나도 없으면 지금 그림을 그대로 둔 채 끝난 것으로 본다.
-                if (_queue.empty()) _freshSeek = false;
+                _demuxEof = true;
+                if (_audioCodec) DecodeAudioPacket(nullptr);
                 continue;
             }
 
@@ -489,18 +613,250 @@ namespace hv
 
             if (_packet->stream_index == _videoStream)
             {
-                ret = avcodec_send_packet(_codec, _packet);
-                if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
+                if (videoRoom && _pendingVideo.empty())
+                {
+                    if (!DecodeVideoPacket(_packet)) return;
+                    continue;
+                }
+
+                // 영상 큐가 찼는데 소리가 모자라 읽었다. 비디오 패킷은 디코딩하지 않고 쌓아 둔다.
+                AVPacket* pending = av_packet_alloc();
+                if (!pending)
                 {
                     av_packet_unref(_packet);
-                    Fail("Decode error: " + AvError(ret));
+                    Fail("Out of memory");
                     return;
                 }
+
+                av_packet_move_ref(pending, _packet);
+                _pendingBytes += static_cast<size_t>(pending->size);
+                _pendingVideo.push_back(pending);
+                continue;
             }
 
+            if (_packet->stream_index == _audioStream) DecodeAudioPacket(_packet);
             av_packet_unref(_packet);
-            if (!ReceiveFrames()) return;
         }
+    }
+
+    bool Movie::DecodeVideoPacket(AVPacket* packet)
+    {
+        int ret = avcodec_send_packet(_codec, packet);
+        av_packet_unref(packet);
+        if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
+        {
+            Fail("Decode error: " + AvError(ret));
+            return false;
+        }
+
+        return ReceiveFrames();
+    }
+
+    bool Movie::FinishVideo()
+    {
+        avcodec_send_packet(_codec, nullptr);
+        if (!ReceiveFrames()) return false;
+        if (_state.load() == HV_STATE_OPENING)
+        {
+            // 그림을 하나도 얻지 못하고 파일이 끝났다.
+            Fail("No video frames");
+            return false;
+        }
+
+        // 목표가 마지막 프레임 뒤였으면 남겨 둔 마지막 프레임을 보여 준다.
+        if (_seekLanding && _candidate->format >= 0) PushFrame(_candidate, _candidateIndex);
+        _seekLanding = false;
+        av_frame_unref(_candidate);
+        std::lock_guard<std::mutex> lock(_mutex);
+        _endOfFile = true;
+        // 탐색 뒤 올릴 그림이 하나도 없으면 지금 그림을 그대로 둔 채 끝난 것으로 본다.
+        if (_queue.empty()) _freshSeek = false;
+        return true;
+    }
+
+    bool Movie::NeedAudio() const
+    {
+        return _audioStream >= 0 && !_demuxEof && _pendingVideo.size() < MaxPendingVideo && _pendingBytes < MaxPendingBytes &&
+               _ringCount.load() < static_cast<size_t>(_audioSampleRate * AudioTargetSeconds);
+    }
+
+    bool Movie::OpenAudio()
+    {
+        const AVCodec* decoder = nullptr;
+        int32_t stream = av_find_best_stream(_format, AVMEDIA_TYPE_AUDIO, -1, _videoStream, &decoder, 0);
+        if (stream < 0 || !decoder) return false;
+
+        _audioCodec = avcodec_alloc_context3(decoder);
+        if (!_audioCodec) return false;
+
+        if (avcodec_parameters_to_context(_audioCodec, _format->streams[stream]->codecpar) < 0 || avcodec_open2(_audioCodec, decoder, nullptr) < 0)
+        {
+            // 소리를 열지 못해도 영상은 재생한다.
+            avcodec_free_context(&_audioCodec);
+            return false;
+        }
+
+        _audioStream = stream;
+        _audioTimeBase = av_q2d(_format->streams[stream]->time_base);
+        std::lock_guard<std::mutex> lock(_audioMutex);
+        _ring.assign(static_cast<size_t>(_audioSampleRate * AudioRingSeconds) * static_cast<size_t>(_audioChannels), 0.0f);
+        return true;
+    }
+
+    void Movie::DecodeAudioPacket(AVPacket* packet)
+    {
+        // 소리 오류는 그 패킷만 건너뛰고 영상은 계속한다.
+        int ret = avcodec_send_packet(_audioCodec, packet);
+        if (ret < 0 && ret != AVERROR(EAGAIN)) return;
+        ReceiveAudioFrames();
+    }
+
+    void Movie::ReceiveAudioFrames()
+    {
+        while (avcodec_receive_frame(_audioCodec, _audioFrame) >= 0)
+        {
+            ConvertAudio(_audioFrame);
+            av_frame_unref(_audioFrame);
+        }
+    }
+
+    void Movie::ConvertAudio(const AVFrame* frame)
+    {
+        if (frame->nb_samples <= 0 || frame->ch_layout.nb_channels <= 0 || frame->sample_rate <= 0) return;
+
+        // 입력 형식(채널 수·형식·샘플레이트)이 바뀌면(처음 포함) 변환기를 다시 만든다.
+        int64_t key = static_cast<int64_t>(frame->ch_layout.nb_channels) | (static_cast<int64_t>(frame->format) << 16) |
+                      (static_cast<int64_t>(frame->sample_rate) << 32);
+        if (!_swr || key != _swrInLayoutHash)
+        {
+            swr_free(&_swr);
+            AVChannelLayout outLayout = {};
+            AVChannelLayout inLayout = {};
+            av_channel_layout_default(&outLayout, _audioChannels);
+            if (frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&inLayout, frame->ch_layout.nb_channels);
+            else av_channel_layout_copy(&inLayout, &frame->ch_layout);
+            int ret = swr_alloc_set_opts2(&_swr, &outLayout, AV_SAMPLE_FMT_FLT, _audioSampleRate, &inLayout,
+                                          static_cast<AVSampleFormat>(frame->format), frame->sample_rate, 0, nullptr);
+            av_channel_layout_uninit(&inLayout);
+            av_channel_layout_uninit(&outLayout);
+            if (ret < 0 || swr_init(_swr) < 0)
+            {
+                swr_free(&_swr);
+                return;
+            }
+
+            _swrInLayoutHash = key;
+        }
+
+        int32_t capacity = swr_get_out_samples(_swr, frame->nb_samples);
+        if (capacity <= 0) return;
+
+        _convert.resize(static_cast<size_t>(capacity) * static_cast<size_t>(_audioChannels));
+        uint8_t* out = reinterpret_cast<uint8_t*>(_convert.data());
+        int32_t converted = swr_convert(_swr, &out, capacity, frame->extended_data, frame->nb_samples);
+        if (converted <= 0) return;
+
+        int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
+        double time = pts != AV_NOPTS_VALUE ? pts * _audioTimeBase - _startSeconds : std::nan("");
+        WriteAudio(_convert.data(), converted, time);
+    }
+
+    void Movie::WriteAudio(const float* samples, int32_t frames, double time)
+    {
+        double rate = static_cast<double>(_audioSampleRate);
+        size_t channels = static_cast<size_t>(_audioChannels);
+        // 탐색 목표 앞의 소리는 버린다.
+        if (!std::isnan(time) && time < _audioSkipUntil)
+        {
+            int64_t skip = std::llround((_audioSkipUntil - time) * rate);
+            if (skip >= frames) return;
+            samples += static_cast<size_t>(skip) * channels;
+            frames -= static_cast<int32_t>(skip);
+            time += static_cast<double>(skip) / rate;
+        }
+
+        std::lock_guard<std::mutex> lock(_audioMutex);
+        size_t capacity = _ring.size() / channels;
+        size_t count = _ringCount.load();
+        size_t silence = 0;
+        if (count == 0)
+        {
+            // 비어 있으면 이 소리의 시각부터 다시 센다.
+            if (!std::isnan(time)) _ringTime = time;
+        }
+        else if (!std::isnan(time))
+        {
+            double gap = time - (_ringTime + static_cast<double>(count) / rate);
+            if (gap > AudioGapSeconds)
+            {
+                // 빈 구간은 무음으로 채운다(넘치면 아래에서 오래된 소리부터 버림). 무음과 이 소리가 링보다 길면 쌓인 소리를 버리고 이 소리의 시각부터 다시 센다.
+                size_t gapFrames = static_cast<size_t>(std::llround(gap * rate));
+                if (gapFrames + static_cast<size_t>(frames) > capacity)
+                {
+                    _ringRead = 0;
+                    count = 0;
+                    _ringTime = time;
+                }
+                else
+                {
+                    silence = gapFrames;
+                }
+            }
+            else if (gap < -AudioGapSeconds)
+            {
+                // 이미 쌓인 소리와 겹치는 앞부분은 버린다.
+                int64_t skip = std::llround(-gap * rate);
+                if (skip >= frames) return;
+                samples += static_cast<size_t>(skip) * channels;
+                frames -= static_cast<int32_t>(skip);
+            }
+        }
+
+        // 링보다 많으면 뒤쪽만 남긴다.
+        size_t incoming = static_cast<size_t>(frames);
+        if (incoming > capacity)
+        {
+            samples += (incoming - capacity) * channels;
+            incoming = capacity;
+            silence = 0;
+        }
+
+        // 넘치면 오래된 소리부터 버린다.
+        size_t needed = count + silence + incoming;
+        if (needed > capacity)
+        {
+            size_t drop = std::min(count, needed - capacity);
+            _ringRead = (_ringRead + drop) % capacity;
+            count -= drop;
+            _ringTime += static_cast<double>(drop) / rate;
+            silence = std::min(silence, capacity - count - incoming);
+        }
+
+        size_t write = (_ringRead + count) % capacity;
+        for (size_t i = 0; i < silence; i++)
+        {
+            std::fill_n(_ring.data() + write * channels, channels, 0.0f);
+            write = (write + 1) % capacity;
+        }
+
+        size_t first = std::min(incoming, capacity - write);
+        std::memcpy(_ring.data() + write * channels, samples, first * channels * sizeof(float));
+        if (incoming > first) std::memcpy(_ring.data(), samples + first * channels, (incoming - first) * channels * sizeof(float));
+        _ringCount = count + silence + incoming;
+    }
+
+    void Movie::ClearAudio()
+    {
+        std::lock_guard<std::mutex> lock(_audioMutex);
+        _ringRead = 0;
+        _ringCount = 0;
+    }
+
+    void Movie::ClearPendingVideo()
+    {
+        for (AVPacket* packet : _pendingVideo) av_packet_free(&packet);
+        _pendingVideo.clear();
+        _pendingBytes = 0;
     }
 
     void Movie::Seek(int64_t frame)
@@ -516,6 +872,15 @@ namespace hv
         av_seek_frame(_format, _videoStream, timestamp, AVSEEK_FLAG_BACKWARD);
         avcodec_flush_buffers(_codec);
         av_frame_unref(_candidate);
+        ClearPendingVideo();
+        _demuxEof = false;
+        if (_audioCodec)
+        {
+            avcodec_flush_buffers(_audioCodec);
+            swr_free(&_swr);
+            ClearAudio();
+            _audioSkipUntil = frame / _info.frameRate;
+        }
         _seekLanding = true;
 
         std::lock_guard<std::mutex> lock(_mutex);
@@ -702,10 +1067,14 @@ namespace hv
 
     void Movie::CloseFile()
     {
+        ClearPendingVideo();
         if (_packet) av_packet_free(&_packet);
         if (_frame) av_frame_free(&_frame);
         if (_candidate) av_frame_free(&_candidate);
+        if (_audioFrame) av_frame_free(&_audioFrame);
         if (_codec) avcodec_free_context(&_codec);
+        if (_audioCodec) avcodec_free_context(&_audioCodec);
+        swr_free(&_swr);
         if (_format) avformat_close_input(&_format);
     }
 }

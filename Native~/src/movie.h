@@ -1,4 +1,5 @@
 // 영상 하나: 작업 스레드에서 열고 디코딩해 프레임 큐를 채우고, 렌더 스레드에서 평면 텍스처로 올린다.
+// 소리는 작업 스레드가 링 버퍼에 채우고 Unity 오디오 스레드가 재생 시계에 맞춰 꺼낸다.
 #pragma once
 #include <atomic>
 #include <condition_variable>
@@ -18,6 +19,7 @@ struct AVFormatContext;
 struct AVCodecContext;
 struct AVFrame;
 struct AVPacket;
+struct SwrContext;
 
 namespace hv
 {
@@ -42,7 +44,7 @@ namespace hv
     class Movie
     {
     public:
-        Movie(std::string path, int32_t flags);
+        Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels);
         ~Movie();
 
         Movie(const Movie&) = delete;
@@ -65,6 +67,12 @@ namespace hv
         // 렌더 스레드: 텍스처를 놓는다(장치가 사라질 때).
         void ReleaseTextures();
 
+        // 메인 스레드: 재생 시계와 소리 크기.
+        void SetClock(double time, double rate, double latency);
+        void SetAudioGain(float gain);
+        // 오디오 스레드: 시계에 맞는 소리를 꺼낸다.
+        int32_t ReadAudio(float* buffer, int32_t frames, int32_t channels);
+
     private:
         void Run();
         bool OpenFile();
@@ -72,6 +80,16 @@ namespace hv
         void DecodeLoop();
         void Seek(int64_t frame);
         bool ReceiveFrames();
+        bool DecodeVideoPacket(AVPacket* packet);
+        bool FinishVideo();
+        bool OpenAudio();
+        void DecodeAudioPacket(AVPacket* packet);
+        void ReceiveAudioFrames();
+        void ConvertAudio(const AVFrame* frame);
+        void WriteAudio(const float* samples, int32_t frames, double time);
+        void ClearAudio();
+        void ClearPendingVideo();
+        bool NeedAudio() const;
         void PushFrame(const AVFrame* frame, int64_t index);
         std::unique_ptr<DecodedFrame> TakeFromPool();
         void ReturnToPool(std::unique_ptr<DecodedFrame> frame);
@@ -83,6 +101,10 @@ namespace hv
         static int InterruptCallback(void* opaque);
 
         static constexpr size_t QueueCapacity = 6;
+        // 영상 큐가 차도 소리가 모자라면 패킷을 더 읽고, 그동안 나온 비디오 패킷은 이만큼까지 쌓아 둔다.
+        // 개수와 바이트 중 먼저 닿는 쪽까지(소리 트랙이 영상보다 짧으면 끝까지 이만큼 쌓여 있으므로 프레임이 큰 코덱의 메모리를 막음).
+        static constexpr size_t MaxPendingVideo = 240;
+        static constexpr size_t MaxPendingBytes = 64u * 1024u * 1024u;
 
         std::string _path;
         std::string _error;
@@ -96,6 +118,22 @@ namespace hv
         AVFrame* _frame = nullptr;
         AVFrame* _candidate = nullptr; // 작업 스레드: 탐색 뒤 목표 앞에서 마지막으로 디코딩한 프레임
         AVPacket* _packet = nullptr;
+        AVCodecContext* _audioCodec = nullptr;
+        AVFrame* _audioFrame = nullptr;
+        SwrContext* _swr = nullptr;
+        std::deque<AVPacket*> _pendingVideo; // 작업 스레드: 아직 디코더에 보내지 않은 비디오 패킷
+        size_t _pendingBytes = 0;            // 작업 스레드: _pendingVideo 의 패킷 크기 합
+        std::vector<float> _convert;         // 작업 스레드: 변환한 소리
+        std::mutex _audioMutex;              // 아래 링 버퍼와 시계(오디오 스레드가 짧게 잡음)
+        std::vector<float> _ring;            // 섞어 넣은 float 소리(_audioChannels 채널)
+        double _ringTime = 0;                // 링의 읽을 위치에 있는 소리의 시각(초)
+        double _clockTime = 0;               // 마지막으로 받은 재생 시계(초)
+        double _clockRate = 0;
+        double _clockLatency = 0;
+        int64_t _clockStamp = 0;             // 시계를 받은 때(steady_clock 나노초)
+        size_t _ringRead = 0;                // 읽을 위치(프레임)
+        std::atomic<size_t> _ringCount{0};   // 쌓인 프레임 수(쓰기·읽기는 _audioMutex, 작업 스레드의 대기 판단은 잠금 없이 읽음)
+        float _gain = 1.0f;
         ID3D11Texture2D* _textures[4] = {};
         ID3D11ShaderResourceView* _views[4] = {};
         HvInfo _info = {};
@@ -111,6 +149,10 @@ namespace hv
         int64_t _candidateIndex = 0; // 작업 스레드: _candidate 의 번호
         int64_t _lastIndex = -1;    // 작업 스레드: 마지막으로 디코딩한 번호(시각 없는 프레임용)
         int64_t _backoffTarget = -1; // 작업 스레드: _seekBackoff 를 센 탐색 목표
+        double _audioTimeBase = 0;
+        double _startSeconds = 0;     // 비디오 첫 시각(초). 소리 시각도 이것을 0으로 센다
+        double _audioSkipUntil = 0;   // 작업 스레드: 탐색 뒤 이 시각 앞의 소리는 버림
+        int64_t _swrInLayoutHash = 0; // 작업 스레드: 변환기를 만든 입력 형식(채널 수·형식·샘플레이트)
         std::atomic<int64_t> _requested{0};
         std::atomic<int64_t> _presented{-1};
         std::atomic<int64_t> _settled{-1};
@@ -118,10 +160,14 @@ namespace hv
         std::atomic<int32_t> _state{HV_STATE_OPENING};
         std::atomic<bool> _running{false};
         int32_t _videoStream = -1;
+        int32_t _audioStream = -1;
+        int32_t _audioSampleRate = 0;
+        int32_t _audioChannels = 0;
         [[maybe_unused]] int32_t _flags = 0; // 하드웨어 디코딩 켜기 등 열기 옵션(아직 없음)
         int32_t _pixelFormat = -1;
         int32_t _seekBackoff = 0;   // 작업 스레드: 목표 앞에서 다시 탐색한 횟수
-        bool _endOfFile = false;
+        bool _endOfFile = false;     // 비디오를 끝까지 디코딩함(_mutex)
+        bool _demuxEof = false;      // 작업 스레드: 파일을 끝까지 읽음
         bool _freshSeek = false;    // 탐색한 뒤 첫 그림이 아직 올라오지 않음(_mutex)
         bool _seekLanding = false;  // 작업 스레드: 탐색 뒤 목표 이상의 첫 프레임을 아직 못 받음
         bool _texturesFailed = false;

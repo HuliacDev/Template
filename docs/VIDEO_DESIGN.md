@@ -2,7 +2,7 @@
 
 전시 앱에서 영상을 다루는 기능을 Template 안의 한 가지 API로 모으기 위한 설계입니다. 단계마다 구현하면서 이 문서를 고쳐 갑니다.
 
-- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2에 넣음. 다음은 3단계(HAP 경로 + 오디오)(2026-12-06)
+- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3에 넣음. 다음은 3단계 HAP 경로(3b)(2026-12-06)
 - 대상 플랫폼: Windows 스탠드얼론(x64)과 Windows Editor, 그래픽 API는 Direct3D 11
 - 참고: 상용 플레이어 AVPro Video의 **기능 목록과 사용 흐름**만 참고합니다. 그 제품의 코드·DLL은 복사하거나 디컴파일하지 않고, 공개 스펙(HAP)과 오픈소스 라이선스 코드(FFmpeg LGPL 빌드 등)만 씁니다.
 
@@ -107,7 +107,7 @@ public sealed class MoviePlayer : MonoBehaviour
 
 - `Ffmpeg`: 네이티브 DLL을 불러왔고 버전이 맞고 그래픽 API가 Direct3D 11이면 `FfmpegBackend`. 코덱별 경로는 백엔드 안에서 고릅니다. 아니면 경고를 남기고 `UnityVideoBackend`.
 - `UnityVideo`: 늘 `UnityVideoBackend`.
-- `Auto`: 2단계에서는 `FfmpegBackend` 가 소리를 내지 않으므로 `UnityVideoBackend`. 오디오가 들어가는 3단계부터 `Ffmpeg` 와 같은 순서로 고릅니다.
+- `Auto`: `Ffmpeg` 와 같은 순서로 고르되, 쓸 수 없을 때 경고를 남기지 않습니다(26.12.6-3부터. 그 전에는 `FfmpegBackend` 가 소리를 내지 않아 늘 `UnityVideoBackend`).
 
 | | UnityVideoBackend | FfmpegBackend: HAP 경로 | FfmpegBackend: 일반 경로 |
 |---|---|---|---|
@@ -115,7 +115,7 @@ public sealed class MoviePlayer : MonoBehaviour
 | 컨테이너 | mp4, webm 일부 | mov | mp4, mov, webm/mkv, avi, ts |
 | 알파 | VP8 WebM 일부 | HAP Alpha, HAP Q Alpha | VP8·VP9 WebM 알파(libvpx), ProRes 4444 |
 | 프레임 탐색 | 근사 | 정확(모든 프레임이 키프레임) | 정확(키프레임부터 다시 디코딩) |
-| 오디오 | 있음 | (3단계) mov 안의 PCM 트랙 | (3단계) AAC, MP3, Opus, Vorbis, FLAC, PCM 등 |
+| 오디오 | 있음 | (3b) mov 안의 PCM 트랙 | AAC, MP3, Opus, Vorbis, FLAC, PCM, AC-3 |
 | 디코딩 위치 | Unity 내부 | CPU(Snappy) → GPU 블록 압축 텍스처 그대로 | CPU 다중 스레드(프레임·슬라이스 스레드) |
 | 네이티브 DLL | 필요 없음 | 필요 | 필요 |
 
@@ -147,12 +147,18 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
 
 ### 일반 경로(FFmpeg 디코더)
 
-- `avformat` 으로 파일을 열고, 비디오 패킷을 작업 스레드에서 읽어 디코더로 보냅니다. (3단계) 오디오 패킷도 읽어 오디오 디코더로 보냅니다.
+- `avformat` 으로 파일을 열고, 비디오·오디오 패킷을 작업 스레드에서 읽어 각 디코더로 보냅니다. 쓰지 않는 스트림(자막 등)은 읽지 않습니다.
 - 작업 스레드가 디코딩한 프레임을 최대 6장 미리 쌓아 두고, 렌더 스레드는 요청 번호에 맞는 프레임을 평면 텍스처에 올립니다.
 - 소프트웨어 디코딩 결과(YUV420P·10비트 등)는 평면별 텍스처로 올리고 셰이더로 변환합니다(BT.601·709·2020, 제한·전체 범위). 알파가 있는 WebM은 FFmpeg 기본 디코더가 알파를 버리므로 libvpx로 열어 알파 평면을 한 장 더 올리고, AV1은 dav1d로 엽니다.
 - 정확한 탐색은 직전 키프레임으로 옮긴 뒤 목표 프레임까지 디코딩하고 버립니다.
 - **하드웨어 디코딩(D3D11VA)은 뒤로 미룸(2026-12-06)**: 16스레드 CPU에서 4K30 H.264·VP9를 ffmpeg로 300~600fps로 풀었고, Unity에서 4K30 1배속·2배속(60fps 상당)을 60Hz 화면으로 틀 때 모든 프레임이 올라왔습니다(한 프레임 최대 17~18ms). 전시 PC에서 4K 여러 개를 동시에 틀어 CPU가 모자라면 그때 넣습니다. 넣을 때는 FFmpeg의 D3D11VA 장치 문맥에 **Unity의 D3D11 장치**를 넘겨 디코딩한 NV12 텍스처를 복사 없이 쓰고, 두 평면을 R8·R8G8 셰이더 리소스 뷰로 넘깁니다.
-- (3단계) 오디오는 `swresample` 로 float 스테레오(또는 원래 채널)로 바꿔, 1차로 Unity `AudioSource` 의 `OnAudioFilterRead` 로 넘깁니다. 영상 시계는 오디오 시계에 맞춥니다. WASAPI 직접 출력은 지연이 문제가 되면 더합니다.
+- 오디오는 `swresample` 로 Unity 출력 형식(샘플레이트·스피커 채널 수, float)으로 바꿔 링 버퍼(4초)에 쌓고, Unity 오디오 스레드가 `AudioSource` 에 붙인 필터(`FfmpegAudioOutput`, `OnAudioFilterRead`)로 꺼냅니다. `AudioSource` 는 무음 클립을 반복 재생해 필터가 계속 불리게 합니다. 지정한 `AudioSource` 가 없으면 재생기 아래에 만듭니다.
+- **시계는 영상 시계가 기준(2026-12-06 결정)**: 처음에는 영상 시계를 오디오 시계에 맞추려 했지만, C#이 재생 시계를 맡는 구조(배속·반복·탐색·4단계의 외부 시계 동기화)를 그대로 두려고 반대로 했습니다. C#이 매 프레임 재생 시각·배속과 출력 지연(`AudioSettings.GetDSPBufferSize` 의 버퍼 길이 × 개수 ÷ 샘플레이트)을 넘기면, 오디오 스레드는 "지금 꺼내는 소리가 들릴 때의 재생 시각"을 계산해 링의 소리가 그보다 45ms 넘게 늦으면 버리고, 앞서면 그만큼 무음을 먼저 냅니다. 오디오 장치 시계와 PC 시계의 작은 차이는 쌓여서 45ms를 넘을 때 한 번씩 맞춰집니다.
+- 재생을 시작하거나 탐색이 끝난 뒤에는 출력 지연만큼 그림을 멈춰 두고(소리 시계는 그만큼 앞에 둠) 첫 소리를 버리지 않게 합니다.
+- 멈춤·탐색 중에는 소리를 꺼내지 않고(무음), 배속이 1이 아니면 무음으로 시계만 따라갑니다. 소리 크기·음소거는 네이티브가 소리 데이터에 곱하므로 `AudioSource` 의 `volume`·`mute` 와 따로 적용됩니다.
+- 영상 큐(6장)가 차 있어도 쌓인 소리가 1초보다 적으면 패킷을 더 읽고, 그동안 나온 비디오 패킷은 디코딩하지 않고 쌓아 둡니다(최대 240개·64MB. 소리 트랙이 영상보다 짧으면 끝까지 이만큼 쌓여 있음). 비디오·오디오가 파일 안에서 멀리 떨어져 있어도 소리가 끊기지 않게 하려는 것입니다.
+- 메인 스레드가 0.5초 넘게 시계를 넘기지 않으면(재생기를 끔, 오류, 긴 멈칫) 네이티브는 무음을 내고 소리를 꺼내지 않습니다.
+- 남은 한계: 반복할 때 그림은 멈추지 않고 이어지므로, 끝에서 처음으로 탐색하는 동안과 처음 출력 지연만큼(약 0.1초)의 소리가 빠집니다. 끊김 없는 반복 소리가 필요하면 네이티브가 끝에 닿기 전에 처음 소리를 미리 읽어 이어 붙여야 합니다. WASAPI 직접 출력은 지연이 문제가 되면 더합니다.
 
 ### HAP 경로
 
@@ -192,6 +198,7 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 - 1단계 시험 영상: `Tests/Runtime/Media~/frame_index_h264.mp4`(128×64, 30fps, 90프레임, 키프레임 간격 30). 위 16줄은 흰색 띠(위아래 방향 확인용), 그 아래 16픽셀 막대 8개가 프레임 번호의 비트(왼쪽이 0번 비트)입니다. 만드는 명령은 같은 폴더의 `make-test-media.sh` 에 있습니다.
 - 2단계 시험 영상(같은 그림·크기·길이): `frame_index_hevc.mp4`, `frame_index_av1.mp4`, `frame_index_vp9_10bit.webm`, 알파 3종 `frame_index_vp8_alpha.webm`·`frame_index_vp9_alpha.webm`·`frame_index_prores4444.mov`(왼쪽 절반 불투명, 오른쪽 절반 투명). `MoviePlayerTests` 는 백엔드마다(Unity·FFmpeg) 같은 시험을 돌리고, `MoviePlayerCodecTests` 는 FFmpeg로 코덱별 열기·정확한 탐색·알파를 봅니다.
 - 4K 성능은 사용하는 프로젝트의 4K 영상으로 Editor에서 쟀습니다(위 하드웨어 디코딩 항목).
+- 3단계 오디오 시험 영상: 같은 그림에 440Hz 사인파(스테레오 48kHz)를 넣은 `audio_tone_aac.mp4`(H.264 + AAC)·`audio_tone_opus.webm`(VP9 + Opus). `MoviePlayerAudioTests` 는 소리가 실제로 들리는지 대신 필터가 꺼낸 소리 양으로 재생·멈춤·음소거·탐색·지정한 `AudioSource` 를 봅니다.
 
 ## 정할 것
 
