@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-06 09:40] Claude → 서브에이전트 · 영상 재생기 4b: 재생 목록 MoviePlaylist (feat/video-playlist)
+- 요청: 영상 재생기 4단계 중 재생 목록·크로스페이드·끊김 없는 반복과 `VideoManager` 정리.
+- 변경: 새 `MoviePlaylist`(자식 `MoviePlayer` 두 개를 번갈아 씀, 다음 영상을 첫 그림에서 멈춘 채 미리 열고 끝나기 `CrossfadeSeconds` 전에 섞으며 넘어감, `Output` RenderTexture에 그림)와 섞기 셰이더 `MovieCrossfade`. 새 `MoviePlaylistTests` 9건. 버전 26.12.6-6. `VideoManager` 의 `[Obsolete]` 는 `UIManager` 가 의존하고 있어 붙이면 패키지 안에서 경고가 나므로 미룸.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 시험 통과(리뷰 반영 뒤 다시 실행). FFmpeg 백엔드만 시험했고, Unity 백엔드 섞기와 4K 두 개 동시 디코딩은 실기에서 확인하지 않음. agy는 할당량 소진(2026-12-08 15시까지)이라 모든 묶음을 서브에이전트가 봄.
+- 서브에이전트 (수명·동시성): 겹친 `PlayAsync`·구독자 안 Stop/다시 재생·파괴·전환 로직(늦은 열기·열기 실패·반복·일시 정지·오류)·그리기 조건·해제·필드 순서 통과. 재생 시작 뒤 호출자 토큰을 취소하면 `_isPlaying`·섞기 상태가 남음 → `RunAsync` 가 자기 CTS를 받아 취소로 끝나면 Stop, 첫 알림 구독자가 Stop·토큰 취소하면 true를 돌려줌 → false로 끝냄, 반복 목록이 열 항목을 잃으면 Finished가 나는 것이 문서와 다름 → 문서·경고 로그. 재확인 통과(Dispose 겹침 없음).
+- 서브에이전트 (셰이더·시험): Blit·색 공간(선형에서 섞음)·Resources 경로·빌드 포함·판정 여유 통과. Stop 시험이 재생기가 없으면 아무것도 확인하지 않음 → 재생기 수 확인, 겹친 `PlayAsync`·섞는 중 Stop 시험이 없음 → 추가(토큰 취소 시험도 추가).
+- 서브에이전트 (문서): 버전·JSON·공개 저장소·CHANGELOG 형식 통과. USAGE 예시가 `Output` 이 null일 때 RawImage에 넣고 첫 `ItemStarted` 를 놓치게 구독함 → `targetTexture` 연결·먼저 구독으로 바꾸고 비웠을 때의 주의(첫 그림 뒤 생김, 크기가 바뀌면 새로 만듦) 추가, 로거 없을 때 경고 없음·문장 → 고침.
+- 남은 것: 미리 연 다음 재생기가 대기 중 오류가 나면 섞는 동안 그림이 비는 것은 고치지 않음(드묾). 섞은 픽셀 값 자체는 같은 내용의 시험 영상뿐이라 시험하지 않음. `VideoManager` `[Obsolete]` 는 `UIManager` 이전 여부를 사용자가 정해야 함.
+
 ### [2026-12-06 08:40] Claude → 서브에이전트 · 영상 재생기 4a: 프레임 추출·재생 통계·외부 시계 동기화 (feat/video-extras)
 - 요청: 영상 재생기 4단계 중 프레임 추출, 재생 통계, 외부 시계 동기화.
 - 변경: `MoviePlayer` 에 `ExtractFrameAsync`·`CaptureFrameAsync`(임시 RenderTexture 복사 + `AsyncGPUReadback`), `Statistics`·`ResetStatistics`(`MovieStatistics`), `SyncToTime`(0.5초 이상 탐색, 그 안은 백엔드 배속 ±10%). 백엔드 인터페이스는 그대로. 새 `MoviePlayerFeatureTests` 6건. 버전 26.12.6-5.
