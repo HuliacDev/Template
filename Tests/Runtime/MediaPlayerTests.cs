@@ -324,9 +324,7 @@ namespace HuliacDev.Tests
         [UnityTest]
         public IEnumerator 반복한_뒤_탐색하면_그_프레임이_보인다() => UniTask.ToCoroutine(async () =>
         {
-            // Unity VideoPlayer는 배속 재생 중 멈추고 바로 탐색하면 seekCompleted 뒤에 탐색 전 그림의 frameReady가 와서 그 그림에서 탐색이 끝남(TODO.md).
-            if (_backend != MediaBackendKind.Ffmpeg) Assert.Ignore("Unity VideoPlayer may finish the seek on a stale frame");
-
+            // Unity VideoPlayer는 배속 재생 직후 멈추고 탐색하면 seekCompleted 뒤에 키프레임부터 목표 앞 그림을 차례로 올림.
             Assert.IsTrue(await OpenTestVideoAsync(true));
             _player.PlaybackRate = 4f;
             _player.Play();

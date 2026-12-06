@@ -88,7 +88,7 @@ namespace hv
         bool DecodeHapPacket(const AVPacket* packet);
         void EnqueueFrame(std::unique_ptr<DecodedFrame> frame);
         bool FinishVideo();
-        bool RewindForLoop();
+        bool RewindForLoop(bool flushVideo);
         int64_t LoopBase(int64_t frame) const; // 이어서 센 번호가 속한 반복의 첫 번호
         bool LocalIndex(int64_t local, int64_t& index); // 파일 안 번호를 이어서 센 번호로. 반복 중 끝 뒤 프레임이면 false
         bool OpenAudio();
@@ -111,6 +111,7 @@ namespace hv
         static int InterruptCallback(void* opaque);
 
         static constexpr size_t QueueCapacity = 6;
+        static constexpr int32_t MaxPendingRewinds = 8; // 디코더를 비우지 않고 되감은 뒤 새 반복 그림을 기다리는 최대 횟수(넘으면 비우고 확인)
         // 영상 큐가 차도 소리가 모자라면 패킷을 더 읽고, 그동안 나온 비디오 패킷은 이만큼까지 쌓아 둔다.
         // 개수와 바이트 중 먼저 닿는 쪽까지(소리 트랙이 영상보다 짧으면 끝까지 이만큼 쌓여 있으므로 프레임이 큰 코덱의 메모리를 막음).
         static constexpr size_t MaxPendingVideo = 240;
@@ -162,6 +163,7 @@ namespace hv
         int64_t _lastIndex = -1;    // 작업 스레드: 마지막으로 디코딩한 번호(시각 없는 프레임용)
         int64_t _backoffTarget = -1; // 작업 스레드: _seekBackoff 를 센 탐색 목표
         int64_t _loopCount = 0;     // 작업 스레드: 지금 디코딩하는 반복 회차(프레임 번호에 더함)
+        int64_t _lastLocal = INT64_MIN; // 작업 스레드: 마지막 프레임의 파일 안 번호(되감은 뒤 번호가 줄면 다음 반복으로 셈. INT64_MIN 이면 없음)
         int64_t _audioLoopCount = 0; // 작업 스레드: 소리의 반복 회차(되감은 뒤 소리 시각이 처음으로 되돌아갈 때 올림)
         double _audioTimeBase = 0;
         double _startSeconds = 0;     // 비디오 첫 시각(초). 소리 시각도 이것을 0으로 센다
@@ -182,9 +184,12 @@ namespace hv
         [[maybe_unused]] int32_t _flags = 0; // 하드웨어 디코딩 켜기 등 열기 옵션(아직 없음)
         int32_t _pixelFormat = -1;
         int32_t _seekBackoff = 0;   // 작업 스레드: 목표 앞에서 다시 탐색한 횟수
+        int32_t _pendingRewinds = 0; // 작업 스레드: 디코더를 비우지 않고 되감았지만 새 반복의 그림이 아직 나오지 않은 횟수
         bool _endOfFile = false;     // 비디오를 끝까지 디코딩함(_mutex)
         bool _demuxEof = false;      // 작업 스레드: 파일을 끝까지 읽음
+        bool _videoDrained = false;  // 작업 스레드: 영상 디코더에 끝(null 패킷)을 보냄. 이어서 넣으려면 비워야 함
         bool _audioDrained = false;  // 작업 스레드: 소리 디코더에 끝(null 패킷)을 보냄. 다시 받으려면 비워야 함
+        bool _audioDrainPending = false; // 작업 스레드: 영상은 끝났고, 마지막 그림이 큐에서 빠지면 소리 디코더를 비움
         bool _audioRewound = false;  // 작업 스레드: 되감은 뒤 새 반복의 소리를 아직 받지 못함
         bool _freshSeek = false;    // 탐색한 뒤 첫 그림이 아직 올라오지 않음(_mutex)
         bool _seekLanding = false;  // 작업 스레드: 탐색 뒤 목표 이상의 첫 프레임을 아직 못 받음

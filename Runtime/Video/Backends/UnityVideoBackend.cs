@@ -129,7 +129,7 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// frame 으로 옮기기를 요청함. 그 프레임 그림이 올라오거나, seekCompleted 뒤 새 그림이 올라오면 탐색이 끝난 것으로 봄.
+        /// frame 으로 옮기기를 요청함. 그 프레임 그림이 올라오거나, 재생 중이면 seekCompleted 뒤 새 그림이 올라오면 탐색이 끝난 것으로 봄.
         /// <para>
         /// VideoPlayer는 끝나지 않은 탐색 위에 다시 탐색하면 뒤 요청을 버리거나 앞 탐색의 완료 알림이 섞이므로,
         /// 앞 탐색의 seekCompleted가 오기 전에 들어온 목표는 기다렸다가 그때 보냄.
@@ -366,7 +366,24 @@ namespace HuliacDev.Video
         {
             _readyFrame = frameIdx;
             // 기다리는 목표가 있으면 seekCompleted가 와서 그 목표를 보낼 때까지 끝내지 않음.
-            if (_isSeeking && !_isSeekPending && (_isSeekCompleted || frameIdx == _issuedTarget)) CancelSeek();
+            if (!_isSeeking || _isSeekPending) return;
+            if (frameIdx == _issuedTarget)
+            {
+                CancelSeek();
+                return;
+            }
+
+            if (!_isSeekCompleted) return;
+            // 재생 중이면 목표 뒤 그림으로 넘어가 있을 수 있으므로 seekCompleted 뒤 첫 그림에서 끝냄.
+            if (_player.isPlaying)
+            {
+                CancelSeek();
+                return;
+            }
+
+            // 멈춘 채 탐색하면 VideoPlayer가 키프레임부터 목표 앞 그림을 차례로 올리므로(배속 재생 직후 등) 목표가 올 때까지 기다림.
+            // 그림이 더 오지 않으면 Update의 대기 시간이 지나 끝냄.
+            _seekSettleSeconds = SeekFallbackSeconds;
         }
 
         /// <summary>
