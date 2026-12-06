@@ -15,7 +15,7 @@
 
 ## 완료
 
-- [x] FFmpeg 백엔드 끊김 없는 반복(네이티브가 끝에서 처음으로 되감아 미리 디코딩, 그림·소리 모두)과 `MediaPlaylist` 섞지 않는 전환을 끝나는 프레임에 바로 하도록 고침, 재생 시작·탐색 뒤 첫 그림이 반만 보이던 것 — 완료: 2026-12-06
+- [x] FFmpeg 백엔드 끊김 없는 반복(네이티브가 끝에서 처음으로 되감아 미리 디코딩, 그림·소리 모두)과 `MediaPlaylist` 섞지 않는 전환을 끝나는 프레임에 바로 하도록 고침, 재생 시작·탐색 뒤 첫 그림이 반만 보이던 것 — 완료: 2026-12-06 (#99)
 - [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06 (#92~#98)
 - [x] 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려워, 누를 때마다 화면 위쪽에 `Mouse cursor SHOWN`·`HIDDEN` 을 2초 동안 표시하고 로그에 남김 — 완료: 2026-12-03 (#91)
 - [x] PC 예약 종료를 패키지 밖(Huliac Remote)에서 관리하게 되어 `ShutdownScheduler`·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·종료 스케줄 편집 도구(`Tools~/ShutdownScheduleEditor`, `Tools > Build Shutdown Scheduler Exe`)를 지우고 `Build > Windows Build` 를 다시 메뉴 하나로 합침 — 완료: 2026-12-03 (#89)
