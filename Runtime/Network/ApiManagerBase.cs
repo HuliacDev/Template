@@ -260,7 +260,10 @@ namespace HuliacDev.Network
             }
 
             // 종료가 로그 때문에 무한정 막히지 않도록 전체 전송에 시간 상한을 둠.
-            using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(ExitLogTimeoutSeconds));
+            // 스레드 풀 타이머(CancelAfter)로 취소되면 이어지는 코드와 종료 호출이 메인 스레드 밖에서 돌 수 있어 PlayerLoop에서 취소함
+            using CancellationTokenSource cts = new CancellationTokenSource();
+            // 타이머를 CTS보다 먼저 멈춤(나중에 선언한 using이 먼저 해제됨). 남겨 두면 전송이 끝난 뒤 폐기된 CTS를 취소하려다 예외가 남
+            using IDisposable timeout = cts.CancelAfterSlim(TimeSpan.FromSeconds(ExitLogTimeoutSeconds), DelayType.Realtime);
 
             try
             {

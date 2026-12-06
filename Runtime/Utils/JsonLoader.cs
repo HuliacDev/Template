@@ -331,13 +331,17 @@ namespace HuliacDev.Utils
             {
                 // Encoding.UTF8.GetBytes는 BOM을 붙이지 않으므로 File.WriteAllText 기본값과 같은 BOM 없는 UTF-8이 됨.
                 byte[] bytes = Encoding.UTF8.GetBytes(contents);
-                using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 4096, useAsync: true))
+                // 디스크까지 비우는 Flush(true)가 프레임을 멈추지 않게 쓰기를 스레드 풀에서 함
+                await UniTask.RunOnThreadPool(() =>
                 {
-                    await stream.WriteAsync(bytes, 0, bytes.Length, cancellationToken);
-                    // OS 버퍼까지 비워 내용이 디스크에 기록된 뒤에 이름을 바꿈. 그렇지 않으면 전원이 끊겼을 때
-                    // 이름 변경만 반영되고 내용은 비어 있는 파일이 남을 수 있음.
-                    stream.Flush(true);
-                }
+                    using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 4096))
+                    {
+                        stream.Write(bytes, 0, bytes.Length);
+                        // OS 버퍼까지 비워 내용이 디스크에 기록된 뒤에 이름을 바꿈. 그렇지 않으면 전원이 끊겼을 때
+                        // 이름 변경만 반영되고 내용은 비어 있는 파일이 남을 수 있음.
+                        stream.Flush(true);
+                    }
+                }, cancellationToken: cancellationToken);
 
                 isWritten = true;
 
@@ -345,7 +349,7 @@ namespace HuliacDev.Utils
                 {
                     try
                     {
-                        ReplaceWithTempFile(tempPath, path);
+                        await UniTask.RunOnThreadPool(() => ReplaceWithTempFile(tempPath, path));
                         break;
                     }
                     catch (Exception e) when (IsTransientLock(e) && attempt < ReplaceAttemptCount)

@@ -90,6 +90,8 @@ namespace HuliacDev.Hardware
         private bool _isOriginal;
         private volatile bool _isRunning;
         private bool _isReconnecting;
+        private bool _isRebooting;
+        private bool _isSendFailWarned;
 
         // 수동으로 끊은 뒤에는 읽기 오류로 들어온 자동 재연결 요청도 시작하지 않도록 표시함. 다음 ConnectAsync에서 풂.
         private volatile bool _isManuallyDisconnected;
@@ -735,8 +737,16 @@ namespace HuliacDev.Hardware
                 return;
             }
 
+            // 재부팅 중에 다시 부르면 두 호출이 각각 읽기 스레드를 띄워 같은 포트를 두 스레드가 읽게 되므로 무시함
+            if (_isRebooting)
+            {
+                if (_logger != null) _logger.ZLogWarning($"[ArduinoManager] Ignored reboot request because a reboot is already in progress.");
+                return;
+            }
+
             // 대기 중 파괴되면 파괴 토큰을 얻는 것 자체가 실패할 수 있으므로, 살아 있을 때 한 번 얻어 둠.
             CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
+            _isRebooting = true;
 
             try
             {
@@ -772,7 +782,12 @@ namespace HuliacDev.Hardware
             catch (Exception e)
             {
                 if (_logger != null) _logger.ZLogWarning($"[ArduinoManager] Device reboot failed: {e.Message}");
-                Disconnect();
+                // 재부팅 실패는 수동 해제가 아니므로(대기 중 케이블이 빠진 경우 등) 자동 재연결이 이어지게 끊음
+                DisconnectInternal(false);
+            }
+            finally
+            {
+                _isRebooting = false;
             }
         }
 
@@ -993,10 +1008,13 @@ namespace HuliacDev.Hardware
             try
             {
                 port.WriteLine(msg);
+                _isSendFailWarned = false;
             }
             catch (Exception e)
             {
-                if (_logger != null) _logger.ZLogWarning($"[ArduinoManager] Send fail: {e.Message}");
+                // 매 프레임 보내는 프로젝트에서 로그가 넘치지 않게, 실패가 이어지는 동안은 한 번만 남김
+                if (!_isSendFailWarned && _logger != null) _logger.ZLogWarning($"[ArduinoManager] Send fail: {e.Message}");
+                _isSendFailWarned = true;
             }
         }
 
@@ -1011,8 +1029,8 @@ namespace HuliacDev.Hardware
 
             while (IsSerialPortReady(port))
             {
+                // ReadLine이 줄이 올 때까지 막고 기다리므로 따로 쉬지 않음
                 ProcessNextSerialMessage(port);
-                Thread.Sleep(1);
             }
         }
 

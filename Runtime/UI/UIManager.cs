@@ -303,6 +303,11 @@ namespace HuliacDev.UI
         private void ApplyPendingFonts(string key, Font loadedFont)
         {
             ApplyPendingFontsGeneric(key, loadedFont, _pendingLabels, (txt, font) => txt.font = font);
+            // 같은 키를 기다리던 다른 종류의 텍스트는 이 폰트를 쓸 수 없으므로 대기열에서 빼고 알림
+            if (_pendingTMPLabels.Remove(key) && _logger != null)
+            {
+                _logger.ZLogWarning($"[UIManager] Font key {key} is a legacy Font; TMP texts waiting for it were not changed.");
+            }
         }
 
         /// <summary>
@@ -311,6 +316,10 @@ namespace HuliacDev.UI
         private void ApplyPendingTMPFonts(string key, TMP_FontAsset loadedFont)
         {
             ApplyPendingFontsGeneric(key, loadedFont, _pendingTMPLabels, (txt, font) => txt.font = font);
+            if (_pendingLabels.Remove(key) && _logger != null)
+            {
+                _logger.ZLogWarning($"[UIManager] Font key {key} is a TMP font asset; legacy Texts waiting for it were not changed.");
+            }
         }
 
         /// <summary>
@@ -439,6 +448,7 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// 버튼 UI 요소의 위치, 배경, 텍스트 및 이벤트를 설정함.
+        /// 버튼의 onClick 리스너를 모두 지우고 다시 붙이므로, 프로젝트 코드의 AddListener는 SetButton 뒤에 부름(Inspector에 연결한 것은 남음).
         /// </summary>
         public void SetButton(GameObject target, ButtonSetting setting)
         {
@@ -776,6 +786,13 @@ namespace HuliacDev.UI
         /// </summary>
         private void AssignOrQueueFont(Text txt, string fontName)
         {
+            // 키가 TMP 폰트로 로드됐으면 기다려도 적용되지 않으므로 대기열에 넣지 않고 알림
+            if (!string.IsNullOrEmpty(fontName) && _loadedTMPFonts.ContainsKey(fontName))
+            {
+                if (_logger != null) _logger.ZLogWarning($"[UIManager] Font key {fontName} is a TMP font asset and cannot be applied to a legacy Text: {txt.name}");
+                return;
+            }
+
             AssignOrQueueFontGeneric(txt, fontName, _loadedFonts, _pendingLabels, (t, f) => t.font = f);
         }
 
@@ -784,6 +801,12 @@ namespace HuliacDev.UI
         /// </summary>
         private void AssignOrQueueTMPFont(TMP_Text txt, string fontName)
         {
+            if (!string.IsNullOrEmpty(fontName) && _loadedFonts.ContainsKey(fontName))
+            {
+                if (_logger != null) _logger.ZLogWarning($"[UIManager] Font key {fontName} is a legacy Font and cannot be applied to a TMP text: {txt.name}");
+                return;
+            }
+
             AssignOrQueueFontGeneric(txt, fontName, _loadedTMPFonts, _pendingTMPLabels, (t, f) => t.font = f);
         }
 

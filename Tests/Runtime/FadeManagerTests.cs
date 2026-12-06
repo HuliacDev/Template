@@ -95,6 +95,28 @@ namespace HuliacDev.Tests
             Assert.IsFalse(GetCanvasEnabled(), "페이드인 완료(alpha=0) 시 GPU 오버드로우 방지를 위해 캔버스가 비활성화되어야 함");
         });
 
+        /// <summary>
+        /// 끝까지 간 페이드는 true, 취소된 페이드는 false를 돌려줘 호출자가 다음 동작(씬 전환 등)을 가를 수 있어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 완료하면_true_취소되면_false를_돌려준다() => UniTask.ToCoroutine(async () =>
+        {
+            bool isCompleted = await _fade.FadeOutAsync(0.05f).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isCompleted, "끝까지 간 페이드아웃이 false를 돌려줌");
+            await _fade.FadeInAsync(0.05f).AwaitWithRealtimeTimeout();
+
+            using (System.Threading.CancellationTokenSource cts = new System.Threading.CancellationTokenSource())
+            {
+                UniTask<bool> fading = _fade.FadeOutAsync(5f, null, cts.Token);
+                await UniTask.Yield();
+                cts.Cancel();
+                bool isCanceledCompleted = await fading.AwaitWithRealtimeTimeout();
+
+                Assert.IsFalse(isCanceledCompleted, "취소된 페이드아웃이 true를 돌려줌");
+                Assert.IsFalse(GetIsTransitioning(), "취소 뒤 _isTransitioning이 해제되지 않음");
+            }
+        });
+
         private float GetAlpha()
         {
             return TryFindFadeComponent(out CanvasGroup cg) ? cg.alpha : -1f;

@@ -37,6 +37,11 @@ namespace HuliacDev.Core
         private bool _isOriginal;
 
         /// <summary>
+        /// 이 인스턴스가 살아남는 원본인지. base.Awake() 뒤에 false면 곧 파괴될 중복 인스턴스이므로 파생 클래스는 초기화를 건너뜀.
+        /// </summary>
+        protected bool IsOriginal => _isOriginal;
+
+        /// <summary>
         /// 의존성 주입 및 Input Action 초기화.
         /// </summary>
         [Inject]

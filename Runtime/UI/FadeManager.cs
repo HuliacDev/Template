@@ -115,8 +115,9 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// 화면을 점진적으로 어둡게(또는 지정된 색상으로) 처리함.
+        /// 끝까지 어두워졌으면 true. 다른 페이드가 진행 중이라 무시됐거나 취소됐으면 false이므로, 뒤이어 씬을 바꾸는 호출자는 이 값을 확인함.
         /// </summary>
-        public async UniTask FadeOutAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
+        public async UniTask<bool> FadeOutAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
         {
             // 진행 중이면 요청을 무시함. 호출자는 await가 끝나면 페이드가 완료된 줄 알기 때문에,
             // 무음으로 넘기면 "화면이 검은 채로 멈췄다" 같은 증상의 원인을 추적할 수 없음.
@@ -126,7 +127,7 @@ namespace HuliacDev.UI
                 {
                     _logger.ZLogWarning($"[FadeManager] Ignored FadeOut request because a fade is already in progress.");
                 }
-                return;
+                return false;
             }
 
             if (duration <= 0f)
@@ -139,14 +140,14 @@ namespace HuliacDev.UI
             
             using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy(), cancellationToken))
             {
-                await FadeAsync(0f, 1f, duration, true, cts.Token);
+                return await FadeAsync(0f, 1f, duration, true, cts.Token);
             }
         }
 
         /// <summary>
-        /// 화면을 점진적으로 밝게(투명하게) 처리함.
+        /// 화면을 점진적으로 밝게(투명하게) 처리함. 끝까지 밝아졌으면 true, 무시됐거나 취소됐으면 false.
         /// </summary>
-        public async UniTask FadeInAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
+        public async UniTask<bool> FadeInAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
         {
             // FadeOut과 동일한 이유로 무시 사유를 남김.
             // 특히 FadeIn이 무시되면 화면이 검은 상태로 남아 증상이 심각함.
@@ -156,7 +157,7 @@ namespace HuliacDev.UI
                 {
                     _logger.ZLogWarning($"[FadeManager] Ignored FadeIn request because a fade is already in progress. The screen may remain dark.");
                 }
-                return;
+                return false;
             }
 
             if (duration <= 0f)
@@ -170,7 +171,7 @@ namespace HuliacDev.UI
             // using 블록을 통해 비동기 작업 완료 시 연동된 토큰 소스를 안전하게 메모리 해제(Dispose)함.
             using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy(), cancellationToken))
             {
-                await FadeAsync(1f, 0f, duration, false, cts.Token);
+                return await FadeAsync(1f, 0f, duration, false, cts.Token);
             }
         }
 
@@ -188,7 +189,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 페이드 효과의 핵심 알파값 보간 로직.
         /// </summary>
-        private async UniTask FadeAsync(float startAlpha, float endAlpha, float duration, bool isFadeOut, CancellationToken cancellationToken)
+        private async UniTask<bool> FadeAsync(float startAlpha, float endAlpha, float duration, bool isFadeOut, CancellationToken cancellationToken)
         {
             _isTransitioning = true;
 
@@ -211,6 +212,7 @@ namespace HuliacDev.UI
                     .SetEase(Ease.Linear)
                     .SetUpdate(true)
                     .ToUniTask(TweenCancelBehaviour.KillAndCancelAwait, cancellationToken);
+                return true;
             }
             catch (OperationCanceledException)
             {
@@ -223,6 +225,8 @@ namespace HuliacDev.UI
                     _fadeImage.raycastTarget = false;
                     _fadeCanvas.enabled = false;
                 }
+
+                return false;
             }
             finally
             {
