@@ -122,6 +122,24 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 섞지 않고 넘어갈 때 다음 항목 알림(지금 재생기의 끝남 처리 안에서 나감)에서 Stop해도 예외 없이 두 재생기를 닫아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 섞지_않고_넘어가는_알림에서_Stop해도_정리된다() => UniTask.ToCoroutine(async () =>
+        {
+            _playlist.CrossfadeSeconds = 0f;
+            using (_playlist.ItemStarted.Subscribe(index => { if (_started.Count >= 2) _playlist.Stop(); }))
+            {
+                Assert.IsTrue(await PlayAsync(true, FirstFile));
+                await UniTask.WaitUntil(() => _started.Count >= 2).AwaitWithRealtimeTimeout(WaitSeconds, "반복하지 않음");
+                await UniTask.DelayFrame(3);
+            }
+
+            Assert.IsFalse(_playlist.IsPlaying);
+            AssertPlayersClosed();
+        });
+
+        /// <summary>
         /// 열지 못하는 항목은 건너뛰고 다음 항목부터 재생해야 함.
         /// </summary>
         [UnityTest]

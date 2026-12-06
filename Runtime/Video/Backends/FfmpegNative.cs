@@ -15,7 +15,7 @@ namespace HuliacDev.Video
     /// </summary>
     internal static class FfmpegNative
     {
-        public const int ExpectedVersion = 3;
+        public const int ExpectedVersion = 4;
 
         public const int StateOpening = 0;
         public const int StateReady = 1;
@@ -221,6 +221,10 @@ namespace HuliacDev.Video
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void HV_SetAudioGain(int id, float gain);
+
+        // 반복 재생. 켜면 네이티브가 끝에서 처음으로 되감아 이어서 디코딩하고, 프레임 번호·소리 시각을 반복마다 이어서 셈.
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void HV_SetLoop(int id, int loop);
 
         // 오디오 스레드에서 부름. float 배열은 고정(pin)돼 복사 없이 넘어감.
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

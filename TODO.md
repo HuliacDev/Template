@@ -9,11 +9,13 @@
 
 ## 할 일
 
+- [ ] Unity `VideoPlayer` 백엔드: 배속 재생 중 멈추고 바로 탐색하면 `seekCompleted` 뒤에 탐색 전 그림의 `frameReady` 가 와서 그 그림(목표와 다른 프레임)에서 탐색이 끝남. 4배속 반복 직후 `Pause` → `SeekToFrameAsync(20)` 에서 3번이 보임 — 발견일: 2026-12-06
 - [ ] 영상 재생기 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때), 4K HAP·Unity 백엔드 섞기·여러 PC 동기화 실기 확인
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] FFmpeg 백엔드 끊김 없는 반복(네이티브가 끝에서 처음으로 되감아 미리 디코딩, 그림·소리 모두)과 `MediaPlaylist` 섞지 않는 전환을 끝나는 프레임에 바로 하도록 고침, 재생 시작·탐색 뒤 첫 그림이 반만 보이던 것 — 완료: 2026-12-06
 - [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06 (#92~#98)
 - [x] 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려워, 누를 때마다 화면 위쪽에 `Mouse cursor SHOWN`·`HIDDEN` 을 2초 동안 표시하고 로그에 남김 — 완료: 2026-12-03 (#91)
 - [x] PC 예약 종료를 패키지 밖(Huliac Remote)에서 관리하게 되어 `ShutdownScheduler`·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·종료 스케줄 편집 도구(`Tools~/ShutdownScheduleEditor`, `Tools > Build Shutdown Scheduler Exe`)를 지우고 `Build > Windows Build` 를 다시 메뉴 하나로 합침 — 완료: 2026-12-03 (#89)

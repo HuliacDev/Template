@@ -63,8 +63,11 @@ namespace HuliacDev.Video
         private double _audioLatency;
         // 재생 시작·탐색 뒤 소리가 들릴 때까지 그림을 멈춰 둘 남은 시간(초)
         private double _audioHold;
+        // 네이티브에 요청한 프레임 번호(반복마다 이어서 센 번호)
         private long _requestedFrame = -1;
         private long _seekTarget = -1;
+        // 반복한 횟수 × 프레임 수. 네이티브는 반복 중에도 다음 반복을 이어서 디코딩하므로 번호를 이어서 셈
+        private long _loopFrameBase;
         private int _id;
         private float _playbackRate = 1f;
         private float _volume = 1f;
@@ -109,7 +112,9 @@ namespace HuliacDev.Video
                 if (!_isPrepared) return -1;
 
                 FfmpegNative.HV_GetStatus(_id, out FfmpegNative.Status status);
-                return status.PresentedFrame;
+                // 네이티브 번호는 반복마다 이어서 세므로 영상 안 번호로 바꿈.
+                long frame = status.PresentedFrame;
+                return frame >= 0 && _info.FrameCount > 0 ? frame % _info.FrameCount : frame;
             }
         }
 
@@ -132,6 +137,7 @@ namespace HuliacDev.Video
             }
 
             ApplyGain();
+            FfmpegNative.HV_SetLoop(_id, _isLooping ? 1 : 0);
         }
 
         /// <summary>
@@ -143,7 +149,14 @@ namespace HuliacDev.Video
 
             // 끝에 멈춰 있던 영상을 다시 재생하면 처음부터.
             if (_time >= _duration) _time = 0d;
-            if (!_isPlaying) _audioHold = _hasAudio ? _audioLatency : 0d;
+            if (!_isPlaying)
+            {
+                // 시계를 지금 보이는 프레임 구간의 시작으로 맞춰, 멈춰 있던 그림(처음이면 첫 그림)도 다른 프레임과 같은 시간만큼 보이게 함.
+                // 프레임 구간 가운데에서 출발하면 첫 Update에 바로 다음 프레임으로 넘어가 그 그림이 반만 보임.
+                _time = (FrameAt(_time) - FrameRounding) / _info.FrameRate;
+                _audioHold = _hasAudio ? _audioLatency : 0d;
+            }
+
             _isPlaying = true;
         }
 
@@ -182,6 +195,7 @@ namespace HuliacDev.Video
         public void SetLooping(bool loop)
         {
             _isLooping = loop;
+            if (_id > 0) FfmpegNative.HV_SetLoop(_id, loop ? 1 : 0);
         }
 
         /// <summary>
@@ -232,11 +246,17 @@ namespace HuliacDev.Video
 
             // 상태는 앞 프레임의 렌더 이벤트 뒤 값이고, 그 이벤트 뒤에는 변환도 보냈음. 탐색한 프레임이 자리 잡았으면 탐색 끝.
             // 마지막으로 보낸 요청이 탐색 목표일 때만 봄(그 전 요청의 값으로 끝내지 않게).
-            if (_isSeeking && _requestedFrame == _seekTarget && status.SettledFrame == _seekTarget)
+            if (_isSeeking && _requestedFrame == _loopFrameBase + _seekTarget && status.SettledFrame == _requestedFrame)
             {
+                long settled = _seekTarget;
                 CancelSeek();
-                // 탐색한 자리의 소리가 들릴 때까지 그림을 멈춰 둠.
-                if (_isPlaying) _audioHold = _hasAudio ? _audioLatency : 0d;
+                if (_isPlaying)
+                {
+                    // 탐색한 그림도 다른 프레임과 같은 시간만큼 보이게 시계를 그 프레임 구간의 시작으로 맞춤(Play와 같음).
+                    _time = (settled - FrameRounding) / _info.FrameRate;
+                    // 탐색한 자리의 소리가 들릴 때까지 그림을 멈춰 둠.
+                    _audioHold = _hasAudio ? _audioLatency : 0d;
+                }
             }
 
             AdvanceClock();
@@ -247,10 +267,12 @@ namespace HuliacDev.Video
             {
                 // 그림을 멈춰 둔 동안은 소리 시계를 그만큼 앞에 두어, 남은 시간이 끝날 때 소리와 그림이 같은 자리에 오게 함.
                 bool running = _isPlaying && !_isSeeking;
-                FfmpegNative.HV_SetClock(_id, _time - _audioHold * _playbackRate, running ? _playbackRate : 0d, _audioLatency);
+                // 소리 시각도 반복마다 이어서 셈(네이티브가 다음 반복의 소리를 미리 넣어 둠).
+                double loopTime = _info.FrameRate > 0d ? _loopFrameBase / _info.FrameRate : 0d;
+                FfmpegNative.HV_SetClock(_id, loopTime + _time - _audioHold * _playbackRate, running ? _playbackRate : 0d, _audioLatency);
             }
 
-            long frame = _isSeeking ? _seekTarget : FrameAt(_time);
+            long frame = _loopFrameBase + (_isSeeking ? _seekTarget : FrameAt(_time));
             // 요청한 그림이 이미 자리 잡았으면(멈춰 있거나, 영상 fps보다 화면 주사율이 높아 같은 프레임이면) 렌더 이벤트·변환을 건너뜀.
             if (!_isSeeking && frame == _requestedFrame && status.SettledFrame == frame) return;
 
@@ -515,7 +537,11 @@ namespace HuliacDev.Video
             if (_isLooping)
             {
                 // 반복 뒤 시각은 -half 부터 시작해 첫 프레임을 건너뛰지 않음.
-                _time = (_time + half) % _duration - half;
+                double wrapped = _time + half;
+                long loops = (long)Math.Floor(wrapped / _duration);
+                _time = wrapped - loops * _duration - half;
+                // 다음 반복의 번호로 요청함. 네이티브가 미리 디코딩해 둔 처음 그림이 바로 이어짐.
+                _loopFrameBase += loops * _info.FrameCount;
                 _listener.OnBackendLooped(this);
                 return;
             }

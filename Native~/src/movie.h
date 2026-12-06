@@ -71,6 +71,8 @@ namespace hv
         // 메인 스레드: 재생 시계와 소리 크기.
         void SetClock(double time, double rate, double latency);
         void SetAudioGain(float gain);
+        // 메인 스레드: 반복 재생. 켜면 파일 끝에서 처음으로 되감아 이어서 디코딩한다(번호·시각은 반복마다 이어서 셈).
+        void SetLoop(bool loop);
         // 오디오 스레드: 시계에 맞는 소리를 꺼낸다.
         int32_t ReadAudio(float* buffer, int32_t frames, int32_t channels);
 
@@ -86,10 +88,14 @@ namespace hv
         bool DecodeHapPacket(const AVPacket* packet);
         void EnqueueFrame(std::unique_ptr<DecodedFrame> frame);
         bool FinishVideo();
+        bool RewindForLoop();
+        int64_t LoopBase(int64_t frame) const; // 이어서 센 번호가 속한 반복의 첫 번호
+        bool LocalIndex(int64_t local, int64_t& index); // 파일 안 번호를 이어서 센 번호로. 반복 중 끝 뒤 프레임이면 false
         bool OpenAudio();
         void DecodeAudioPacket(AVPacket* packet);
         void ReceiveAudioFrames();
         void ConvertAudio(const AVFrame* frame);
+        void DrainAudio();
         void WriteAudio(const float* samples, int32_t frames, double time);
         void ClearAudio();
         void ClearPendingVideo();
@@ -155,9 +161,12 @@ namespace hv
         int64_t _candidateIndex = 0; // 작업 스레드: _candidate 의 번호
         int64_t _lastIndex = -1;    // 작업 스레드: 마지막으로 디코딩한 번호(시각 없는 프레임용)
         int64_t _backoffTarget = -1; // 작업 스레드: _seekBackoff 를 센 탐색 목표
+        int64_t _loopCount = 0;     // 작업 스레드: 지금 디코딩하는 반복 회차(프레임 번호에 더함)
+        int64_t _audioLoopCount = 0; // 작업 스레드: 소리의 반복 회차(되감은 뒤 소리 시각이 처음으로 되돌아갈 때 올림)
         double _audioTimeBase = 0;
         double _startSeconds = 0;     // 비디오 첫 시각(초). 소리 시각도 이것을 0으로 센다
         double _audioSkipUntil = 0;   // 작업 스레드: 탐색 뒤 이 시각 앞의 소리는 버림
+        double _lastAudioTime = -1;   // 작업 스레드: 마지막으로 변환한 소리의 파일 안 시각(반복 회차 세기용, 음수면 없음)
         int64_t _swrInLayoutHash = 0; // 작업 스레드: 변환기를 만든 입력 형식(채널 수·형식·샘플레이트)
         std::atomic<int64_t> _requested{0};
         std::atomic<int64_t> _presented{-1};
@@ -165,6 +174,7 @@ namespace hv
         std::atomic<int32_t> _endOfStream{0};
         std::atomic<int32_t> _state{HV_STATE_OPENING};
         std::atomic<bool> _running{false};
+        std::atomic<bool> _loop{false};
         int32_t _videoStream = -1;
         int32_t _audioStream = -1;
         int32_t _audioSampleRate = 0;
@@ -174,6 +184,8 @@ namespace hv
         int32_t _seekBackoff = 0;   // 작업 스레드: 목표 앞에서 다시 탐색한 횟수
         bool _endOfFile = false;     // 비디오를 끝까지 디코딩함(_mutex)
         bool _demuxEof = false;      // 작업 스레드: 파일을 끝까지 읽음
+        bool _audioDrained = false;  // 작업 스레드: 소리 디코더에 끝(null 패킷)을 보냄. 다시 받으려면 비워야 함
+        bool _audioRewound = false;  // 작업 스레드: 되감은 뒤 새 반복의 소리를 아직 받지 못함
         bool _freshSeek = false;    // 탐색한 뒤 첫 그림이 아직 올라오지 않음(_mutex)
         bool _seekLanding = false;  // 작업 스레드: 탐색 뒤 목표 이상의 첫 프레임을 아직 못 받음
         bool _texturesFailed = false;

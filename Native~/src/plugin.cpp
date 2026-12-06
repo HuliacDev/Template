@@ -342,6 +342,18 @@ HV_API void HV_SetAudioGain(int32_t id, float gain)
     }
 }
 
+HV_API void HV_SetLoop(int32_t id, int32_t loop)
+{
+    try
+    {
+        std::shared_ptr<hv::Movie> movie = Find(id);
+        if (movie) movie->SetLoop(loop != 0);
+    }
+    catch (...)
+    {
+    }
+}
+
 HV_API int32_t HV_ReadAudio(int32_t id, float* buffer, int32_t frames, int32_t channels)
 {
     try

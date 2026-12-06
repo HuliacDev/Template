@@ -185,7 +185,8 @@ namespace hv
                 // 요청이 큐·앞으로 디코딩할 범위보다 앞이면 탐색한다. 다만 올라온 그림과 큐 사이(프레임이 빈 영상)는 올라온 그림을 그대로 쓴다.
                 bool inGap = presented >= 0 && presented <= frame;
                 bool behind = frame < lowest && !inGap;
-                bool farAhead = frame > forwardLimit && frame < _info.frameCount;
+                // 번호는 반복마다 이어서 세므로(재생 시계는 각 반복의 마지막 프레임까지만 요청) 멀리 앞이면 늘 탐색한다. 길이를 모르는 영상은 탐색하지 않는다.
+                bool farAhead = frame > forwardLimit && _info.frameCount > 0;
                 if (behind || farAhead)
                 {
                     _seekTarget = frame;
@@ -279,6 +280,17 @@ namespace hv
         _gain = std::clamp(gain, 0.0f, 1.0f);
     }
 
+    void Movie::SetLoop(bool loop)
+    {
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            _loop = loop;
+            // 이미 끝까지 디코딩해 멈춰 있으면 작업 스레드가 되감게 한다(_demuxEof 가 남아 있어 다음 반복에서 FinishVideo 로 감).
+            if (loop && _endOfFile && _seekTarget < 0) _endOfFile = false;
+        }
+        _wake.notify_all();
+    }
+
     int32_t Movie::ReadAudio(float* buffer, int32_t frames, int32_t channels)
     {
         if (!buffer || frames <= 0 || channels <= 0) return 0;
@@ -348,7 +360,9 @@ namespace hv
     int64_t Movie::MapRequest(int64_t frame) const
     {
         // 첫 프레임 앞과 탐색으로 찾지 못한 빈 구간은 그 뒤의 첫 프레임으로 본다(같은 번호로 탐색을 되풀이하지 않게).
-        frame = std::max(frame, _firstIndex);
+        // 첫 프레임은 반복마다 같은 자리에 있다.
+        int64_t base = LoopBase(frame);
+        frame = base + std::max(frame - base, _firstIndex);
         if (frame >= _holeFrom && frame < _holeTo) frame = _holeTo;
         return frame;
     }
@@ -606,7 +620,8 @@ namespace hv
             if (ret == AVERROR_EOF || ret == AVERROR(EIO))
             {
                 _demuxEof = true;
-                if (_audioCodec) DecodeAudioPacket(nullptr);
+                // 반복 중에는 소리 디코더를 비우지 않고 다음 반복으로 이어서 디코딩한다(비우면 AAC 등은 첫 출력이 작게 시작해 반복 지점에 무음이 생김).
+                if (_audioCodec && !_loop.load()) DrainAudio();
                 continue;
             }
 
@@ -685,10 +700,23 @@ namespace hv
         if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
         _seekLanding = false;
         av_frame_unref(_candidate);
-        std::lock_guard<std::mutex> lock(_mutex);
-        _endOfFile = true;
-        // 탐색 뒤 올릴 그림이 하나도 없으면 지금 그림을 그대로 둔 채 끝난 것으로 본다.
-        if (_queue.empty()) _freshSeek = false;
+        bool rewind = false;
+        {
+            // 반복 여부는 SetLoop 과 같은 잠금 안에서 읽는다(끝난 것으로 정한 뒤에 반복이 켜지면 SetLoop 이 _endOfFile 을 되돌려 되감게 함).
+            std::lock_guard<std::mutex> lock(_mutex);
+            rewind = _loop.load() && _info.frameCount > 0;
+            if (!rewind)
+            {
+                _endOfFile = true;
+                // 탐색 뒤 올릴 그림이 하나도 없으면 지금 그림을 그대로 둔 채 끝난 것으로 본다.
+                if (_queue.empty()) _freshSeek = false;
+            }
+        }
+
+        // 반복: 끝까지 디코딩한 프레임은 큐에 둔 채 처음으로 되감아 다음 반복을 이어서 디코딩한다.
+        if (rewind) return RewindForLoop();
+        // 반복 중에 끝까지 읽은 뒤 반복을 껐으면 남은 소리를 여기서 꺼낸다.
+        if (_audioCodec && !_audioDrained) DrainAudio();
         return true;
     }
 
@@ -727,6 +755,12 @@ namespace hv
         int ret = avcodec_send_packet(_audioCodec, packet);
         if (ret < 0 && ret != AVERROR(EAGAIN)) return;
         ReceiveAudioFrames();
+    }
+
+    void Movie::DrainAudio()
+    {
+        DecodeAudioPacket(nullptr);
+        _audioDrained = true;
     }
 
     void Movie::ReceiveAudioFrames()
@@ -776,6 +810,29 @@ namespace hv
 
         int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
         double time = pts != AV_NOPTS_VALUE ? pts * _audioTimeBase - _startSeconds : std::nan("");
+        if (_info.frameCount > 0 && !std::isnan(time))
+        {
+            // 소리 시각도 반복마다 이어서 센다(프레임 번호와 같이). 회차는 되감을 때가 아니라 되감은 뒤 소리 시각이 처음으로 되돌아갈 때 올린다
+            // (디코더가 늦게 내놓는 앞 반복의 끝 소리를 새 반복에 놓지 않게. 소리가 영상의 일부 구간에만 있어도 되감기를 놓치지 않게).
+            double length = _info.frameCount / _info.frameRate;
+            if (_audioRewound && (_lastAudioTime < 0 || time <= _lastAudioTime))
+            {
+                _audioLoopCount++;
+                _audioRewound = false;
+            }
+
+            _lastAudioTime = time;
+            if (_loop.load())
+            {
+                // 반복 중에는 영상 길이 뒤의 소리를 버린다(다음 반복의 처음과 겹치지 않게).
+                double room = length - time;
+                if (room <= 0) return;
+                converted = std::min<int32_t>(converted, static_cast<int32_t>(std::ceil(room * _audioSampleRate)));
+            }
+
+            time += _audioLoopCount * length;
+        }
+
         WriteAudio(_convert.data(), converted, time);
     }
 
@@ -877,6 +934,56 @@ namespace hv
         _pendingBytes = 0;
     }
 
+    int64_t Movie::LoopBase(int64_t frame) const
+    {
+        int64_t count = _info.frameCount;
+        if (count <= 0 || frame < count) return 0;
+        return frame / count * count;
+    }
+
+    bool Movie::LocalIndex(int64_t local, int64_t& index)
+    {
+        // 반복 중에는 영상 길이 뒤의 프레임을 버린다(다음 반복의 번호와 겹치지 않게). 재생 시계는 frameCount 앞까지만 요청한다.
+        if (_loop.load() && _info.frameCount > 0 && local >= _info.frameCount) return false;
+        index = local + _loopCount * _info.frameCount;
+        return true;
+    }
+
+    bool Movie::RewindForLoop()
+    {
+        // 이번 반복에서 그림을 하나도 얻지 못했으면(탐색이 되지 않는 입력 등) 되감기만 되풀이하지 않게 멈춘다.
+        if (_lastIndex < _loopCount * _info.frameCount)
+        {
+            Fail("No video frames after rewinding for loop");
+            return false;
+        }
+
+        int ret = av_seek_frame(_format, _videoStream, _startPts, AVSEEK_FLAG_BACKWARD);
+        if (ret < 0)
+        {
+            Fail("Cannot rewind for loop: " + AvError(ret));
+            return false;
+        }
+
+        if (_codec) avcodec_flush_buffers(_codec);
+        // 소리 디코더는 비우지 않고 이어서 쓴다(앞 반복 끝의 겹침 상태로 새 반복의 첫 소리를 바로 냄). 반복을 늦게 켜 이미 비웠으면 다시 받을 수 있게만 한다.
+        if (_audioCodec && _audioDrained)
+        {
+            avcodec_flush_buffers(_audioCodec);
+            _audioDrained = false;
+        }
+        ClearPendingVideo();
+        _demuxEof = false;
+        _loopCount++;
+        _audioRewound = true;
+
+        std::lock_guard<std::mutex> lock(_mutex);
+        // 새 반복의 첫 프레임 앞(음수 시각)은 버리고, 시각 없는 프레임은 새 반복의 처음부터 센다.
+        _skipUntil = _loopCount * _info.frameCount;
+        _lastIndex = _skipUntil - 1;
+        return true;
+    }
+
     void Movie::Seek(int64_t frame)
     {
         if (frame != _backoffTarget)
@@ -885,7 +992,10 @@ namespace hv
             _seekBackoff = 0;
         }
 
-        double seconds = std::max(0.0, frame / _info.frameRate - _seekBackoff * SeekBackoffSeconds);
+        // 이어서 센 번호를 파일 안 번호로 바꿔 탐색하고, 그 반복 회차부터 다시 센다.
+        int64_t base = LoopBase(frame);
+        _loopCount = _info.frameCount > 0 ? base / _info.frameCount : 0;
+        double seconds = std::max(0.0, (frame - base) / _info.frameRate - _seekBackoff * SeekBackoffSeconds);
         int64_t timestamp = _startPts + static_cast<int64_t>(seconds / _timeBase);
         av_seek_frame(_format, _videoStream, timestamp, AVSEEK_FLAG_BACKWARD);
         if (_codec) avcodec_flush_buffers(_codec);
@@ -896,9 +1006,13 @@ namespace hv
         if (_audioCodec)
         {
             avcodec_flush_buffers(_audioCodec);
+            _audioDrained = false;
             swr_free(&_swr);
             ClearAudio();
             _audioSkipUntil = frame / _info.frameRate;
+            _audioLoopCount = _loopCount;
+            _lastAudioTime = -1;
+            _audioRewound = false;
         }
         _seekLanding = true;
 
@@ -932,7 +1046,13 @@ namespace hv
 
             int64_t pts = _frame->best_effort_timestamp != AV_NOPTS_VALUE ? _frame->best_effort_timestamp : _frame->pts;
             // 시각이 없는 프레임은 앞 프레임 다음 번호로 센다.
-            int64_t index = pts != AV_NOPTS_VALUE ? std::llround((pts - _startPts) * _timeBase * _info.frameRate) : _lastIndex + 1;
+            int64_t index = _lastIndex + 1;
+            if (pts != AV_NOPTS_VALUE && !LocalIndex(std::llround((pts - _startPts) * _timeBase * _info.frameRate), index))
+            {
+                av_frame_unref(_frame);
+                continue;
+            }
+
             _lastIndex = index;
 
             if (_state.load() == HV_STATE_OPENING)
@@ -975,7 +1095,7 @@ namespace hv
                 {
                     PushFrame(_candidate, _candidateIndex);
                 }
-                else if (index > _skipUntil && _skipUntil > _firstIndex && _seekBackoff < MaxSeekBackoff)
+                else if (index > _skipUntil && _skipUntil - LoopBase(_skipUntil) > _firstIndex && _seekBackoff < MaxSeekBackoff)
                 {
                     // 탐색한 키프레임이 목표보다 뒤였다. 더 앞에서 다시 탐색한다.
                     _seekBackoff++;
@@ -1083,7 +1203,8 @@ namespace hv
         // HAP 은 모든 프레임이 키프레임이라 패킷 하나가 그림 하나다. 편집 목록으로 잘린 앞부분 패킷은 보이지 않는다.
         if (packet->flags & AV_PKT_FLAG_DISCARD) return true;
         int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
-        int64_t index = pts != AV_NOPTS_VALUE ? std::llround((pts - _startPts) * _timeBase * _info.frameRate) : _lastIndex + 1;
+        int64_t index = _lastIndex + 1;
+        if (pts != AV_NOPTS_VALUE && !LocalIndex(std::llround((pts - _startPts) * _timeBase * _info.frameRate), index)) return true;
         _lastIndex = index;
 
         // 형식은 첫 패킷에서 정하고, 그 패킷을 실제로 풀었을 때 준비된 것으로 본다.
