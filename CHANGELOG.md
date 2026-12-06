@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-13] - 2026-12-06
+
+### Added
+
+- **`Settings.useHardwareDecoding`**(`Settings.json`): `true`면 **`UIManager`**가 여는 영상(`VideoSetting`)을 하드웨어 디코딩(`MediaOpenOptions.HardwareDecoding`)으로 엶. 빌드한 뒤 PC의 CPU·그래픽카드에 맞춰 켜고 끄려는 것이며, 생략하면 꺼짐이라 기존 동작과 같음. 앱 시작 직후 설정을 아직 읽는 중에 `SetVideo`를 부르면 읽기가 끝난 뒤 엶(읽은 뒤에는 전처럼 부른 자리에서 바로 엶). 테스트 2건.
+
 ## [26.12.6-12] - 2026-12-06
 
 ### Added

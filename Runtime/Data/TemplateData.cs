@@ -162,6 +162,13 @@ namespace HuliacDev.Data
         public bool alwaysOnTop;
 
         /// <summary>
+        /// true면 UIManager가 여는 영상(VideoSetting)을 그래픽카드의 영상 디코더(Direct3D 11)로 풀어 CPU 사용을 줄임
+        /// (MediaOpenOptions.HardwareDecoding). 생략하면 false(끔)이며 기존 동작과 같음.
+        /// 그래픽카드가 풀 수 없는 영상(알파, 홀수 크기, 지원하지 않는 코덱)과 HAP은 켜도 지금처럼 풂.
+        /// </summary>
+        public bool useHardwareDecoding;
+
+        /// <summary>
         /// 크래시·강제 종료·응답 없음으로 앱이 끝나면 다시 실행하는 감시 설정(AutoRestartWatchdog, Windows 스탠드얼론 빌드 전용).
         /// 생략하면 꺼짐이며 기존 동작과 같음.
         /// </summary>

@@ -514,6 +514,19 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// useHardwareDecoding 키 이름이 필드와 맞는지, 키가 없으면 꺼진 채(false)로 남아 기존 동작과 같은지 확인함.
+        /// </summary>
+        [Test]
+        public void Settings_json_useHardwareDecoding_키를_읽고_키가_없으면_끈다()
+        {
+            Settings configured = JsonUtility.FromJson<Settings>("{\"useHardwareDecoding\":true}");
+            Assert.IsTrue(configured.useHardwareDecoding);
+
+            Settings missing = JsonUtility.FromJson<Settings>("{\"resetTime\":90}");
+            Assert.IsFalse(missing.useHardwareDecoding);
+        }
+
+        /// <summary>
         /// SetVideo는 대상에 MediaPlayer·MediaRawImage를 붙여 영상을 재생하고, RawImage에 재생기 그림을 보여야 함.
         /// </summary>
         [UnityTest]
@@ -545,6 +558,36 @@ namespace HuliacDev.Tests
             // 그림이 없는 동안은 기본 텍스처가 들어 있으므로, 재생기 텍스처로 바뀔 때까지 기다림.
             await UniTask.WaitUntil(() => player.Texture && ReferenceEquals(rawImage.texture, player.Texture)).AwaitWithRealtimeTimeout(10f, "RawImage에 재생기 그림이 없음");
             Assert.IsTrue(rawImage.enabled);
+        });
+
+        /// <summary>
+        /// 설정을 읽은 뒤의 SetVideo는 부른 자리에서 바로 열고(호출 직후 Closed가 아님), useHardwareDecoding이 켜져 있으면
+        /// 하드웨어 디코딩으로 열어야 함. Direct3D 11이 아니면 하드웨어 디코딩이 없으므로 건너뜀.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SetVideo는_useHardwareDecoding이_켜져_있으면_하드웨어_디코딩으로_연다() => UniTask.ToCoroutine(async () =>
+        {
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Direct3D11) Assert.Ignore("Direct3D 11이 아님");
+
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            typeof(UIManager).GetField("_isSettingsLoaded", Nonpublic).SetValue(_uiManager, true);
+            typeof(UIManager).GetField("_useHardwareDecoding", Nonpublic).SetValue(_uiManager, true);
+            GameObject target = new GameObject("HardwareVideoTarget");
+            _spawned.Add(target);
+            VideoSetting setting = new VideoSetting
+            {
+                name = "HardwareVideo",
+                fileName = Path.Combine(MediaPlayerTests.GetMediaFolder(), "frame_index_h264_1024.mp4"),
+                size = new Vector2(128f, 64f),
+            };
+
+            _uiManager.SetVideo(target, setting);
+
+            Assert.IsTrue(target.TryGetComponent(out MediaPlayer player), "MediaPlayer를 붙이지 않음");
+            Assert.AreNotEqual(MediaState.Closed, player.State.CurrentValue, "부른 자리에서 열기를 시작하지 않음");
+
+            await UniTask.WaitUntil(() => player.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "재생하지 않음");
+            Assert.IsTrue(player.IsHardwareDecoding, "하드웨어 디코딩으로 열리지 않음");
         });
     }
 }

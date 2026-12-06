@@ -63,6 +63,7 @@ namespace HuliacDev.UI
         // 설정 로드 완료 여부. 로드 전에는 폰트 키의 유효성을 판단할 수 없으므로
         // 이 플래그가 false인 동안에는 검증 없이 대기열에 등록함.
         private bool _isSettingsLoaded;
+        private bool _useHardwareDecoding;
 
         /// <summary>
         /// VContainer 의존성 주입.
@@ -134,6 +135,7 @@ namespace HuliacDev.UI
                 }
 
                 CacheFontAddresses(settings.fonts);
+                _useHardwareDecoding = settings.useHardwareDecoding;
                 _isSettingsLoaded = true;
                 DiscardUnknownPendingFonts();
 
@@ -657,8 +659,39 @@ namespace HuliacDev.UI
 
             ApplyTransform(rawImage.rectTransform, setting);
 
-            MediaOpenOptions options = new MediaOpenOptions { Volume = Mathf.Clamp01(setting.volume), AutoPlay = true };
-            player.OpenAsync(setting.fileName, options, this.GetCancellationTokenOnDestroy()).Forget();
+            OpenVideoAsync(player, setting, this.GetCancellationTokenOnDestroy()).Forget();
+        }
+
+        /// <summary>
+        /// Settings.json의 useHardwareDecoding에 맞춰 영상을 엶. 설정을 이미 읽었거나 설정 제공자가 없으면 부른 자리에서 바로 열고,
+        /// 아직 읽는 중이면 끝날 때까지 기다렸다가 엶(그동안 호출자가 재생기에 넣은 반복·음량은 열 때 옵션 값으로 바뀜).
+        /// </summary>
+        private async UniTaskVoid OpenVideoAsync(MediaPlayer player, VideoSetting setting, CancellationToken cancellationToken)
+        {
+            bool useHardwareDecoding = _useHardwareDecoding;
+            if (_settingsProvider != null && !_isSettingsLoaded)
+            {
+                try
+                {
+                    Settings settings = await _settingsProvider.GetAsync(cancellationToken);
+                    useHardwareDecoding = settings != null && settings.useHardwareDecoding;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // 설정 제공자가 먼저 정리돼 읽기가 취소됨: 하드웨어 디코딩 없이 엶.
+                }
+
+                // 기다리는 동안 대상이 파괴됐으면 열지 않음.
+                if (!player) return;
+            }
+
+            MediaOpenOptions options = new MediaOpenOptions
+            {
+                Volume = Mathf.Clamp01(setting.volume),
+                AutoPlay = true,
+                HardwareDecoding = useHardwareDecoding,
+            };
+            player.OpenAsync(setting.fileName, options, cancellationToken).Forget();
         }
 
         #endregion
