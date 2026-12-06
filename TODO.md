@@ -14,7 +14,7 @@
 
 ## 완료
 
-- [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06
+- [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06 (#92~#98)
 - [x] 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려워, 누를 때마다 화면 위쪽에 `Mouse cursor SHOWN`·`HIDDEN` 을 2초 동안 표시하고 로그에 남김 — 완료: 2026-12-03 (#91)
 - [x] PC 예약 종료를 패키지 밖(Huliac Remote)에서 관리하게 되어 `ShutdownScheduler`·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·종료 스케줄 편집 도구(`Tools~/ShutdownScheduleEditor`, `Tools > Build Shutdown Scheduler Exe`)를 지우고 `Build > Windows Build` 를 다시 메뉴 하나로 합침 — 완료: 2026-12-03 (#89)
 - [x] 무음 배경 영상을 반복 지점의 멈칫 없이 이어 재생하는 기능(재생기 두 개를 번갈아 쓰는 `SeamlessVideoLoop`)을 패키지에 넣고 `VideoManager.PlaySeamlessLoopAsync` 한 번으로 쓰게 함 — 완료: 2026-11-24 (#87)
