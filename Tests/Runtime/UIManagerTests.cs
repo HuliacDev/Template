@@ -589,5 +589,64 @@ namespace HuliacDev.Tests
             await UniTask.WaitUntil(() => player.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "재생하지 않음");
             Assert.IsTrue(player.IsHardwareDecoding, "하드웨어 디코딩으로 열리지 않음");
         });
+
+        /// <summary>
+        /// 설정을 아직 읽는 중에 부른 SetVideo는 바로 열지 않고 읽기가 끝난 뒤 영상을 열어야 함. 설정 파일이 없는 프로젝트에서는
+        /// 대체 설정 오류 로그가 나오므로 로그는 따지지 않음.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SetVideo는_설정을_읽는_중이면_읽은_뒤_연다() => UniTask.ToCoroutine(async () =>
+        {
+            // 주입 없이 만든 UIManager의 의존성 누락 안내는 Start에서 이미 나왔고, 그 뒤 설정 파일 오류 로그는 따지지 않음.
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            LogAssert.ignoreFailingMessages = true;
+            using (AppSettingsProvider provider = new AppSettingsProvider())
+            {
+                typeof(UIManager).GetField("_settingsProvider", Nonpublic).SetValue(_uiManager, provider);
+                MediaPlayer player = SetSmallVideo("WaitingVideoTarget");
+                Assert.AreEqual(MediaState.Closed, player.State.CurrentValue, "설정을 읽기 전에 열기를 시작함");
+
+                await UniTask.WaitUntil(() => player.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "설정을 읽은 뒤 재생하지 않음");
+            }
+        });
+
+        /// <summary>
+        /// 읽기를 시작하기 전에 정리된 설정 제공자를 써도 SetVideo는 하드웨어 디코딩 없이 영상을 열어야 하고, 두 번째 호출도 같아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SetVideo는_정리된_설정_제공자에도_연다() => UniTask.ToCoroutine(async () =>
+        {
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            AppSettingsProvider provider = new AppSettingsProvider();
+            provider.Dispose();
+            typeof(UIManager).GetField("_settingsProvider", Nonpublic).SetValue(_uiManager, provider);
+            MediaPlayer player = SetSmallVideo("DisposedSettingsVideoTarget");
+
+            MediaPlayer second = SetSmallVideo("DisposedSettingsSecondTarget");
+
+            await UniTask.WaitUntil(() => player.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "정리된 설정 제공자로 재생하지 않음");
+            await UniTask.WaitUntil(() => second.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "두 번째 영상을 재생하지 않음");
+            Assert.IsFalse(player.IsHardwareDecoding);
+        });
+
+        /// <summary>
+        /// 작은 시험 영상을 SetVideo로 열고 붙은 MediaPlayer를 돌려줌.
+        /// </summary>
+        private MediaPlayer SetSmallVideo(string targetName)
+        {
+            GameObject target = new GameObject(targetName);
+            _spawned.Add(target);
+            VideoSetting setting = new VideoSetting
+            {
+                name = targetName,
+                fileName = Path.Combine(MediaPlayerTests.GetMediaFolder(), "frame_index_h264.mp4"),
+                size = new Vector2(128f, 64f),
+            };
+
+            _uiManager.SetVideo(target, setting);
+
+            Assert.IsTrue(target.TryGetComponent(out MediaPlayer player), "MediaPlayer를 붙이지 않음");
+            return player;
+        }
     }
 }
