@@ -578,6 +578,7 @@ namespace hv
         {
             int64_t seek = -1;
             bool videoRoom = false;
+            bool queueEmpty = false;
             {
                 std::unique_lock<std::mutex> lock(_mutex);
                 // 오디오 스레드는 _mutex 없이 깨우므로 놓친 깨움에 대비해 짧게 기다린다.
@@ -588,12 +589,20 @@ namespace hv
                 if (!_running) return;
                 seek = _seekTarget;
                 videoRoom = _queue.size() < QueueCapacity && !_endOfFile;
+                queueEmpty = _queue.empty();
             }
 
             if (seek >= 0)
             {
                 Seek(seek);
                 continue;
+            }
+
+            // 영상이 끝나 마지막 그림까지 큐에서 빠졌으면 소리 디코더에 남은 소리를 꺼낸다. 그 전에 반복을 켜면 비우지 않은 채 이어서 디코딩한다.
+            if (_audioDrainPending && queueEmpty)
+            {
+                _audioDrainPending = false;
+                if (!_audioDrained) DrainAudio();
             }
 
             // 소리 때문에 먼저 읽어 둔 비디오 패킷부터 디코딩한다.
@@ -619,9 +628,9 @@ namespace hv
             int ret = av_read_frame(_format, _packet);
             if (ret == AVERROR_EOF || ret == AVERROR(EIO))
             {
+                // 소리 디코더는 여기서 비우지 않고 FinishVideo 에서 정말 끝날 때만 비운다(반복으로 이어지면 비우지 않아야 AAC 등의 첫 출력이 작게 시작하지 않음.
+                // 반복을 늦게 켜도 끝까지 읽은 시점에는 아직 비우지 않았으므로 소리가 끊기지 않음).
                 _demuxEof = true;
-                // 반복 중에는 소리 디코더를 비우지 않고 다음 반복으로 이어서 디코딩한다(비우면 AAC 등은 첫 출력이 작게 시작해 반복 지점에 무음이 생김).
-                if (_audioCodec && !_loop.load()) DrainAudio();
                 continue;
             }
 
@@ -681,9 +690,24 @@ namespace hv
 
     bool Movie::FinishVideo()
     {
+        bool loop = false;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            loop = _loop.load() && _info.frameCount > 0;
+        }
+
+        // 반복: 영상 디코더를 비우지 않고 처음으로 되감아 이어서 넣는다(비우고 다시 시작하면 프레임 스레드가 다시 차는 동안 반복 지점이 늦음).
+        // 디코더에 남은 앞 반복 프레임이 먼저 나오고, 번호가 줄어든 첫 프레임부터 다음 반복으로 센다(LocalIndex).
+        // 탐색 직후(목표가 끝 뒤)·첫 그림 전·새 반복 그림이 오래 나오지 않으면 예전처럼 비운 뒤 되감는다.
+        // 시각 있는 프레임을 아직 받지 못했으면(시각이 없는 영상 등) 번호로 반복을 가를 수 없으므로 비우고 되감는다.
+        if (loop && !_videoDrained && !_seekLanding && _state.load() != HV_STATE_OPENING && _lastLocal != INT64_MIN &&
+            _pendingRewinds < MaxPendingRewinds)
+            return RewindForLoop(false);
+
         if (_codec)
         {
             avcodec_send_packet(_codec, nullptr);
+            _videoDrained = true;
             if (!ReceiveFrames()) return false;
         }
 
@@ -714,9 +738,10 @@ namespace hv
         }
 
         // 반복: 끝까지 디코딩한 프레임은 큐에 둔 채 처음으로 되감아 다음 반복을 이어서 디코딩한다.
-        if (rewind) return RewindForLoop();
-        // 반복 중에 끝까지 읽은 뒤 반복을 껐으면 남은 소리를 여기서 꺼낸다.
-        if (_audioCodec && !_audioDrained) DrainAudio();
+        if (rewind) return RewindForLoop(true);
+        // 끝났다. 소리 디코더는 마지막 그림이 큐에서 빠질 때 비운다(영상 디코더가 붙잡은 그림이 많아 여기는 끝보다 꽤 앞일 수 있고,
+        // 그 사이 반복을 켜면 비운 소리 디코더를 다시 시작하느라 AAC 등은 새 반복의 첫 소리가 잠깐 끊김).
+        if (_audioCodec && !_audioDrained) _audioDrainPending = true;
         return true;
     }
 
@@ -822,13 +847,11 @@ namespace hv
             }
 
             _lastAudioTime = time;
-            if (_loop.load())
-            {
-                // 반복 중에는 영상 길이 뒤의 소리를 버린다(다음 반복의 처음과 겹치지 않게).
-                double room = length - time;
-                if (room <= 0) return;
-                converted = std::min<int32_t>(converted, static_cast<int32_t>(std::ceil(room * _audioSampleRate)));
-            }
+            // 영상 길이 뒤의 소리는 반복이 꺼져 있어도 버린다(재생은 영상 끝에서 끝나고, 반복 중이거나 나중에 반복을 켜면 다음 반복의 처음과 겹쳐
+            // 새 반복의 첫 소리 대신 남은 꼬리(AAC 끝 패딩 등)가 나와 잠깐 끊김).
+            double room = length - time;
+            if (room <= 0) return;
+            converted = std::min<int32_t>(converted, static_cast<int32_t>(std::ceil(room * _audioSampleRate)));
 
             time += _audioLoopCount * length;
         }
@@ -943,16 +966,27 @@ namespace hv
 
     bool Movie::LocalIndex(int64_t local, int64_t& index)
     {
+        // 비우지 않고 되감은 뒤 번호가 줄어든 첫 프레임부터 다음 반복으로 센다. 그 앞은 디코더에 남아 있던 앞 반복 프레임이다.
+        // 같은 번호(가변 프레임레이트에서 두 프레임이 같은 번호로 반올림됨)는 앞 반복으로 본다. 한 프레임짜리 영상만 같은 번호를 새 반복으로 본다.
+        if (_pendingRewinds > 0 && (local < _lastLocal || (local == _lastLocal && _info.frameCount == 1)))
+        {
+            _pendingRewinds--;
+            _loopCount++;
+            // 새 반복의 첫 프레임 앞(음수 번호)은 앞 반복 끝 번호와 겹치므로 버린다.
+            _skipUntil = std::max(_skipUntil, _loopCount * _info.frameCount);
+        }
+
+        _lastLocal = local;
         // 반복 중에는 영상 길이 뒤의 프레임을 버린다(다음 반복의 번호와 겹치지 않게). 재생 시계는 frameCount 앞까지만 요청한다.
         if (_loop.load() && _info.frameCount > 0 && local >= _info.frameCount) return false;
         index = local + _loopCount * _info.frameCount;
         return true;
     }
 
-    bool Movie::RewindForLoop()
+    bool Movie::RewindForLoop(bool flushVideo)
     {
-        // 이번 반복에서 그림을 하나도 얻지 못했으면(탐색이 되지 않는 입력 등) 되감기만 되풀이하지 않게 멈춘다.
-        if (_lastIndex < _loopCount * _info.frameCount)
+        // 디코더를 비우고도 되감은 뒤의 그림이 하나도 나오지 않았으면(탐색이 되지 않는 입력 등) 되감기만 되풀이하지 않게 멈춘다.
+        if (flushVideo && (_pendingRewinds > 0 || _lastIndex < _loopCount * _info.frameCount))
         {
             Fail("No video frames after rewinding for loop");
             return false;
@@ -965,8 +999,10 @@ namespace hv
             return false;
         }
 
-        if (_codec) avcodec_flush_buffers(_codec);
+        if (flushVideo && _codec) avcodec_flush_buffers(_codec);
+        if (flushVideo) _videoDrained = false;
         // 소리 디코더는 비우지 않고 이어서 쓴다(앞 반복 끝의 겹침 상태로 새 반복의 첫 소리를 바로 냄). 반복을 늦게 켜 이미 비웠으면 다시 받을 수 있게만 한다.
+        _audioDrainPending = false;
         if (_audioCodec && _audioDrained)
         {
             avcodec_flush_buffers(_audioCodec);
@@ -974,11 +1010,18 @@ namespace hv
         }
         ClearPendingVideo();
         _demuxEof = false;
-        _loopCount++;
         _audioRewound = true;
+        if (!flushVideo)
+        {
+            _pendingRewinds++;
+            return true;
+        }
 
+        // 비운 디코더에서는 다음에 나오는 프레임이 모두 새 반복이다. 새 반복의 첫 프레임 앞(음수 시각)은 버리고, 시각 없는 프레임은 새 반복의 처음부터 센다.
+        // 앞 반복의 마지막 번호는 지운다(새 반복 그림이 나오기 전에 다시 끝에 닿으면 비우지 않는 되감기가 그 번호와 비교해 회차를 한 번 더 올리지 않게).
+        _loopCount++;
+        _lastLocal = INT64_MIN;
         std::lock_guard<std::mutex> lock(_mutex);
-        // 새 반복의 첫 프레임 앞(음수 시각)은 버리고, 시각 없는 프레임은 새 반복의 처음부터 센다.
         _skipUntil = _loopCount * _info.frameCount;
         _lastIndex = _skipUntil - 1;
         return true;
@@ -995,10 +1038,13 @@ namespace hv
         // 이어서 센 번호를 파일 안 번호로 바꿔 탐색하고, 그 반복 회차부터 다시 센다.
         int64_t base = LoopBase(frame);
         _loopCount = _info.frameCount > 0 ? base / _info.frameCount : 0;
+        _pendingRewinds = 0;
+        _lastLocal = INT64_MIN;
         double seconds = std::max(0.0, (frame - base) / _info.frameRate - _seekBackoff * SeekBackoffSeconds);
         int64_t timestamp = _startPts + static_cast<int64_t>(seconds / _timeBase);
         av_seek_frame(_format, _videoStream, timestamp, AVSEEK_FLAG_BACKWARD);
         if (_codec) avcodec_flush_buffers(_codec);
+        _videoDrained = false;
         av_frame_unref(_candidate);
         if (_hapCandidate) ReturnToPool(std::move(_hapCandidate));
         ClearPendingVideo();
@@ -1007,6 +1053,7 @@ namespace hv
         {
             avcodec_flush_buffers(_audioCodec);
             _audioDrained = false;
+            _audioDrainPending = false;
             swr_free(&_swr);
             ClearAudio();
             _audioSkipUntil = frame / _info.frameRate;
