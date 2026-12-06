@@ -1,6 +1,16 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-12] - 2026-12-06
+
+### Added
+- **FFmpeg 백엔드의 하드웨어 디코딩(D3D11VA) 옵션 `MediaOpenOptions.HardwareDecoding`(`Runtime/Video/MediaTypes.cs`, `MediaPlayer.cs`, `MediaPlaylist.cs`, `Backends/`, `Native~/src/movie.cpp`·`plugin.cpp`·`hv_api.h`, `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`):** 기본은 꺼져 있고(지금처럼 소프트웨어 디코딩), 켜면 H.264·HEVC·VP9·AV1을 GPU로 풂(그래픽 API가 Direct3D 11일 때). 4K 영상 여러 개를 함께 틀어 CPU가 모자랄 때 씀: 노트북 GPU에서 4K30 H.264 4개를 함께 틀 때 프로세스 CPU 사용이 약 7.7코어 → 2.5코어(빠진 프레임 없음). GPU가 풀지 못하는 영상(알파 WebM·ProRes·HAP, 지원하지 않는 프로파일·크기, 가로·세로가 홀수)은 소프트웨어 디코딩으로 열리며, 실제로 쓰였는지는 `MediaPlayer.IsHardwareDecoding` 으로 확인함. `MediaPlaylist` 도 이 옵션을 넘김. 테스트 21건 추가(1024x512 시험 영상 3개 포함).
+  - Unity의 D3D11 장치를 디코더와 함께 쓰므로 옵션을 켠 영상을 처음 열 때 장치의 다중 스레드 보호를 켬.
+  - 네이티브 DLL 버전이 5로 바뀌었으므로 패키지를 이 버전으로 바꾼 뒤에는 Editor를 다시 켤 것(다시 켜기 전에는 DLL 버전이 달라 Unity 백엔드로 엶).
+
+### Changed
+- **HAP 청크를 여러 스레드로 나눠 풂(`Native~/src/hap.cpp`):** 청크로 나눠 인코딩한 HAP(`-chunks N`)을 한 스레드에서 차례로 풀던 것을, 모든 HAP 영상이 함께 쓰는 작업 스레드(논리 코어 수 - 1, 최대 7개)와 나눠 풂. 4K HAP(DXT1, 청크 16개) 한 프레임을 푸는 시간이 0.81ms → 0.22ms(16스레드 노트북 CPU, 푼 결과는 같음). 청크 없이 인코딩한 HAP과 256KB보다 작은 텍스처는 그대로 차례로 풂.
+
 ## [26.12.6-11] - 2026-12-06
 
 ### Changed

@@ -110,6 +110,12 @@ namespace HuliacDev.Video
         public MediaInfo Info => _backend != null ? _backend.Info : default;
 
         /// <summary>
+        /// 열린 영상을 하드웨어 디코딩(D3D11VA)으로 풀고 있음. MediaOpenOptions.HardwareDecoding을 켜도 장치·코덱이 맞지 않으면
+        /// 소프트웨어로 열리므로 여기서 확인함. Unity VideoPlayer 백엔드는 알 수 없어 늘 false.
+        /// </summary>
+        public bool IsHardwareDecoding => _backend != null && _backend.IsHardwareDecoding;
+
+        /// <summary>
         /// 지금 보이는 그림의 RGBA 텍스처. 첫 그림이 올라오기 전에는 null. 영상을 닫으면 파괴될 수 있으므로 오래 들고 있지 말 것.
         /// </summary>
         public Texture Texture => _backend != null ? _backend.Texture : null;

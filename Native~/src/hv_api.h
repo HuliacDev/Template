@@ -9,13 +9,21 @@
 #endif
 
 // 함수·구조체 배치를 바꾸면 올리고, C# 의 FfmpegNative.ExpectedVersion 도 같이 올린다.
-#define HV_VERSION 4
+#define HV_VERSION 5
 
 enum HvState : int32_t
 {
     HV_STATE_OPENING = 0,
     HV_STATE_READY = 1,
     HV_STATE_ERROR = 2,
+};
+
+// HV_Open 의 flags.
+enum HvOpenFlags : int32_t
+{
+    // 하드웨어 디코딩(D3D11VA)을 먼저 시도한다. 그래픽 장치가 D3D11 이 아니거나, 코덱·형식을 GPU 가 풀지 못하거나(알파 WebM·ProRes·HAP 등),
+    // 가로·세로가 홀수면 소프트웨어 디코딩으로 연다. 실제로 쓰였는지는 HvInfo.hardwareDecoding.
+    HV_OPEN_HARDWARE = 1,
 };
 
 enum HvPlaneLayout : int32_t
@@ -61,7 +69,7 @@ struct HvInfo
     int32_t hasAlpha;
     int32_t colorMatrix;
     int32_t fullRange;
-    int32_t hardwareDecoding;
+    int32_t hardwareDecoding; // 하드웨어 디코딩(D3D11VA)으로 열렸으면 1. 이때 layout 은 반평면(NV12·P010)
     int32_t hapFormat;  // HvHapFormat. HAP 이 아니면 0
 };
 

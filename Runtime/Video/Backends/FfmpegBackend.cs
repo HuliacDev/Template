@@ -94,6 +94,8 @@ namespace HuliacDev.Video
 
         public MediaBackendKind Kind => MediaBackendKind.Ffmpeg;
 
+        public bool IsHardwareDecoding => _isPrepared && _native.HardwareDecoding != 0;
+
         public bool IsPrepared => _isPrepared;
 
         public bool IsPlaying => _isPrepared && _isPlaying;
@@ -130,7 +132,7 @@ namespace HuliacDev.Video
             _userAudioSource = options.AudioSource;
             int sampleRate = AudioSettings.outputSampleRate;
             int channels = sampleRate > 0 ? SpeakerChannels(AudioSettings.speakerMode) : 0;
-            _id = FfmpegNative.Open(path, sampleRate, channels);
+            _id = FfmpegNative.Open(path, options.HardwareDecoding, sampleRate, channels);
             if (_id <= 0)
             {
                 Fail("Native open failed");
@@ -540,8 +542,10 @@ namespace HuliacDev.Video
             int depth = Mathf.Clamp(_native.BitDepth, 8, 16);
             float maxValue = (1 << depth) - 1;
             float step = 1 << (depth - 8);
-            // 평면 형식의 10비트 이상 값은 16비트 칸의 아래쪽에 있어 늘려 줌. 반평면(P010 등)은 위쪽에 있어 그대로.
-            float bitScale = depth > 8 && !semiplanar ? 65535f / maxValue : 1f;
+            // 평면 형식의 10비트 이상 값은 16비트 칸의 아래쪽에 있어 늘려 줌.
+            // 반평면(P010 등)은 위쪽에 있어 아래 빈 비트만큼만 맞춤(10비트: 1023 x 64 = 65472 가 1이 되게).
+            float bitScale = 1f;
+            if (depth > 8) bitScale = semiplanar ? 65535f / (maxValue * (1 << (16 - depth))) : 65535f / maxValue;
             Vector4 range = _native.FullRange != 0
                 ? new Vector4(0f, 1f, (1 << (depth - 1)) / maxValue, 1f)
                 : new Vector4(16f * step / maxValue, maxValue / (219f * step), 128f * step / maxValue, maxValue / (224f * step));

@@ -82,6 +82,9 @@ namespace HuliacDev.Video
 
         public MediaBackendKind Kind => MediaBackendKind.UnityVideo;
 
+        // VideoPlayer는 디코딩 방식을 알려 주지 않음
+        public bool IsHardwareDecoding => false;
+
         public bool IsPrepared => _isPrepared;
 
         public bool IsPlaying => _isPrepared && _player && _player.isPlaying;

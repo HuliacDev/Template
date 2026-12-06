@@ -42,6 +42,12 @@ ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap_q frame_index_hap_
 # 청크 묶음(Complex)과 압축하지 않은 HAP
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap -chunks 4 frame_index_hap_chunks.mov
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -c:v hap -format hap -compressor none frame_index_hap_raw.mov
+# 1024x512로 키운 것(같은 그림을 8배로). 하드웨어 디코딩(GPU 디코더의 최소 크기를 넘김, 8비트 NV12·10비트 P010)과
+# HAP 청크를 여러 스레드로 나눠 푸는 경로(텍스처 256KB 이상)를 시험한다.
+BIG_SOURCE="$SOURCE,scale=1024:512:flags=neighbor"
+ffmpeg -y -v error -f lavfi -i "$BIG_SOURCE" -c:v libx264 -preset veryslow -crf 12 -g 30 -bf 0 -pix_fmt yuv420p -movflags +faststart frame_index_h264_1024.mp4
+ffmpeg -y -v error -f lavfi -i "$BIG_SOURCE" -c:v libx265 -crf 12 -x265-params "keyint=30:min-keyint=30:bframes=0:log-level=error" -tag:v hvc1 -pix_fmt yuv420p10le -movflags +faststart frame_index_hevc10_1024.mp4
+ffmpeg -y -v error -f lavfi -i "$BIG_SOURCE" -c:v hap -format hap_q -chunks 8 frame_index_hap_chunks_1024.mov
 # HAP Q + PCM 소리
 ffmpeg -y -v error -f lavfi -i "$SOURCE" -f lavfi -i "$TONE" -filter_complex "[1:a]pan=stereo|c0=c0|c1=c0[a]" -map 0:v -map "[a]" \
     -c:v hap -format hap_q -c:a pcm_s16le audio_tone_hap.mov
