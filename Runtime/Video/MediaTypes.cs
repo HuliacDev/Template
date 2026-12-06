@@ -5,7 +5,7 @@ namespace HuliacDev.Video
     /// <summary>
     /// 영상을 실제로 디코딩하는 백엔드 종류.
     /// </summary>
-    public enum MovieBackendKind
+    public enum MediaBackendKind
     {
         /// <summary>네이티브 DLL을 쓸 수 있으면 FFmpeg, 아니면 Unity VideoPlayer.</summary>
         Auto = 0,
@@ -18,7 +18,7 @@ namespace HuliacDev.Video
     /// <summary>
     /// 재생기의 현재 상태.
     /// </summary>
-    public enum MovieState
+    public enum MediaState
     {
         Closed = 0,
         Opening = 1,
@@ -34,7 +34,7 @@ namespace HuliacDev.Video
     /// <summary>
     /// 재생기가 내보내는 알림 종류.
     /// </summary>
-    public enum MovieEventType
+    public enum MediaEventType
     {
         /// <summary>길이·해상도 등 정보를 읽음.</summary>
         MetaDataReady = 0,
@@ -58,7 +58,7 @@ namespace HuliacDev.Video
     /// <summary>
     /// 재생기가 내보내는 텍스처의 픽셀 형식. 백엔드가 YUV 등으로 디코딩해도 재생기 안에서 RGBA로 바꾸므로 지금은 Rgba 하나.
     /// </summary>
-    public enum MoviePixelFormat
+    public enum MediaPixelFormat
     {
         Rgba = 0,
     }
@@ -66,15 +66,15 @@ namespace HuliacDev.Video
     /// <summary>
     /// 재생기가 내보내는 알림 한 건. 오류일 때만 Message 가 있음.
     /// </summary>
-    public readonly struct MovieEvent
+    public readonly struct MediaEvent
     {
         public readonly string Message;
-        public readonly MovieEventType Type;
+        public readonly MediaEventType Type;
 
         /// <summary>
         /// 알림 종류와 메시지로 알림을 만듦.
         /// </summary>
-        public MovieEvent(MovieEventType type, string message = null)
+        public MediaEvent(MediaEventType type, string message = null)
         {
             Message = message;
             Type = type;
@@ -84,7 +84,7 @@ namespace HuliacDev.Video
     /// <summary>
     /// 연 영상의 정보. 열기 전에는 모든 값이 0.
     /// </summary>
-    public readonly struct MovieInfo
+    public readonly struct MediaInfo
     {
         public readonly double Duration;
         public readonly double FrameRate;
@@ -96,7 +96,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 영상 정보를 만듦.
         /// </summary>
-        public MovieInfo(double duration, double frameRate, long frameCount, int width, int height, bool hasAudio)
+        public MediaInfo(double duration, double frameRate, long frameCount, int width, int height, bool hasAudio)
         {
             Duration = duration;
             FrameRate = frameRate;
@@ -108,9 +108,9 @@ namespace HuliacDev.Video
     }
 
     /// <summary>
-    /// 재생 통계(MoviePlayer.Statistics). 영상을 열 때와 ResetStatistics에서 0으로 돌아가고, 닫은 뒤에도 남음(초당 그림 수는 0).
+    /// 재생 통계(MediaPlayer.Statistics). 영상을 열 때와 ResetStatistics에서 0으로 돌아가고, 닫은 뒤에도 남음(초당 그림 수는 0).
     /// </summary>
-    public readonly struct MovieStatistics
+    public readonly struct MediaStatistics
     {
         /// <summary>재생 중에 Texture에 올라온 새 그림 수.</summary>
         public readonly long PresentedFrames;
@@ -122,7 +122,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 통계 값으로 만듦.
         /// </summary>
-        public MovieStatistics(long presentedFrames, long skippedFrames, double measuredFrameRate)
+        public MediaStatistics(long presentedFrames, long skippedFrames, double measuredFrameRate)
         {
             PresentedFrames = presentedFrames;
             SkippedFrames = skippedFrames;
@@ -133,16 +133,16 @@ namespace HuliacDev.Video
     /// <summary>
     /// 백엔드 텍스처를 화면에 그릴 때 필요한 정보(픽셀 형식, 위아래 뒤집힘, 알파 유무).
     /// </summary>
-    public readonly struct MovieTextureLayout
+    public readonly struct MediaTextureLayout
     {
-        public readonly MoviePixelFormat Format;
+        public readonly MediaPixelFormat Format;
         public readonly bool FlipY;
         public readonly bool HasAlpha;
 
         /// <summary>
         /// 텍스처 배치 정보를 만듦.
         /// </summary>
-        public MovieTextureLayout(MoviePixelFormat format, bool flipY, bool hasAlpha)
+        public MediaTextureLayout(MediaPixelFormat format, bool flipY, bool hasAlpha)
         {
             Format = format;
             FlipY = flipY;
@@ -153,14 +153,14 @@ namespace HuliacDev.Video
     /// <summary>
     /// 영상을 열 때 쓰는 옵션.
     /// </summary>
-    public sealed class MovieOpenOptions
+    public sealed class MediaOpenOptions
     {
         /// <summary>소리를 이 AudioSource로 보냄. 없으면 백엔드가 직접 출력함. FFmpeg 백엔드는 이 AudioSource의 클립을 무음 클립으로 바꿔 반복 재생하고 그 위에 소리를 채움(닫으면 멈추고 원래 클립·반복 설정을 되돌림).</summary>
         public AudioSource AudioSource;
         /// <summary>열기를 기다리는 최대 시간(초).</summary>
         public float OpenTimeoutSeconds = 30f;
         public float Volume = 1f;
-        public MovieBackendKind Backend = MovieBackendKind.Auto;
+        public MediaBackendKind Backend = MediaBackendKind.Auto;
         public bool Loop;
         public bool AutoPlay;
         public bool Muted;

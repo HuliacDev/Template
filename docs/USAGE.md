@@ -95,55 +95,35 @@ _soundManager.PlaySFX("narration");
 - 미리 읽은 클립은 다른 클립처럼 `ClearCache()`를 부를 때까지 메모리에 남습니다.
 - `StopSFX()`는 재생 중인 효과음과 함께, 읽기를 기다리던 `PlaySFX` 요청도 취소합니다(읽기가 끝나도 재생하지 않음). 미리 불러오기는 취소하지 않습니다.
 
-## 배경 영상을 멈칫 없이 반복 (VideoManager.PlaySeamlessLoopAsync)
+## 영상 재생기 (MediaPlayer)
 
-`VideoPlayer`의 반복(`isLooping`)은 끝에서 되감는 동안 마지막 프레임이 더 오래 보여 반복할 때마다 멈칫합니다. `PlaySeamlessLoopAsync`는 같은 영상을 재생기 두 개로 번갈아 틀어, 되감기를 화면 뒤에서 미리 끝냅니다.
-
-```csharp
-_videoManager.WireRawImageAndRenderTexture(videoPlayer, rawImage, new Vector2Int(1920, 1080));
-string url = _videoManager.ResolvePlayableUrl("Videos/Background.mp4");
-bool isPlaying = await _videoManager.PlaySeamlessLoopAsync(videoPlayer, rawImage, url, this.GetCancellationTokenOnDestroy());
-
-// 화면에서 내릴 때
-_videoManager.StopSeamlessLoop(videoPlayer);
-```
-
-- 소리 없이 재생합니다(`audioOutputMode`를 끔). 소리가 필요한 영상에는 쓰지 마세요.
-- 두 번째 재생기는 안에서 만들고(`videoPlayer`의 자식 `SeamlessLoopStandby`) 매 프레임 전환도 `VideoManager`가 합니다. 디코더와 RenderTexture가 하나씩 더 들므로, 여러 영상을 동시에 트는 화면에서는 부하를 확인하세요.
-- 반복하는 동안 `videoPlayer`를 직접 조작하지 마세요. 같은 `videoPlayer`로 `PrepareAndPlayAsync`·`UIManager.SetVideo`를 부르면 반복이 끝나고 새 영상이 재생됩니다.
-- `videoPlayer`의 게임 오브젝트를 껐다 켜면 재생이 멈추므로 다시 부르세요.
-- 재생 중 오류가 나면 화면을 바꾸는 코드가 있으면 `videoPlayer.errorReceived`를 구독하고, 같은 처리기를 `errorHandler` 인자로도 넘기세요(두 번째 재생기의 오류를 받음). 두 번째 재생기에 오류가 나도 재생은 이어지므로(보이는 동안이면 원래 재생기의 반복으로, 쉬는 동안이면 다시 준비), 화면을 내릴 필요가 없으면 넘기지 않아도 됩니다.
-- 처음과 끝 그림이 이어지지 않는 영상의 튐은 고치지 못합니다. 영상을 이어지게 만드세요.
-
-## 영상 재생기 (MoviePlayer)
-
-`HuliacDev.Video.MoviePlayer` 는 영상 열기·재생·프레임 탐색을 한 API로 다룹니다. 지금 보이는 그림의 프레임 번호(`CurrentFrame`)를 알 수 있고, 탐색은 그 프레임의 그림이 화면용 텍스처에 올라온 뒤 끝납니다. 설계와 진행 단계는 [VIDEO_DESIGN.md](VIDEO_DESIGN.md)에 있습니다.
+`HuliacDev.Video.MediaPlayer` 는 영상 열기·재생·프레임 탐색을 한 API로 다룹니다. 지금 보이는 그림의 프레임 번호(`CurrentFrame`)를 알 수 있고, 탐색은 그 프레임의 그림이 화면용 텍스처에 올라온 뒤 끝납니다. 설계와 진행 단계는 [VIDEO_DESIGN.md](VIDEO_DESIGN.md)에 있습니다.
 
 ```csharp
-// 씬: MoviePlayer 오브젝트 하나, 화면용 RawImage 에 MovieRawImage(player 칸에 재생기 연결)
+// 씬: MediaPlayer 오브젝트 하나, 화면용 RawImage 에 MediaRawImage(player 칸에 재생기 연결)
 CancellationToken cancellationToken = this.GetCancellationTokenOnDestroy();
-MovieOpenOptions options = new MovieOpenOptions { AutoPlay = true };
-bool isOpened = await _moviePlayer.OpenAsync("Videos/Intro.mp4", options, cancellationToken);
+MediaOpenOptions options = new MediaOpenOptions { AutoPlay = true };
+bool isOpened = await _mediaPlayer.OpenAsync("Videos/Intro.mp4", options, cancellationToken);
 
-_moviePlayer.Events.Subscribe(e =>
+_mediaPlayer.Events.Subscribe(e =>
 {
-    if (e.Type == MovieEventType.FinishedPlaying) ShowNextScreen();
+    if (e.Type == MediaEventType.FinishedPlaying) ShowNextScreen();
 }).AddTo(this);
 
 // 반복 영상(Loop = true)은 끝에서 FinishedPlaying 대신 Looped 를 보냄
 
 // 120번 프레임 그림이 올라올 때까지 기다림
-await _moviePlayer.SeekToFrameAsync(120, cancellationToken);
-long shownFrame = _moviePlayer.CurrentFrame;
+await _mediaPlayer.SeekToFrameAsync(120, cancellationToken);
+long shownFrame = _mediaPlayer.CurrentFrame;
 ```
 
-- 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MovieEventType.Error` 로 알립니다.
+- 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MediaEventType.Error` 로 알립니다.
 - 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
-- 화면 출력: UI는 `MovieRawImage`, 3D 오브젝트는 `MovieToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MovieToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
-- 소리: `MovieOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
+- 화면 출력: UI는 `MediaRawImage`(`DefaultTexture` 가 비어 있으면 그림이 없는 동안 RawImage를 꺼 클릭도 받지 않으므로, 버튼에 붙일 때는 `Texture2D.blackTexture` 등을 넣음), 3D 오브젝트는 `MediaToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MediaToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
+- 소리: `MediaOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
   - FFmpeg 백엔드는 넣은 AudioSource의 클립을 무음 클립으로 바꿔 재생하고 그 위에 소리를 채웁니다(닫으면 멈추고 원래 클립·반복 설정을 되돌림). `Volume`·`IsMuted` 는 AudioSource의 `volume`·`mute` 와 따로 곱해집니다.
   - FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않습니다. 재생을 시작하거나 탐색한 뒤에는 소리가 나올 때까지(오디오 버퍼 지연, 보통 0.02~0.1초) 그림이 멈춰 있다가 함께 움직입니다. 반복할 때는 처음 약 0.1초의 소리가 빠질 수 있습니다.
-- 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 기존 `VideoManager` 와 같음), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
+- 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 OS의 Media Foundation에 따름), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
   - WebM(VP8·VP9, 알파 포함)·AV1·H.265·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD처럼 `VideoPlayer` 가 열지 못하거나 알파를 잃는 영상에 씁니다. 알파 영상은 RawImage에 그대로 투명하게 나옵니다.
   - `CurrentFrame` 이 보이는 그림과 정확히 맞습니다(Unity 백엔드는 한 프레임 어긋날 수 있음).
   - 소리: AAC·MP3·Opus·Vorbis·FLAC·PCM·AC-3를 냅니다.
@@ -154,21 +134,46 @@ long shownFrame = _moviePlayer.CurrentFrame;
 - 프레임 추출: `ExtractFrameAsync(frame, cancellationToken)` 은 그 프레임으로 탐색한 뒤 그 그림을, `CaptureFrameAsync(cancellationToken)` 은 지금 보이는 그림을 새 `Texture2D`(RGBA32, 위아래가 바로 섬)로 GPU에서 비동기로 읽어 옵니다. 썸네일·저장·분석용이며, 돌려받은 텍스처는 쓰고 나서 `Destroy` 하세요. 탐색·읽기에 실패하거나 취소되면 `null` 이고, Unity 백엔드는 탐색처럼 가까운 프레임일 수 있습니다.
 - 재생 통계: `Statistics` 에 재생 중 올라온 그림 수(`PresentedFrames`), 앞으로 넘어가며 건너뛴 프레임 수(`SkippedFrames`, 탐색·반복은 빼고 셈), 최근 1초의 초당 그림 수(`MeasuredFrameRate`)가 있습니다. `ResetStatistics()` 로 0으로 돌립니다. 현장 PC에서 영상이 끊기는지 볼 때 로그로 남기세요.
 - 외부 시계 동기화: 여러 PC·여러 화면의 영상을 맞출 때, 따라가는 쪽에서 재생 중 매 프레임 `SyncToTime(기준 시각)` 을 부릅니다(기준 시각은 네트워크로 받은 마스터의 `CurrentTime` 에 전송 지연과 받은 뒤 흐른 시간을 더한 값 등). 0.5초 이상 어긋나면 탐색하고, 그보다 작으면 배속을 최대 10% 바꿔 천천히 맞춥니다. 반복 영상은 길이로 나눈 나머지로 맞추고, 부르지 않는 프레임이 생기면 `PlaybackRate` 로 돌아갑니다. FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않으므로 소리는 마스터에서만 내세요.
-- 재생 목록(`MoviePlaylist`): 영상 여러 개를 차례로 틀고 바뀔 때 크로스페이드합니다(`CrossfadeSeconds`, 0이면 바로 바꿈). 영상 하나를 넣고 `loop` 를 켜면 반복 지점에서 멈칫 없이 이어집니다(재생기 두 개를 번갈아 씀). 그림은 `Output` RenderTexture에 그리므로 RawImage·머티리얼에 직접 넣습니다.
+- 재생 목록(`MediaPlaylist`): 영상 여러 개를 차례로 틀고 바뀔 때 크로스페이드합니다(`CrossfadeSeconds`, 0이면 바로 바꿈). 영상 하나를 넣고 `loop` 를 켜면 반복 지점에서 멈칫 없이 이어집니다(재생기 두 개를 번갈아 씀). 그림은 `Output` RenderTexture에 그리므로 RawImage·머티리얼에 직접 넣습니다.
 
   ```csharp
-  // 씬: MoviePlaylist 오브젝트 하나(targetTexture에 RenderTexture 연결), 화면용 RawImage
+  // 씬: MediaPlaylist 오브젝트 하나(targetTexture에 RenderTexture 연결), 화면용 RawImage
   _rawImage.texture = _playlist.Output; // targetTexture를 연결했으므로 처음부터 그것
   // 첫 항목 알림은 PlayAsync가 돌아오기 전에 나가므로 먼저 구독함
   _playlist.ItemStarted.Subscribe(index => _logger.ZLogInformation($"Item {index} started")).AddTo(this);
   string[] paths = { "Videos/Intro.mp4", "Videos/Loop.webm" };
-  bool isPlaying = await _playlist.PlayAsync(paths, new MovieOpenOptions(), true, cancellationToken);
+  bool isPlaying = await _playlist.PlayAsync(paths, new MediaOpenOptions(), true, cancellationToken);
   ```
 
   - `targetTexture` 를 비우면 `Output` 은 첫 그림이 올라온 뒤에 생기고, 크기가 다른 영상으로 넘어가면 새로 만들어집니다. 이때는 RawImage에 매 프레임 `Output` 을 다시 넣으세요.
-  - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MovieOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
+  - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MediaOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
   - 크로스페이드 동안 두 영상을 함께 디코딩하므로, 4K 두 개를 동시에 풀 수 있는지 확인하세요. `CurrentPlayer` 로 지금 영상의 `CurrentFrame`·통계를 볼 수 있습니다.
-- 기존 `VideoManager` 는 그대로 둡니다. 새 화면에서 프레임 번호·정확한 탐색이 필요할 때 `MoviePlayer`·`MoviePlaylist` 를 쓰세요.
+- 배경 영상을 반복 지점의 멈칫 없이 계속 틀려면 `MediaPlaylist` 에 영상 하나를 넣고 `loop` 를 켭니다(`CrossfadeSeconds = 0`).
+
+  ```csharp
+  _playlist.CrossfadeSeconds = 0f;
+  await _playlist.PlayAsync(new[] { "Videos/Background.mp4" }, new MediaOpenOptions { Muted = true }, true, this.GetCancellationTokenOnDestroy());
+  // 화면에서 내릴 때
+  _playlist.Stop();
+  ```
+
+### 옛 VideoManager에서 옮기기
+
+26.12.6-7에서 `VideoManager`·`SeamlessVideoLoop` 를 지웠습니다. `VideoManager` 는 씬에 하나 두고 Unity `VideoPlayer` 를 넘겨 다루는 매니저였고, `MediaPlayer` 는 영상마다 하나씩 붙이는 재생기입니다.
+
+| 옛 코드 | 새 코드 |
+|---|---|
+| `[Inject] VideoManager` | 영상마다 `MediaPlayer` 컴포넌트를 두고 Inspector로 연결(또는 `GetComponent`). 로그를 남기려면 그 오브젝트를 LifetimeScope의 Auto Inject Game Objects에 넣거나 `builder.RegisterComponent(...)` 로 주입받게 함(주입이 없으면 로그 없이 동작) |
+| `ResolvePlayableUrl(path)` | 필요 없음. `OpenAsync` 에 URI(`file:///`)가 아니라 StreamingAssets 기준 상대 경로나 절대 경로를 넘김. `.webm` 옆 `.mp4` 로 바꿔 여는 자동 대체는 없으므로 실제 파일 이름을 적음(FFmpeg 백엔드는 WebM을 그대로 엶) |
+| `WireRawImageAndRenderTexture(vp, raw, size)` | RawImage에 `MediaRawImage` 를 붙이고 `Player` 연결. 정해진 크기의 RenderTexture가 필요하면 `MediaToRenderTexture` |
+| `PrepareAndPlayAsync(vp, url, audioSource, volume, token)` | `OpenAsync(path, new MediaOpenOptions { AutoPlay = true, AudioSource = audioSource, Volume = volume }, token)`(재생을 시작했는지 `bool` 로 돌려줌) |
+| `PlaySeamlessLoopAsync(vp, raw, url, token)` · `StopSeamlessLoop(vp)` | 씬에 `MediaPlaylist` 를 두고 `CrossfadeSeconds = 0`, `PlayAsync(new[] { path }, new MediaOpenOptions { Muted = true }, true, token)` · `Stop()`. RawImage에는 `Output` 을 넣음(`targetTexture` 를 비웠으면 매 프레임 다시 넣음) |
+| `ReleaseOrphanedRenderTextures()` | 필요 없음. 재생기가 텍스처를 만들고 닫거나 파괴할 때 해제함 |
+| `UIManager.SetVideo` | 그대로 씀. 안에서 `MediaPlayer`·`MediaRawImage` 를 붙임. 그림은 `setting.size` 에 맞춰 늘어나므로(옛 VideoPlayer처럼 비율을 맞추지 않음) `size` 를 영상 비율과 같게 둠. 텍스처는 영상 원본 해상도라 작은 칸에 4K 영상을 넣어도 VRAM은 4K만큼 씀. 소리는 대상의 AudioSource가 아니라 재생기가 직접 냄. 첫 그림 전·열기 실패 때는 빈 기본 텍스처(`Texture2D.blackTexture`)로 RawImage를 켜 둠. `fileName` 의 `.webm`→`.mp4` 자동 대체는 없음 |
+
+- 씬·프리팹(`GameLifetimeScope` 등)에 붙어 있던 `VideoManager` 컴포넌트는 Missing Script가 되므로 지웁니다.
+- AVPro Video와 함께 쓰는 파일에서는 `MediaPlayer`·`MediaPlaylist` 이름이 겹치므로 `using MediaPlayer = HuliacDev.Video.MediaPlayer;` 처럼 별칭을 씁니다.
+- `VideoPlayer.errorReceived` 대신 `MediaPlayer.Events` 의 `MediaEventType.Error` 를 구독합니다. 끝남은 `FinishedPlaying`, 반복은 `Looped` 입니다.
 
 ## 외부 API 호출 로깅 (wavespeed, GPT 등)
 

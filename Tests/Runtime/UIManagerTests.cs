@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
@@ -10,6 +11,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 using HuliacDev.Data;
 using HuliacDev.UI;
+using HuliacDev.Video;
 
 namespace HuliacDev.Tests
 {
@@ -505,5 +507,39 @@ namespace HuliacDev.Tests
         {
             typeof(UIManager).GetField("_soundManager", Nonpublic).SetValue(uiManager, soundManager);
         }
+
+        /// <summary>
+        /// SetVideo는 대상에 MediaPlayer·MediaRawImage를 붙여 영상을 재생하고, RawImage에 재생기 그림을 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SetVideo는_MediaPlayer로_영상을_재생한다() => UniTask.ToCoroutine(async () =>
+        {
+            // 프레임을 넘기므로 주입 없이 만든 UIManager의 의존성 누락 안내가 한 번 나옴.
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            GameObject target = new GameObject("VideoTarget");
+            _spawned.Add(target);
+            VideoSetting setting = new VideoSetting
+            {
+                name = "IntroVideo",
+                fileName = Path.Combine(MediaPlayerTests.GetMediaFolder(), "frame_index_h264.mp4"),
+                size = new Vector2(128f, 64f),
+            };
+
+            _uiManager.SetVideo(target, setting);
+
+            Assert.IsTrue(target.TryGetComponent(out MediaPlayer player), "MediaPlayer를 붙이지 않음");
+            Assert.IsTrue(target.TryGetComponent(out MediaRawImage display), "MediaRawImage를 붙이지 않음");
+            Assert.IsTrue(target.TryGetComponent(out RawImage rawImage), "RawImage를 붙이지 않음");
+            Assert.AreEqual(player, display.Player);
+            Assert.AreEqual(new Vector2(128f, 64f), rawImage.rectTransform.sizeDelta);
+
+            await UniTask.Yield(PlayerLoopTiming.PostLateUpdate);
+            Assert.IsTrue(rawImage.enabled, "그림이 없는 동안 RawImage가 꺼짐");
+
+            await UniTask.WaitUntil(() => player.State.CurrentValue == MediaState.Playing).AwaitWithRealtimeTimeout(10f, "재생하지 않음");
+            // 그림이 없는 동안은 기본 텍스처가 들어 있으므로, 재생기 텍스처로 바뀔 때까지 기다림.
+            await UniTask.WaitUntil(() => player.Texture && ReferenceEquals(rawImage.texture, player.Texture)).AwaitWithRealtimeTimeout(10f, "RawImage에 재생기 그림이 없음");
+            Assert.IsTrue(rawImage.enabled);
+        });
     }
 }

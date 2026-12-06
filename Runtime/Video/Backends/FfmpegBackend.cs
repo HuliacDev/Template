@@ -16,7 +16,7 @@ namespace HuliacDev.Video
     /// 재생을 시작하거나 탐색이 끝나면 소리가 들릴 때까지의 지연만큼 그림을 멈춰 두어 첫 소리를 버리지 않음.
     /// </para>
     /// </summary>
-    internal sealed class FfmpegBackend : IMovieBackend
+    internal sealed class FfmpegBackend : IMediaBackend
     {
         private const string ShaderResourcePath = "HuliacDev/YuvToRgba";
         private const string SemiplanarKeyword = "HV_SEMIPLANAR";
@@ -28,7 +28,7 @@ namespace HuliacDev.Video
         // 프레임 경계에서 고르면 영상과 화면의 주사율이 같을 때(60fps 영상, 60Hz 화면) 프레임 시간의 작은 흔들림에도
         // 한 번은 같은 프레임, 다음엔 두 프레임 뒤를 골라 그림이 건너뜀.
         private const double FrameRounding = 0.5;
-        private const string AudioHostName = "MovieAudio";
+        private const string AudioHostName = "MediaAudio";
 
         private static readonly int PlaneUId = Shader.PropertyToID("_PlaneU");
         private static readonly int PlaneVId = Shader.PropertyToID("_PlaneV");
@@ -39,7 +39,7 @@ namespace HuliacDev.Video
         private static readonly int UvScaleId = Shader.PropertyToID("_HvUvScale");
         private static Shader _shader;
 
-        private readonly IMovieBackendListener _listener;
+        private readonly IMediaBackendListener _listener;
         private readonly Transform _parent;
         private readonly Texture2D[] _planes = new Texture2D[MaxPlanes];
         private readonly IntPtr[] _views = new IntPtr[MaxPlanes];
@@ -55,7 +55,7 @@ namespace HuliacDev.Video
         private AudioClip _silence;
         // 사용자 AudioSource의 원래 클립(닫을 때 되돌림)
         private AudioClip _userClip;
-        private MovieInfo _info;
+        private MediaInfo _info;
         // 재생 위치(초). 재생 중이면 매 프레임 늘어남
         private double _time;
         private double _duration;
@@ -81,14 +81,14 @@ namespace HuliacDev.Video
         /// <summary>
         /// 백엔드를 만듦. 영상은 Open에서 엶. AudioSource를 받지 않으면 소리를 낼 오브젝트를 parent 아래에 만듦.
         /// </summary>
-        public FfmpegBackend(Transform parent, IMovieBackendListener listener)
+        public FfmpegBackend(Transform parent, IMediaBackendListener listener)
         {
             _parent = parent;
             _listener = listener;
             _renderEvent = FfmpegNative.HV_GetRenderEventFunc();
         }
 
-        public MovieBackendKind Kind => MovieBackendKind.Ffmpeg;
+        public MediaBackendKind Kind => MediaBackendKind.Ffmpeg;
 
         public bool IsPrepared => _isPrepared;
 
@@ -96,11 +96,11 @@ namespace HuliacDev.Video
 
         public bool IsSeeking => _isSeeking;
 
-        public MovieInfo Info => _info;
+        public MediaInfo Info => _info;
 
         public Texture Texture => _isPrepared ? _output : null;
 
-        public MovieTextureLayout TextureLayout => new MovieTextureLayout(MoviePixelFormat.Rgba, false, _native.HasAlpha != 0);
+        public MediaTextureLayout TextureLayout => new MediaTextureLayout(MediaPixelFormat.Rgba, false, _native.HasAlpha != 0);
 
         public long TextureFrame
         {
@@ -116,7 +116,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 네이티브에서 파일 열기를 시작함. 결과는 Update에서 확인함.
         /// </summary>
-        public void Open(string path, MovieOpenOptions options)
+        public void Open(string path, MediaOpenOptions options)
         {
             _isLooping = options.Loop;
             _volume = Mathf.Clamp01(options.Volume);
@@ -280,7 +280,7 @@ namespace HuliacDev.Video
             _isDisposed = true;
             _isPrepared = false;
             // 오디오 스레드가 닫은 영상을 읽지 않게 먼저 끊음(닫은 번호를 읽어도 무음).
-            if (_audioOutput) _audioOutput.MovieId = 0;
+            if (_audioOutput) _audioOutput.MediaId = 0;
             for (int i = 0; i < MaxPlanes; i++)
             {
                 if (_planes[i]) UnityEngine.Object.Destroy(_planes[i]);
@@ -322,7 +322,7 @@ namespace HuliacDev.Video
             if (_native.PlaneCount == 0)
             {
                 FfmpegNative.HV_GetInfo(_id, out _native);
-                _info = new MovieInfo(_native.Duration, _native.FrameRate, _native.FrameCount, _native.Width, _native.Height, _native.HasAudio != 0);
+                _info = new MediaInfo(_native.Duration, _native.FrameRate, _native.FrameCount, _native.Width, _native.Height, _native.HasAudio != 0);
                 _duration = _native.FrameRate > 0d ? _native.FrameCount / _native.FrameRate : _native.Duration;
             }
 
@@ -451,7 +451,7 @@ namespace HuliacDev.Video
         private void CreateOutput()
         {
             _output = new RenderTexture(_native.Width, _native.Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            _output.name = "MovieFrame";
+            _output.name = "MediaFrame";
             _output.hideFlags = HideFlags.HideAndDontSave;
             _output.Create();
 
@@ -562,9 +562,9 @@ namespace HuliacDev.Video
 
             _audioSource = source;
             _audioOutput = source.gameObject.AddComponent<FfmpegAudioOutput>();
-            _audioOutput.MovieId = _id;
+            _audioOutput.MediaId = _id;
             // 필터가 불리도록 무음 클립을 반복 재생함. 길이는 1초.
-            _silence = AudioClip.Create("MovieAudioSilence", sampleRate, channels, sampleRate, false);
+            _silence = AudioClip.Create("MediaAudioSilence", sampleRate, channels, sampleRate, false);
             _silence.hideFlags = HideFlags.HideAndDontSave;
             source.clip = _silence;
             source.loop = true;
@@ -639,7 +639,7 @@ namespace HuliacDev.Video
             _isSeeking = false;
             _isPlaying = false;
             // 오류 뒤에는 Update가 시계를 넘기지 않으므로 소리를 바로 멈춤.
-            if (_audioOutput) _audioOutput.MovieId = 0;
+            if (_audioOutput) _audioOutput.MediaId = 0;
             _listener.OnBackendError(this, message);
         }
     }

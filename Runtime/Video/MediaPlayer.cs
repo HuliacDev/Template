@@ -13,12 +13,12 @@ namespace HuliacDev.Video
 {
     /// <summary>
     /// 영상 하나를 열고 재생·탐색하는 컴포넌트. 실제 디코딩은 백엔드(Unity VideoPlayer, FFmpeg)가 맡고, 화면에는 출력 컴포넌트
-    /// (MovieRawImage, MovieToMaterial, MovieToRenderTexture)가 Texture를 가져가 그림.
+    /// (MediaRawImage, MediaToMaterial, MediaToRenderTexture)가 Texture를 가져가 그림.
     /// <para>
     /// CurrentFrame·CurrentTime은 디코더 시계가 아니라 지금 Texture에 올라와 있는 그림 기준이고, 탐색도 그 그림이 올라온 때 끝난 것으로 봄.
     /// </para>
     /// </summary>
-    public sealed class MoviePlayer : MonoBehaviour, IMovieBackendListener
+    public sealed class MediaPlayer : MonoBehaviour, IMediaBackendListener
     {
         private const float SeekTimeoutSeconds = 5f;
         // 외부 시계와 이보다 멀면 탐색으로 맞춤(초).
@@ -30,10 +30,10 @@ namespace HuliacDev.Video
         // Unity VideoPlayer 백엔드는 부하가 크면 텍스처 내용이 탐색 완료 알림보다 늦게 바뀌어, 프레임을 읽기 전에 이만큼 기다림(초).
         private const float UnityTextureCatchUpSeconds = 0.2f;
 
-        private readonly Subject<MovieEvent> _events = new Subject<MovieEvent>();
-        private readonly ReactiveProperty<MovieState> _state = new ReactiveProperty<MovieState>(MovieState.Closed);
-        private ILogger<MoviePlayer> _logger;
-        private IMovieBackend _backend;
+        private readonly Subject<MediaEvent> _events = new Subject<MediaEvent>();
+        private readonly ReactiveProperty<MediaState> _state = new ReactiveProperty<MediaState>(MediaState.Closed);
+        private ILogger<MediaPlayer> _logger;
+        private IMediaBackend _backend;
         private string _openedPath;
         private string _lastError;
         private double _measuredFrameRate;
@@ -71,7 +71,7 @@ namespace HuliacDev.Video
         /// VContainer 의존성 주입. 로거 할당. 주입 없이 만든 재생기도 로그 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MoviePlayer> logger)
+        public void Construct(ILogger<MediaPlayer> logger)
         {
             _logger = logger;
         }
@@ -79,12 +79,12 @@ namespace HuliacDev.Video
         /// <summary>
         /// 상태. Closed → Opening → Ready → Playing ⇄ Paused → Finished, 실패하면 Error.
         /// </summary>
-        public ReadOnlyReactiveProperty<MovieState> State => _state;
+        public ReadOnlyReactiveProperty<MediaState> State => _state;
 
         /// <summary>
         /// 재생기 알림(준비, 시작, 첫 그림, 끝남, 반복, 탐색, 오류 등).
         /// </summary>
-        public Observable<MovieEvent> Events => _events;
+        public Observable<MediaEvent> Events => _events;
 
         /// <summary>
         /// 열고 있는 파일의 전체 경로. 열지 않았으면 null.
@@ -99,7 +99,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 쓰는 백엔드. 열지 않았으면 Auto.
         /// </summary>
-        public MovieBackendKind ActiveBackend => _backend != null ? _backend.Kind : MovieBackendKind.Auto;
+        public MediaBackendKind ActiveBackend => _backend != null ? _backend.Kind : MediaBackendKind.Auto;
 
         public bool IsPrepared => _isPrepared;
 
@@ -107,7 +107,7 @@ namespace HuliacDev.Video
 
         public bool IsSeeking => _backend != null && _backend.IsSeeking;
 
-        public MovieInfo Info => _backend != null ? _backend.Info : default;
+        public MediaInfo Info => _backend != null ? _backend.Info : default;
 
         /// <summary>
         /// 지금 보이는 그림의 RGBA 텍스처. 첫 그림이 올라오기 전에는 null. 영상을 닫으면 파괴될 수 있으므로 오래 들고 있지 말 것.
@@ -117,7 +117,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// Texture를 그릴 때 알아야 할 배치(위아래 뒤집힘, 알파 유무).
         /// </summary>
-        public MovieTextureLayout TextureLayout => _backend != null ? _backend.TextureLayout : default;
+        public MediaTextureLayout TextureLayout => _backend != null ? _backend.TextureLayout : default;
 
         /// <summary>
         /// 지금 보이는 그림의 프레임 번호. 첫 그림 전에는 -1.
@@ -145,7 +145,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 통계(올라온 그림 수, 건너뛴 프레임 수, 최근 초당 그림 수).
         /// </summary>
-        public MovieStatistics Statistics => new MovieStatistics(_presentedFrames, _skippedFrames, _measuredFrameRate);
+        public MediaStatistics Statistics => new MediaStatistics(_presentedFrames, _skippedFrames, _measuredFrameRate);
 
         /// <summary>
         /// 끝에서 처음으로 돌아갈지. 열기 전에 바꾸면 다음에 열 때 적용됨.
@@ -208,7 +208,7 @@ namespace HuliacDev.Video
         /// options의 Loop·Volume·Muted가 IsLooping·Volume·IsMuted를 덮어씀.
         /// </para>
         /// </summary>
-        public async UniTask<bool> OpenAsync(string path, MovieOpenOptions options, CancellationToken cancellationToken)
+        public async UniTask<bool> OpenAsync(string path, MediaOpenOptions options, CancellationToken cancellationToken)
         {
             if (_isDestroyed || cancellationToken.IsCancellationRequested) return false;
 
@@ -216,7 +216,7 @@ namespace HuliacDev.Video
             bool bumped = CloseCore();
             // Closing·상태 알림 구독자가 그 사이에 다른 영상을 열었으면(실패했어도) 그 결과를 살리고 이 열기는 그만둠.
             if (_openVersion != (bumped ? before + 1 : before)) return false;
-            if (options == null) options = new MovieOpenOptions();
+            if (options == null) options = new MediaOpenOptions();
             ResetStatistics();
             _lastError = null;
 
@@ -232,7 +232,7 @@ namespace HuliacDev.Video
             _isLooping = options.Loop;
             _volume = Mathf.Clamp01(options.Volume);
             _isMuted = options.Muted;
-            _state.Value = MovieState.Opening;
+            _state.Value = MediaState.Opening;
             // Opening 상태 구독자가 닫거나 다른 영상을 열었으면 백엔드를 만들지 않음.
             if (version != _openVersion) return false;
             _backend = CreateBackend(options.Backend);
@@ -243,7 +243,7 @@ namespace HuliacDev.Video
             if (!isOpened)
             {
                 // 백엔드 오류로 끝났으면 상태(Error)와 사유는 두고 백엔드만 놓음.
-                IMovieBackend failed = ReleaseBackend();
+                IMediaBackend failed = ReleaseBackend();
                 if (failed != null) failed.Dispose();
                 return false;
             }
@@ -272,7 +272,7 @@ namespace HuliacDev.Video
                 if (_openVersion == _closingVersion) return false;
 
                 // 백엔드를 만들기 전(Opening 상태 알림 중)에 닫으면 그 열기를 그만두게 함.
-                bool isOpening = _state.Value == MovieState.Opening;
+                bool isOpening = _state.Value == MediaState.Opening;
                 if (isOpening)
                 {
                     _openVersion++;
@@ -280,7 +280,7 @@ namespace HuliacDev.Video
                 }
 
                 // 열린 영상이 없으면 그 밖의 버전은 그대로 둠.
-                if (isOpening || _state.Value == MovieState.Error) _state.Value = MovieState.Closed;
+                if (isOpening || _state.Value == MediaState.Error) _state.Value = MediaState.Closed;
                 return isOpening;
             }
 
@@ -289,10 +289,10 @@ namespace HuliacDev.Video
             int previousClosing = _closingVersion;
             _closingVersion = version;
             // 알림 구독자가 다시 Close·OpenAsync를 불러도 같은 백엔드를 두 번 닫지 않게, 먼저 떼어 낸 뒤 알림을 보냄.
-            IMovieBackend backend = ReleaseBackend();
+            IMediaBackend backend = ReleaseBackend();
             try
             {
-                _events.OnNext(new MovieEvent(MovieEventType.Closing));
+                _events.OnNext(new MediaEvent(MediaEventType.Closing));
             }
             finally
             {
@@ -304,7 +304,7 @@ namespace HuliacDev.Video
                 {
                     _closingVersion = previousClosing;
                     // 알림 중에 새 영상을 열었으면(실패했어도) 그 상태를 덮어쓰지 않음.
-                    if (version == _openVersion) _state.Value = MovieState.Closed;
+                    if (version == _openVersion) _state.Value = MediaState.Closed;
                 }
             }
 
@@ -318,16 +318,16 @@ namespace HuliacDev.Video
         {
             if (!_isPrepared) return;
 
-            MovieState previous = _state.Value;
-            if (previous == MovieState.Finished)
+            MediaState previous = _state.Value;
+            if (previous == MediaState.Finished)
             {
                 _isStatisticsResync = _lastTextureFrame != 0;
                 _backend.SeekToFrame(0);
             }
 
             _backend.Play();
-            _state.Value = MovieState.Playing;
-            _events.OnNext(new MovieEvent(previous == MovieState.Paused ? MovieEventType.Unpaused : MovieEventType.Started));
+            _state.Value = MediaState.Playing;
+            _events.OnNext(new MediaEvent(previous == MediaState.Paused ? MediaEventType.Unpaused : MediaEventType.Started));
         }
 
         /// <summary>
@@ -335,11 +335,11 @@ namespace HuliacDev.Video
         /// </summary>
         public void Pause()
         {
-            if (!_isPrepared || _state.Value != MovieState.Playing) return;
+            if (!_isPrepared || _state.Value != MediaState.Playing) return;
 
             _backend.Pause();
-            _state.Value = MovieState.Paused;
-            _events.OnNext(new MovieEvent(MovieEventType.Paused));
+            _state.Value = MediaState.Paused;
+            _events.OnNext(new MediaEvent(MediaEventType.Paused));
         }
 
         /// <summary>
@@ -355,7 +355,7 @@ namespace HuliacDev.Video
             _isStatisticsResync |= _lastTextureFrame != 0 || _backend.IsSeeking;
             _backend.Pause();
             _backend.SeekToFrame(0);
-            _state.Value = MovieState.Ready;
+            _state.Value = MediaState.Ready;
         }
 
         /// <summary>
@@ -383,14 +383,14 @@ namespace HuliacDev.Video
             long target = Math.Clamp(frame, 0L, last);
             int version = _openVersion;
             int seekVersion = ++_seekVersion;
-            _events.OnNext(new MovieEvent(MovieEventType.StartedSeeking));
+            _events.OnNext(new MediaEvent(MediaEventType.StartedSeeking));
             // 알림 구독자가 닫거나 다른 탐색을 시작했으면 이 탐색은 하지 않음.
             if (version != _openVersion || seekVersion != _seekVersion || _backend == null) return false;
 
             _isStatisticsResync = true;
             _backend.SeekToFrame(target);
             // 끝난 영상을 옮기면 Play가 처음으로 되감지 않고 옮긴 곳부터 재생하게 멈춤 상태로 바꿈.
-            if (_state.Value == MovieState.Finished) _state.Value = MovieState.Paused;
+            if (_state.Value == MediaState.Finished) _state.Value = MediaState.Paused;
 
             float elapsed = 0f;
             try
@@ -399,7 +399,7 @@ namespace HuliacDev.Video
                 {
                     if (elapsed >= SeekTimeoutSeconds)
                     {
-                        if (_logger != null) _logger.ZLogWarning($"[MoviePlayer] Seek to frame {target} timed out after {SeekTimeoutSeconds}s: {_openedPath}");
+                        if (_logger != null) _logger.ZLogWarning($"[MediaPlayer] Seek to frame {target} timed out after {SeekTimeoutSeconds}s: {_openedPath}");
                         // 끝나지 않은 탐색이 IsSeeking 을 계속 붙잡지 않게 풂.
                         _backend.CancelSeek();
                         return false;
@@ -415,13 +415,13 @@ namespace HuliacDev.Video
             }
 
             // 기다리는 동안 다른 탐색이 시작됐거나 백엔드 오류가 나면 이 탐색은 실패로 봄.
-            if (version != _openVersion || seekVersion != _seekVersion || _state.Value == MovieState.Error) return false;
+            if (version != _openVersion || seekVersion != _seekVersion || _state.Value == MediaState.Error) return false;
 
             // 탐색 결과 그림의 프레임 번호를 다음 Update보다 먼저 반영해, 완료 직후 읽는 TextureUpdateCount·CurrentFrame이 맞게 함.
             TrackTextureUpdate();
             // 이미 보이던 프레임으로 옮겼으면 그림이 바뀌지 않으므로 여기서 재동기화를 끝냄. 아직 목표 그림이 아니면(늦게 올라옴) 다음 그림에서 끝냄.
             if (_lastTextureFrame == target) _isStatisticsResync = false;
-            _events.OnNext(new MovieEvent(MovieEventType.FinishedSeeking));
+            _events.OnNext(new MediaEvent(MediaEventType.FinishedSeeking));
             return true;
         }
 
@@ -434,7 +434,7 @@ namespace HuliacDev.Video
         {
             if (!await SeekToFrameAsync(frame, cancellationToken)) return null;
 
-            if (ActiveBackend == MovieBackendKind.UnityVideo)
+            if (ActiveBackend == MediaBackendKind.UnityVideo)
             {
                 int version = _openVersion;
                 int seekVersion = _seekVersion;
@@ -485,7 +485,7 @@ namespace HuliacDev.Video
                 if (request.hasError || _isDestroyed) return null;
 
                 Texture2D frame = new Texture2D(width, height, TextureFormat.RGBA32, false);
-                frame.name = "MovieFrame";
+                frame.name = "MediaFrame";
                 frame.LoadRawTextureData(request.GetData<byte>());
                 frame.Apply(false);
                 return frame;
@@ -497,7 +497,7 @@ namespace HuliacDev.Video
             catch (Exception e)
             {
                 // UniTask는 읽기 오류(hasError)를 예외로 알림.
-                if (_logger != null) _logger.ZLogWarning($"[MoviePlayer] Frame readback failed: {e.Message}");
+                if (_logger != null) _logger.ZLogWarning($"[MediaPlayer] Frame readback failed: {e.Message}");
                 return null;
             }
             finally
@@ -517,7 +517,7 @@ namespace HuliacDev.Video
         /// </summary>
         public void SyncToTime(double targetTime)
         {
-            if (!_isPrepared || _state.Value != MovieState.Playing || _backend.IsSeeking || _isSyncSeeking) return;
+            if (!_isPrepared || _state.Value != MediaState.Playing || _backend.IsSeeking || _isSyncSeeking) return;
 
             double duration = Info.Duration;
             double frameRate = Info.FrameRate;
@@ -631,7 +631,7 @@ namespace HuliacDev.Video
         /// </summary>
         private void UpdateMeasuredFrameRate()
         {
-            if (_state.Value != MovieState.Playing)
+            if (_state.Value != MediaState.Playing)
             {
                 _measuredFrameRate = 0d;
                 _statisticsWindowSeconds = 0d;
@@ -679,7 +679,7 @@ namespace HuliacDev.Video
             if (_hasFirstFrame) return;
 
             _hasFirstFrame = true;
-            _events.OnNext(new MovieEvent(MovieEventType.FirstFrameReady));
+            _events.OnNext(new MediaEvent(MediaEventType.FirstFrameReady));
         }
 
         /// <summary>
@@ -694,7 +694,7 @@ namespace HuliacDev.Video
                 return;
             }
 
-            if (_state.Value != MovieState.Playing) return;
+            if (_state.Value != MediaState.Playing) return;
 
             _presentedFrames++;
             _statisticsWindowFrames++;
@@ -709,7 +709,7 @@ namespace HuliacDev.Video
             float elapsed = 0f;
             try
             {
-                while (version == _openVersion && !_isPrepared && _state.Value == MovieState.Opening)
+                while (version == _openVersion && !_isPrepared && _state.Value == MediaState.Opening)
                 {
                     if (elapsed >= timeoutSeconds)
                     {
@@ -718,7 +718,7 @@ namespace HuliacDev.Video
                         string path = _openedPath;
                         _openVersion++;
                         _seekVersion++;
-                        IMovieBackend timedOut = ReleaseBackend();
+                        IMediaBackend timedOut = ReleaseBackend();
                         try
                         {
                             if (timedOut != null) timedOut.Dispose();
@@ -738,7 +738,7 @@ namespace HuliacDev.Video
             catch (OperationCanceledException)
             {
                 // 백엔드 오류로 이미 Error면 상태와 사유를 두고, 백엔드는 OpenAsync가 놓음.
-                if (version == _openVersion && _state.Value != MovieState.Error) Close();
+                if (version == _openVersion && _state.Value != MediaState.Error) Close();
                 return false;
             }
 
@@ -748,9 +748,9 @@ namespace HuliacDev.Video
         /// <summary>
         /// 백엔드를 떼어 내고 열린 영상 정보를 지움. 백엔드를 Dispose하지는 않고 돌려줌(없으면 null). 상태는 바꾸지 않음.
         /// </summary>
-        private IMovieBackend ReleaseBackend()
+        private IMediaBackend ReleaseBackend()
         {
-            IMovieBackend backend = _backend;
+            IMediaBackend backend = _backend;
             _backend = null;
             _openedPath = null;
             _isPrepared = false;
@@ -768,15 +768,15 @@ namespace HuliacDev.Video
         /// 요청한 백엔드를 만듦. Auto·Ffmpeg는 네이티브 DLL을 쓸 수 있으면 FFmpeg 백엔드, 아니면 Unity VideoPlayer.
         /// Ffmpeg를 골랐는데 쓸 수 없으면 이유를 경고로 남김.
         /// </summary>
-        private IMovieBackend CreateBackend(MovieBackendKind kind)
+        private IMediaBackend CreateBackend(MediaBackendKind kind)
         {
-            if (kind != MovieBackendKind.UnityVideo)
+            if (kind != MediaBackendKind.UnityVideo)
             {
                 if (FfmpegNative.IsAvailable) return new FfmpegBackend(transform, this);
 
-                if (kind == MovieBackendKind.Ffmpeg && _logger != null)
+                if (kind == MediaBackendKind.Ffmpeg && _logger != null)
                 {
-                    _logger.ZLogWarning($"[MoviePlayer] FFmpeg backend is not available ({FfmpegNative.UnavailableReason}); using Unity VideoPlayer: {_openedPath}");
+                    _logger.ZLogWarning($"[MediaPlayer] FFmpeg backend is not available ({FfmpegNative.UnavailableReason}); using Unity VideoPlayer: {_openedPath}");
                 }
             }
 
@@ -807,53 +807,53 @@ namespace HuliacDev.Video
         private void Fail(string message)
         {
             _lastError = message;
-            _state.Value = MovieState.Error;
-            if (_logger != null) _logger.ZLogError($"[MoviePlayer] {message}");
-            _events.OnNext(new MovieEvent(MovieEventType.Error, message));
+            _state.Value = MediaState.Error;
+            if (_logger != null) _logger.ZLogError($"[MediaPlayer] {message}");
+            _events.OnNext(new MediaEvent(MediaEventType.Error, message));
         }
 
         /// <summary>
         /// 백엔드 준비가 끝나면 정보·준비 알림을 보냄.
         /// </summary>
-        void IMovieBackendListener.OnBackendPrepared(IMovieBackend source)
+        void IMediaBackendListener.OnBackendPrepared(IMediaBackend source)
         {
-            if (!ReferenceEquals(source, _backend) || _state.Value == MovieState.Error) return;
+            if (!ReferenceEquals(source, _backend) || _state.Value == MediaState.Error) return;
 
             int version = _openVersion;
             _isPrepared = true;
-            _state.Value = MovieState.Ready;
+            _state.Value = MediaState.Ready;
             // 앞 알림(상태 포함)의 구독자가 닫거나 다시 열었으면 뒤 알림은 보내지 않음.
             if (version != _openVersion) return;
-            _events.OnNext(new MovieEvent(MovieEventType.MetaDataReady));
-            if (version == _openVersion) _events.OnNext(new MovieEvent(MovieEventType.ReadyToPlay));
+            _events.OnNext(new MediaEvent(MediaEventType.MetaDataReady));
+            if (version == _openVersion) _events.OnNext(new MediaEvent(MediaEventType.ReadyToPlay));
         }
 
         /// <summary>
         /// 반복하지 않는 영상이 끝나면 끝남 상태로 바꿈.
         /// </summary>
-        void IMovieBackendListener.OnBackendFinished(IMovieBackend source)
+        void IMediaBackendListener.OnBackendFinished(IMediaBackend source)
         {
-            if (!ReferenceEquals(source, _backend) || _state.Value == MovieState.Error) return;
+            if (!ReferenceEquals(source, _backend) || _state.Value == MediaState.Error) return;
 
             int version = _openVersion;
-            _state.Value = MovieState.Finished;
-            if (version == _openVersion) _events.OnNext(new MovieEvent(MovieEventType.FinishedPlaying));
+            _state.Value = MediaState.Finished;
+            if (version == _openVersion) _events.OnNext(new MediaEvent(MediaEventType.FinishedPlaying));
         }
 
         /// <summary>
         /// 반복 영상이 처음으로 돌아갔음을 알림.
         /// </summary>
-        void IMovieBackendListener.OnBackendLooped(IMovieBackend source)
+        void IMediaBackendListener.OnBackendLooped(IMediaBackend source)
         {
-            if (!ReferenceEquals(source, _backend) || _state.Value == MovieState.Error) return;
+            if (!ReferenceEquals(source, _backend) || _state.Value == MediaState.Error) return;
 
-            _events.OnNext(new MovieEvent(MovieEventType.Looped));
+            _events.OnNext(new MediaEvent(MediaEventType.Looped));
         }
 
         /// <summary>
         /// 백엔드 오류를 오류 상태와 알림으로 바꿈. 오류 뒤에는 Play·탐색을 받지 않음(다시 열어야 함).
         /// </summary>
-        void IMovieBackendListener.OnBackendError(IMovieBackend source, string message)
+        void IMediaBackendListener.OnBackendError(IMediaBackend source, string message)
         {
             if (!ReferenceEquals(source, _backend)) return;
 

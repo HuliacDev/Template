@@ -13,7 +13,7 @@ using UnityEngine.AddressableAssets;
 using UnityEngine.Networking;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.UI;
-using UnityEngine.Video;
+using HuliacDev.Video;
 using VContainer;
 using HuliacDev.Data;
 using HuliacDev.Utils;
@@ -52,7 +52,7 @@ namespace HuliacDev.UI
             new Dictionary<string, Task<Sprite>>();
 
         private ILogger<UIManager> _logger;
-        private VideoManager _videoManager;
+        private ILogger<MediaPlayer> _mediaPlayerLogger;
         private AppSettingsProvider _settingsProvider;
         private SoundManager _soundManager;
 
@@ -64,17 +64,17 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// VContainer 의존성 주입.
-        /// 로거, 비디오 매니저 및 설정 제공자 할당.
+        /// 로거(SetVideo가 붙이는 MediaPlayer용 포함)와 설정 제공자 할당.
         /// SoundManager는 씬에 없을 수 있는 선택 매니저이므로 IObjectResolver를 통해
         /// ResolveOrDefault로 조회함 — 등록되어 있지 않으면 예외 없이 null이 되고,
         /// 버튼 클릭 시 사운드 재생만 건너뜀(<see cref="OnButtonClicked"/> 참고).
         /// </summary>
         [Inject]
-        public void Construct(ILogger<UIManager> logger, VideoManager videoManager, AppSettingsProvider settingsProvider,
+        public void Construct(ILogger<UIManager> logger, ILogger<MediaPlayer> mediaPlayerLogger, AppSettingsProvider settingsProvider,
             IObjectResolver resolver)
         {
             _logger = logger;
-            _videoManager = videoManager;
+            _mediaPlayerLogger = mediaPlayerLogger;
             _settingsProvider = settingsProvider;
             _soundManager = resolver.ResolveOrDefault<SoundManager>();
         }
@@ -606,7 +606,10 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 비디오 UI 요소의 렌더 텍스처를 연결하고 재생을 준비함.
+        /// 대상에 RawImage·MediaPlayer·MediaRawImage를 붙이고(이미 있으면 그대로 씀) setting.fileName 영상을 열어 재생함.
+        /// 경로는 StreamingAssets 기준 상대 경로이고, 소리는 setting.volume으로 재생기가 직접 냄. 반복하지 않음.
+        /// 그림은 setting.size(RectTransform)에 맞춰 늘려 보이므로(비율을 맞추지 않음) size를 영상 비율과 같게 둘 것.
+        /// 첫 그림 전이나 열지 못했을 때는 빈 기본 텍스처(Texture2D.blackTexture)로 RawImage(버튼이면 클릭)를 켜 둠.
         /// </summary>
         public void SetVideo(GameObject target, VideoSetting setting)
         {
@@ -622,28 +625,28 @@ namespace HuliacDev.UI
                 return;
             }
 
-            if (!_videoManager)
-            {
-                if (_logger != null) _logger.ZLogWarning($"[UIManager] VideoManager is not present in the scene. Cannot set video: {setting.name}");
-                return;
-            }
-
             target.name = setting.name;
 
             if (!TryGetOrAddGraphic(target, IsInteractive(target), out RawImage rawImage)) return;
-            if (!target.TryGetComponent(out VideoPlayer vp)) vp = target.AddComponent<VideoPlayer>();
-            if (!target.TryGetComponent(out AudioSource audioSource)) audioSource = target.AddComponent<AudioSource>();
+            if (!target.TryGetComponent(out MediaPlayer player))
+            {
+                player = target.AddComponent<MediaPlayer>();
+                if (_mediaPlayerLogger != null) player.Construct(_mediaPlayerLogger);
+            }
+
+            if (!target.TryGetComponent(out MediaRawImage display))
+            {
+                display = target.AddComponent<MediaRawImage>();
+                // 첫 그림 전·열기 실패 때 RawImage가 꺼지면 버튼 대상이 클릭을 받지 못하므로 빈 기본 텍스처로 켜 둠.
+                display.DefaultTexture = Texture2D.blackTexture;
+            }
+
+            display.Player = player;
 
             ApplyTransform(rawImage.rectTransform, setting);
 
-            Vector2Int size = new Vector2Int((int)setting.size.x, (int)setting.size.y);
-            _videoManager.WireRawImageAndRenderTexture(vp, rawImage, size);
-
-            string url = _videoManager.ResolvePlayableUrl(setting.fileName);
-
-            _videoManager
-                .PrepareAndPlayAsync(vp, url, audioSource, setting.volume, this.GetCancellationTokenOnDestroy())
-                .Forget();
+            MediaOpenOptions options = new MediaOpenOptions { Volume = Mathf.Clamp01(setting.volume), AutoPlay = true };
+            player.OpenAsync(setting.fileName, options, this.GetCancellationTokenOnDestroy()).Forget();
         }
 
         #endregion

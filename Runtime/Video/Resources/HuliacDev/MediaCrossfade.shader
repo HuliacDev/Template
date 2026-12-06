@@ -1,6 +1,6 @@
-// MoviePlaylist 가 두 영상의 그림을 섞어 출력 RenderTexture에 그리는 셰이더. Graphics.Blit 으로만 씀.
+// MediaPlaylist 가 두 영상의 그림을 섞어 출력 RenderTexture에 그리는 셰이더. Graphics.Blit 으로만 씀.
 // _MainTex(지금 영상)와 _NextTex(다음 영상)를 _Blend(0~1)로 섞고, _Flip 의 x·y 가 1이면 각 텍스처를 위아래 뒤집어 읽는다.
-Shader "Hidden/HuliacDev/Video/MovieCrossfade"
+Shader "Hidden/HuliacDev/Video/MediaCrossfade"
 {
     Properties
     {

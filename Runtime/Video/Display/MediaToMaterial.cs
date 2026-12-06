@@ -6,24 +6,24 @@ using ZLogger;
 namespace HuliacDev.Video
 {
     /// <summary>
-    /// MoviePlayer의 텍스처를 Renderer 머티리얼의 텍스처 속성에 넣는 컴포넌트. MaterialPropertyBlock을 써서 머티리얼 에셋을 복제·수정하지 않음.
+    /// MediaPlayer의 텍스처를 Renderer 머티리얼의 텍스처 속성에 넣는 컴포넌트. MaterialPropertyBlock을 써서 머티리얼 에셋을 복제·수정하지 않음.
     /// <para>
     /// 위아래가 뒤집힌 텍스처는 같은 이름의 _ST(배율·오프셋) 속성으로 바로잡으므로, 셰이더가 TRANSFORM_TEX를 써야 함.
     /// 텍스처 속성 이름의 기본값은 URP Lit·Unlit의 _BaseMap. Built-in 셰이더는 _MainTex로 바꿀 것.
     /// </para>
     /// </summary>
-    public sealed class MovieToMaterial : MonoBehaviour
+    public sealed class MediaToMaterial : MonoBehaviour
     {
         private static readonly Vector4 NormalSt = new Vector4(1f, 1f, 0f, 0f);
         private static readonly Vector4 FlippedSt = new Vector4(1f, -1f, 0f, 1f);
 
-        [SerializeField] private MoviePlayer player;
+        [SerializeField] private MediaPlayer player;
         [SerializeField] private Renderer targetRenderer;
         [SerializeField] private Texture defaultTexture;
         [SerializeField] private string texturePropertyName = "_BaseMap";
         [SerializeField] private int materialIndex;
 
-        private ILogger<MovieToMaterial> _logger;
+        private ILogger<MediaToMaterial> _logger;
         private MaterialPropertyBlock _block;
         private Texture _appliedTexture;
         private int _textureId;
@@ -35,7 +35,7 @@ namespace HuliacDev.Video
         /// VContainer 의존성 주입. 로거 할당.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MovieToMaterial> logger)
+        public void Construct(ILogger<MediaToMaterial> logger)
         {
             _logger = logger;
         }
@@ -43,7 +43,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 보여 줄 재생기. 코드에서 바꿔도 됨.
         /// </summary>
-        public MoviePlayer Player
+        public MediaPlayer Player
         {
             get => player;
             set => player = value;
@@ -59,7 +59,7 @@ namespace HuliacDev.Video
             _textureStId = Shader.PropertyToID(Cysharp.Text.ZString.Concat(texturePropertyName, "_ST"));
             if (!targetRenderer && _logger != null)
             {
-                _logger.ZLogWarning($"[MovieToMaterial] targetRenderer is not assigned on {name}. The movie will not be shown.");
+                _logger.ZLogWarning($"[MediaToMaterial] targetRenderer is not assigned on {name}. The movie will not be shown.");
             }
         }
 

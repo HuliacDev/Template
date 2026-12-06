@@ -16,15 +16,15 @@ namespace HuliacDev.Video
     {
         private long _framesRead;
         // 오디오 스레드가 읽으므로 volatile. 0이면 무음
-        private volatile int _movieId;
+        private volatile int _mediaId;
 
         /// <summary>
         /// 소리를 꺼낼 네이티브 영상 번호. 0이면 무음.
         /// </summary>
-        public int MovieId
+        public int MediaId
         {
-            get => _movieId;
-            set => _movieId = value;
+            get => _mediaId;
+            set => _mediaId = value;
         }
 
         /// <summary>
@@ -37,7 +37,7 @@ namespace HuliacDev.Video
         /// </summary>
         private void OnAudioFilterRead(float[] data, int channels)
         {
-            int id = _movieId;
+            int id = _mediaId;
             if (id <= 0 || channels <= 0)
             {
                 Array.Clear(data, 0, data.Length);
