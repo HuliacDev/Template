@@ -13,14 +13,14 @@ namespace HuliacDev.Video
     /// <summary>
     /// 영상 여러 개를 차례로(반복 가능) 재생하고, 바뀔 때 크로스페이드하는 컴포넌트. 그림은 Output(RenderTexture)에 그림.
     /// <para>
-    /// 자식으로 MoviePlayer 두 개를 만들어 번갈아 씀. 지금 영상을 재생하는 동안 다음 영상을 첫 그림에서 멈춘 채 열어 두었다가,
+    /// 자식으로 MediaPlayer 두 개를 만들어 번갈아 씀. 지금 영상을 재생하는 동안 다음 영상을 첫 그림에서 멈춘 채 열어 두었다가,
     /// 끝나기 CrossfadeSeconds 전에(0이면 끝나는 순간) 재생하며 그림과 소리를 섞어 넘어가므로 바뀌는 곳에서 멈칫하지 않음.
     /// 영상 하나를 반복할 때도 같은 방식이라, 반복 지점의 멈칫 없이 이어짐.
     /// </para>
     /// </summary>
-    public sealed class MoviePlaylist : MonoBehaviour
+    public sealed class MediaPlaylist : MonoBehaviour
     {
-        private const string ShaderResourcePath = "HuliacDev/MovieCrossfade";
+        private const string ShaderResourcePath = "HuliacDev/MediaCrossfade";
         // Unity VideoPlayer 백엔드는 텍스처 내용이 새 그림 알림보다 늦게 바뀔 수 있어 그 뒤로도 이만큼 더 그림(초).
         private const float UnityExtraCopySeconds = 0.2f;
 
@@ -34,13 +34,13 @@ namespace HuliacDev.Video
         [Tooltip("다음 영상으로 넘어갈 때 그림과 소리를 섞는 시간(초). 0이면 끝나는 순간 바로 바꿈.")]
         [SerializeField, Min(0f)] private float crossfadeSeconds = 0.5f;
 
-        private readonly MoviePlayer[] _players = new MoviePlayer[2];
+        private readonly MediaPlayer[] _players = new MediaPlayer[2];
         private readonly Subject<int> _itemStarted = new Subject<int>();
         private readonly Subject<Unit> _finished = new Subject<Unit>();
-        private ILogger<MoviePlaylist> _logger;
-        private ILogger<MoviePlayer> _playerLogger;
+        private ILogger<MediaPlaylist> _logger;
+        private ILogger<MediaPlayer> _playerLogger;
         private string[] _paths;
-        private MovieOpenOptions _options;
+        private MediaOpenOptions _options;
         private CancellationTokenSource _cts;
         private Material _material;
         private RenderTexture _ownedTexture;
@@ -58,7 +58,7 @@ namespace HuliacDev.Video
         /// VContainer 의존성 주입. 로거를 받아 자식 재생기에도 넘김. 주입 없이 만든 재생 목록도 로그 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MoviePlaylist> logger, ILogger<MoviePlayer> playerLogger)
+        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger)
         {
             _logger = logger;
             _playerLogger = playerLogger;
@@ -101,7 +101,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 화면의 주인인 재생기(크로스페이드 중에는 끝나 가는 쪽). 재생하지 않으면 null.
         /// </summary>
-        public MoviePlayer CurrentPlayer => _isPlaying ? _players[_active] : null;
+        public MediaPlayer CurrentPlayer => _isPlaying ? _players[_active] : null;
 
         /// <summary>
         /// 목록을 재생 중인지(마지막 영상이 끝났거나 Stop하면 false).
@@ -116,12 +116,12 @@ namespace HuliacDev.Video
         /// <summary>
         /// paths 를 차례로 재생함. 첫 영상(열 수 있는 첫 항목)이 열려 재생을 시작하면 true, 하나도 열지 못하거나 취소되면 false.
         /// <para>
-        /// 경로는 MoviePlayer.OpenAsync와 같음(상대 경로는 StreamingAssets 기준). 열지 못한 항목은 경고를 남기고 건너뜀.
+        /// 경로는 MediaPlayer.OpenAsync와 같음(상대 경로는 StreamingAssets 기준). 열지 못한 항목은 경고를 남기고 건너뜀.
         /// options의 Backend·Volume·Muted·OpenTimeoutSeconds만 쓰고, Loop·AutoPlay·AudioSource는 쓰지 않음(재생기마다 소리를 직접 냄).
         /// loop가 true면 끝에서 처음으로 돌아가 계속 재생함. 재생 중이던 목록은 먼저 멈춤.
         /// </para>
         /// </summary>
-        public async UniTask<bool> PlayAsync(IReadOnlyList<string> paths, MovieOpenOptions options, bool loop, CancellationToken cancellationToken)
+        public async UniTask<bool> PlayAsync(IReadOnlyList<string> paths, MediaOpenOptions options, bool loop, CancellationToken cancellationToken)
         {
             Stop();
             if (_isDestroyed || paths == null || paths.Count == 0 || cancellationToken.IsCancellationRequested) return false;
@@ -140,7 +140,7 @@ namespace HuliacDev.Video
             if (_cts != cts) return false;
             if (token.IsCancellationRequested || first < 0)
             {
-                if (!token.IsCancellationRequested && _logger != null) _logger.ZLogWarning($"[MoviePlaylist] No playable item in the list ({_paths.Length} items).");
+                if (!token.IsCancellationRequested && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item in the list ({_paths.Length} items).");
                 Stop();
                 return false;
             }
@@ -192,14 +192,14 @@ namespace HuliacDev.Video
         {
             if (!_isPlaying) return;
 
-            MoviePlayer current = _players[_active];
+            MediaPlayer current = _players[_active];
             Texture source = current.Texture;
             if (!source) return;
 
             int updateCount = current.TextureUpdateCount;
             if (updateCount != _copiedUpdateCount)
             {
-                _extraCopySeconds = current.ActiveBackend == MovieBackendKind.UnityVideo ? UnityExtraCopySeconds : 0f;
+                _extraCopySeconds = current.ActiveBackend == MediaBackendKind.UnityVideo ? UnityExtraCopySeconds : 0f;
             }
             else if (_extraCopySeconds > 0f)
             {
@@ -213,7 +213,7 @@ namespace HuliacDev.Video
             RenderTexture destination = GetDestination(source.width, source.height);
             if (!destination || !EnsureMaterial()) return;
 
-            MoviePlayer next = _players[1 - _active];
+            MediaPlayer next = _players[1 - _active];
             Texture nextSource = _isFading ? next.Texture : null;
             bool hasNext = nextSource;
             _copiedUpdateCount = updateCount;
@@ -253,8 +253,8 @@ namespace HuliacDev.Video
             {
                 while (!token.IsCancellationRequested)
                 {
-                    MoviePlayer current = _players[_active];
-                    MoviePlayer next = _players[1 - _active];
+                    MediaPlayer current = _players[_active];
+                    MediaPlayer next = _players[1 - _active];
                     int nextItem = await OpenItemAsync(next, _currentItem + 1, _isLooping, token);
                     if (token.IsCancellationRequested) return;
 
@@ -262,7 +262,7 @@ namespace HuliacDev.Video
                     if (nextItem < 0)
                     {
                         // 반복하지 않는 목록의 마지막 영상이 끝남. 마지막 그림은 Output과 재생기에 남겨 둠.
-                        if (_isLooping && _logger != null) _logger.ZLogWarning($"[MoviePlaylist] No playable item left in the looping list ({_paths.Length} items).");
+                        if (_isLooping && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item left in the looping list ({_paths.Length} items).");
                         _isPlaying = false;
                         _finished.OnNext(Unit.Default);
                         return;
@@ -287,15 +287,15 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 영상이 넘어갈 때가 될 때까지 기다림. 다음 영상이 있으면 남은 시간이 섞는 시간 이하가 되거나 끝났을 때, 없으면 끝났을 때.
         /// </summary>
-        private async UniTask WaitForSwitchPointAsync(MoviePlayer current, bool hasNext, CancellationToken token)
+        private async UniTask WaitForSwitchPointAsync(MediaPlayer current, bool hasNext, CancellationToken token)
         {
             while (true)
             {
-                MovieState state = current.State.CurrentValue;
+                MediaState state = current.State.CurrentValue;
                 // 오류·닫힘은 끝난 것으로 보고 넘어감(재생 중 파일 오류 등).
-                if (state == MovieState.Finished || state == MovieState.Error || state == MovieState.Closed) return;
+                if (state == MediaState.Finished || state == MediaState.Error || state == MediaState.Closed) return;
 
-                if (hasNext && crossfadeSeconds > 0f && state == MovieState.Playing)
+                if (hasNext && crossfadeSeconds > 0f && state == MediaState.Playing)
                 {
                     double remaining = current.Info.Duration - current.CurrentTime;
                     if (remaining <= crossfadeSeconds) return;
@@ -308,7 +308,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 다음 영상을 재생하고 섞는 시간 동안 그림과 소리를 넘긴 뒤, 다음 영상을 지금 영상으로 바꿈.
         /// </summary>
-        private async UniTask CrossfadeAsync(MoviePlayer current, MoviePlayer next, int nextItem, CancellationToken token)
+        private async UniTask CrossfadeAsync(MediaPlayer current, MediaPlayer next, int nextItem, CancellationToken token)
         {
             float volume = _options.Volume;
             float duration = crossfadeSeconds;
@@ -345,7 +345,7 @@ namespace HuliacDev.Video
         /// start 항목부터 열 수 있는 첫 항목을 player로 열어(첫 그림에서 멈춤) 그 번호를 돌려줌. wrap이면 끝에서 처음으로 돌아가 찾음.
         /// 열 수 있는 항목이 없거나 취소되면 -1.
         /// </summary>
-        private async UniTask<int> OpenItemAsync(MoviePlayer player, int start, bool wrap, CancellationToken token)
+        private async UniTask<int> OpenItemAsync(MediaPlayer player, int start, bool wrap, CancellationToken token)
         {
             for (int attempt = 0; attempt < _paths.Length; attempt++)
             {
@@ -360,7 +360,7 @@ namespace HuliacDev.Video
                 if (token.IsCancellationRequested) return -1;
                 if (isOpened) return index;
 
-                if (_logger != null) _logger.ZLogWarning($"[MoviePlaylist] Skipping item {index} ({_paths[index]}): {player.LastError}");
+                if (_logger != null) _logger.ZLogWarning($"[MediaPlaylist] Skipping item {index} ({_paths[index]}): {player.LastError}");
             }
 
             return -1;
@@ -375,9 +375,9 @@ namespace HuliacDev.Video
             {
                 if (_players[i]) continue;
 
-                GameObject go = new GameObject(i == 0 ? "MoviePlaylistPlayerA" : "MoviePlaylistPlayerB");
+                GameObject go = new GameObject(i == 0 ? "MediaPlaylistPlayerA" : "MediaPlaylistPlayerB");
                 go.transform.SetParent(transform, false);
-                MoviePlayer player = go.AddComponent<MoviePlayer>();
+                MediaPlayer player = go.AddComponent<MediaPlayer>();
                 if (_playerLogger != null) player.Construct(_playerLogger);
                 _players[i] = player;
             }
@@ -393,12 +393,12 @@ namespace HuliacDev.Video
             Shader shader = Resources.Load<Shader>(ShaderResourcePath);
             if (!shader)
             {
-                if (_logger != null) _logger.ZLogError($"[MoviePlaylist] Shader not found: Resources/{ShaderResourcePath}");
+                if (_logger != null) _logger.ZLogError($"[MediaPlaylist] Shader not found: Resources/{ShaderResourcePath}");
                 return false;
             }
 
             _material = new Material(shader);
-            _material.name = "MoviePlaylistCrossfade";
+            _material.name = "MediaPlaylistCrossfade";
             return true;
         }
 
@@ -416,7 +416,7 @@ namespace HuliacDev.Video
 
             // 영상 복사만 하고 깊이 테스트가 없으므로 깊이 버퍼 없이 만듦.
             _ownedTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
-            _ownedTexture.name = "MoviePlaylist";
+            _ownedTexture.name = "MediaPlaylist";
             _ownedTexture.Create();
             return _ownedTexture;
         }
@@ -436,11 +436,11 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 목록이 쓰는 열기 옵션만 옮긴 새 옵션(반복·자동 재생·AudioSource 없음).
         /// </summary>
-        private static MovieOpenOptions CopyOptions(MovieOpenOptions source)
+        private static MediaOpenOptions CopyOptions(MediaOpenOptions source)
         {
-            if (source == null) return new MovieOpenOptions();
+            if (source == null) return new MediaOpenOptions();
 
-            return new MovieOpenOptions
+            return new MediaOpenOptions
             {
                 OpenTimeoutSeconds = source.OpenTimeoutSeconds,
                 Volume = source.Volume,

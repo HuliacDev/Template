@@ -14,12 +14,12 @@ using Object = UnityEngine.Object;
 namespace HuliacDev.Tests
 {
     /// <summary>
-    /// MoviePlaylist가 영상을 차례로·반복 재생하고 크로스페이드하는지 FFmpeg 백엔드로 검증.
+    /// MediaPlaylist가 영상을 차례로·반복 재생하고 크로스페이드하는지 FFmpeg 백엔드로 검증.
     /// <para>
     /// 시험 영상은 Tests/Runtime/Media~/make-test-media.sh 로 만든 프레임 번호 그림(128×64, 30fps, 3초)이다.
     /// </para>
     /// </summary>
-    public class MoviePlaylistTests
+    public class MediaPlaylistTests
     {
         private const string FirstFile = "frame_index_h264.mp4";
         private const string SecondFile = "frame_index_hevc.mp4";
@@ -27,7 +27,7 @@ namespace HuliacDev.Tests
 
         private readonly List<int> _started = new List<int>();
         private GameObject _go;
-        private MoviePlaylist _playlist;
+        private MediaPlaylist _playlist;
         private IDisposable _subscription;
         private int _savedTargetFrameRate;
         private int _savedVSyncCount;
@@ -46,8 +46,8 @@ namespace HuliacDev.Tests
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             _started.Clear();
-            _go = new GameObject("MoviePlaylistTests");
-            _playlist = _go.AddComponent<MoviePlaylist>();
+            _go = new GameObject("MediaPlaylistTests");
+            _playlist = _go.AddComponent<MediaPlaylist>();
             _subscription = _playlist.ItemStarted.Subscribe(index => _started.Add(index));
         }
 
@@ -90,17 +90,17 @@ namespace HuliacDev.Tests
         {
             _playlist.CrossfadeSeconds = 0.5f;
             Assert.IsTrue(await PlayAsync(false, FirstFile, SecondFile));
-            MoviePlayer first = _playlist.CurrentPlayer;
+            MediaPlayer first = _playlist.CurrentPlayer;
 
             await UniTask.WaitUntil(() => _playlist.IsFading).AwaitWithRealtimeTimeout(WaitSeconds, "크로스페이드를 시작하지 않음");
             Assert.AreEqual(2, _started.Count, "크로스페이드에서 다음 영상을 시작하지 않음");
-            Assert.AreEqual(MovieState.Playing, first.State.CurrentValue, "크로스페이드 중에 앞 영상이 멈춤");
+            Assert.AreEqual(MediaState.Playing, first.State.CurrentValue, "크로스페이드 중에 앞 영상이 멈춤");
 
             await UniTask.WaitUntil(() => !_playlist.IsFading).AwaitWithRealtimeTimeout(WaitSeconds, "크로스페이드가 끝나지 않음");
             Assert.AreEqual(1, _playlist.CurrentIndex);
             Assert.AreNotEqual(first, _playlist.CurrentPlayer, "재생기를 바꾸지 않음");
-            Assert.AreEqual(MovieState.Playing, _playlist.CurrentPlayer.State.CurrentValue);
-            Assert.AreEqual(MovieState.Closed, first.State.CurrentValue, "앞 영상의 재생기를 닫지 않음");
+            Assert.AreEqual(MediaState.Playing, _playlist.CurrentPlayer.State.CurrentValue);
+            Assert.AreEqual(MediaState.Closed, first.State.CurrentValue, "앞 영상의 재생기를 닫지 않음");
         });
 
         /// <summary>
@@ -111,14 +111,14 @@ namespace HuliacDev.Tests
         {
             _playlist.CrossfadeSeconds = 0f;
             Assert.IsTrue(await PlayAsync(true, FirstFile));
-            MoviePlayer first = _playlist.CurrentPlayer;
+            MediaPlayer first = _playlist.CurrentPlayer;
 
             await UniTask.WaitUntil(() => _started.Count >= 2).AwaitWithRealtimeTimeout(WaitSeconds, "반복하지 않음");
             await UniTask.DelayFrame(2);
             CollectionAssert.AreEqual(new[] { 0, 0 }, _started);
             Assert.AreEqual(0, _playlist.CurrentIndex);
             Assert.AreNotEqual(first, _playlist.CurrentPlayer, "재생기를 번갈아 쓰지 않음");
-            Assert.LessOrEqual(MoviePlayerTests.ReadFrameIndex(_playlist.Output), 10, "반복한 뒤 Output이 처음 그림이 아님");
+            Assert.LessOrEqual(MediaPlayerTests.ReadFrameIndex(_playlist.Output), 10, "반복한 뒤 Output이 처음 그림이 아님");
         });
 
         /// <summary>
@@ -216,7 +216,7 @@ namespace HuliacDev.Tests
             await UniTask.DelayFrame(2);
             CollectionAssert.AreEqual(new[] { 1 }, _started);
             Assert.AreEqual(1, _playlist.CurrentIndex);
-            Assert.AreEqual(MovieState.Playing, _playlist.CurrentPlayer.State.CurrentValue);
+            Assert.AreEqual(MediaState.Playing, _playlist.CurrentPlayer.State.CurrentValue);
         });
 
         /// <summary>
@@ -224,11 +224,11 @@ namespace HuliacDev.Tests
         /// </summary>
         private void AssertPlayersClosed()
         {
-            MoviePlayer[] players = _go.GetComponentsInChildren<MoviePlayer>();
+            MediaPlayer[] players = _go.GetComponentsInChildren<MediaPlayer>();
             Assert.AreEqual(2, players.Length, "재생기가 두 개가 아님");
-            foreach (MoviePlayer player in players)
+            foreach (MediaPlayer player in players)
             {
-                Assert.AreEqual(MovieState.Closed, player.State.CurrentValue, $"{player.name} 이 닫히지 않음");
+                Assert.AreEqual(MediaState.Closed, player.State.CurrentValue, $"{player.name} 이 닫히지 않음");
             }
         }
 
@@ -243,8 +243,8 @@ namespace HuliacDev.Tests
         private UniTask<bool> PlayAsync(bool loop, CancellationToken cancellationToken, params string[] files)
         {
             string[] paths = new string[files.Length];
-            for (int i = 0; i < files.Length; i++) paths[i] = Path.Combine(MoviePlayerTests.GetMediaFolder(), files[i]);
-            MovieOpenOptions options = new MovieOpenOptions { Backend = MovieBackendKind.Ffmpeg, Muted = true };
+            for (int i = 0; i < files.Length; i++) paths[i] = Path.Combine(MediaPlayerTests.GetMediaFolder(), files[i]);
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = true };
             return _playlist.PlayAsync(paths, options, loop, cancellationToken).AwaitWithRealtimeTimeout(WaitSeconds);
         }
     }

@@ -10,7 +10,7 @@ namespace HuliacDev.Video
     /// VideoPlayer는 재생기 아래 자식 오브젝트에 만들고 APIOnly로 써서 RenderTexture 복사 없이 VideoPlayer.texture를 그대로 내보냄.
     /// </para>
     /// </summary>
-    internal sealed class UnityVideoBackend : IMovieBackend
+    internal sealed class UnityVideoBackend : IMediaBackend
     {
         private const string HostObjectName = "UnityVideoBackend";
         // seekCompleted 뒤 새 그림 알림(frameReady)이 오지 않을 때(같은 프레임으로 탐색 등) 끝난 것으로 볼 때까지 기다릴 시간(초).
@@ -20,7 +20,7 @@ namespace HuliacDev.Video
         // 4K 긴 GOP 영상처럼 느린 탐색을 끊고 겹쳐 보내지 않게 넉넉히 두되, 재생기의 탐색 시간 제한(5초)보다는 짧게 둠.
         private const float PlayerSeekTimeoutSeconds = 3f;
 
-        private readonly IMovieBackendListener _listener;
+        private readonly IMediaBackendListener _listener;
         private readonly GameObject _host;
         private readonly VideoPlayer _player;
         private readonly VideoPlayer.EventHandler _onPrepared;
@@ -29,7 +29,7 @@ namespace HuliacDev.Video
         private readonly VideoPlayer.ErrorEventHandler _onError;
         private readonly VideoPlayer.FrameReadyEventHandler _onFrameReady;
         private AudioSource _audioSource;
-        private MovieInfo _info;
+        private MediaInfo _info;
         // 텍스처에 실제로 올라온 마지막 프레임 번호(frameReady). VideoPlayer.frame은 탐색 목표로 먼저 바뀌므로 쓰지 않음.
         private long _readyFrame = -1;
         // 마지막으로 요청받은 탐색 목표
@@ -54,7 +54,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// parent 아래에 VideoPlayer를 가진 자식 오브젝트를 만들고 이벤트를 연결함.
         /// </summary>
-        public UnityVideoBackend(Transform parent, IMovieBackendListener listener)
+        public UnityVideoBackend(Transform parent, IMediaBackendListener listener)
         {
             _listener = listener;
             _host = new GameObject(HostObjectName);
@@ -80,7 +80,7 @@ namespace HuliacDev.Video
             _player.frameReady += _onFrameReady;
         }
 
-        public MovieBackendKind Kind => MovieBackendKind.UnityVideo;
+        public MediaBackendKind Kind => MediaBackendKind.UnityVideo;
 
         public bool IsPrepared => _isPrepared;
 
@@ -88,19 +88,19 @@ namespace HuliacDev.Video
 
         public bool IsSeeking => _isSeeking;
 
-        public MovieInfo Info => _info;
+        public MediaInfo Info => _info;
 
         public Texture Texture => _isPrepared && _player ? _player.texture : null;
 
         // APIOnly 텍스처도 Unity 텍스처 좌표 기준으로 바로 서 있음(D3D11에서 확인).
-        public MovieTextureLayout TextureLayout => new MovieTextureLayout(MoviePixelFormat.Rgba, false, false);
+        public MediaTextureLayout TextureLayout => new MediaTextureLayout(MediaPixelFormat.Rgba, false, false);
 
         public long TextureFrame => _isPrepared && _player && _player.texture ? _readyFrame : -1;
 
         /// <summary>
         /// 파일 경로를 file URI로 바꿔 VideoPlayer 준비를 시작함.
         /// </summary>
-        public void Open(string path, MovieOpenOptions options)
+        public void Open(string path, MediaOpenOptions options)
         {
             // file URI로 바꾸면 한글·공백이 %XX로 바뀌므로 절대 경로를 그대로 넘김.
             _player.url = path;
@@ -322,7 +322,7 @@ namespace HuliacDev.Video
         /// </summary>
         private void HandlePrepared(VideoPlayer source)
         {
-            _info = new MovieInfo(
+            _info = new MediaInfo(
                 source.length,
                 source.frameRate,
                 (long)source.frameCount,

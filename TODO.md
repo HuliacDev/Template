@@ -6,14 +6,15 @@
 
 ## 진행 중
 
-- [ ] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계(공통 API + Unity 백엔드)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 오디오(`Auto` 를 FFmpeg로)는 26.12.6-3, 3단계 HAP 경로는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계는 26.12.6-5, `MoviePlaylist` 는 26.12.6-6. 남은 것: `VideoManager` `[Obsolete]`(`UIManager` 의 영상 설정을 `MoviePlayer` 로 옮긴 뒤, 사용자 결정 필요). 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때) — 담당: Claude / 검증: Antigravity
 
 ## 할 일
 
+- [ ] 영상 재생기 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때), 4K HAP·Unity 백엔드 섞기·여러 PC 동기화 실기 확인
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06
 - [x] 원격 제어 프로그램으로는 `M` 키로 커서가 보이게 됐는지 알기 어려워, 누를 때마다 화면 위쪽에 `Mouse cursor SHOWN`·`HIDDEN` 을 2초 동안 표시하고 로그에 남김 — 완료: 2026-12-03 (#91)
 - [x] PC 예약 종료를 패키지 밖(Huliac Remote)에서 관리하게 되어 `ShutdownScheduler`·`BeforeShutdownEvent`·`QuitReason.ShutdownScheduler`·종료 스케줄 편집 도구(`Tools~/ShutdownScheduleEditor`, `Tools > Build Shutdown Scheduler Exe`)를 지우고 `Build > Windows Build` 를 다시 메뉴 하나로 합침 — 완료: 2026-12-03 (#89)
 - [x] 무음 배경 영상을 반복 지점의 멈칫 없이 이어 재생하는 기능(재생기 두 개를 번갈아 쓰는 `SeamlessVideoLoop`)을 패키지에 넣고 `VideoManager.PlaySeamlessLoopAsync` 한 번으로 쓰게 함 — 완료: 2026-11-24 (#87)

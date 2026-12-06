@@ -18,7 +18,7 @@ namespace HuliacDev.Tests
     /// 시험 영상은 Tests/Runtime/Media~/make-test-media.sh 로 만든 프레임 번호 그림(128×64, 30fps, 90프레임)이다.
     /// </para>
     /// </summary>
-    public class MoviePlayerFeatureTests
+    public class MediaPlayerFeatureTests
     {
         private const string H264File = "frame_index_h264.mp4";
         private const string AlphaFile = "frame_index_vp9_alpha.webm";
@@ -32,7 +32,7 @@ namespace HuliacDev.Tests
         private const int TransparentX = 104;
 
         private GameObject _go;
-        private MoviePlayer _player;
+        private MediaPlayer _player;
         private int _savedTargetFrameRate;
         private int _savedVSyncCount;
 
@@ -49,8 +49,8 @@ namespace HuliacDev.Tests
 
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
-            _go = new GameObject("MoviePlayerFeatureTests");
-            _player = _go.AddComponent<MoviePlayer>();
+            _go = new GameObject("MediaPlayerFeatureTests");
+            _player = _go.AddComponent<MediaPlayer>();
         }
 
         /// <summary>
@@ -76,7 +76,7 @@ namespace HuliacDev.Tests
             _player.Play();
             // 초당 그림 수는 1초 구간마다 정해지므로 두 번째 구간까지 기다림(첫 구간은 시작 지연이 섞임).
             await UniTask.Delay(TimeSpan.FromSeconds(2.2), DelayType.Realtime);
-            MovieStatistics played = _player.Statistics;
+            MediaStatistics played = _player.Statistics;
             Assert.Greater(played.PresentedFrames, 40, "2.2초 동안 올라온 그림이 너무 적음");
             Assert.That(played.MeasuredFrameRate, Is.InRange(20d, 40d), "30fps 영상의 초당 그림 수가 다름");
 
@@ -106,7 +106,7 @@ namespace HuliacDev.Tests
             {
                 Assert.AreEqual(VideoWidth, frame.width);
                 Assert.AreEqual(VideoHeight, frame.height);
-                Assert.AreEqual(37, MoviePlayerTests.DecodeFrameIndex(frame), "추출한 그림의 프레임 번호가 다름");
+                Assert.AreEqual(37, MediaPlayerTests.DecodeFrameIndex(frame), "추출한 그림의 프레임 번호가 다름");
                 Assert.Greater(frame.GetPixel(AlwaysBlackColumnX, VideoHeight - 4).grayscale, 0.5f, "위쪽 줄이 흰색이 아님(뒤집힘)");
                 Assert.Less(frame.GetPixel(AlwaysBlackColumnX, 4).grayscale, 0.5f, "아래쪽 줄이 흰색임(뒤집힘)");
             }
@@ -129,7 +129,7 @@ namespace HuliacDev.Tests
             Assert.IsNotNull(frame, "읽은 그림이 없음");
             try
             {
-                Assert.AreEqual(20, MoviePlayerTests.DecodeFrameIndex(frame));
+                Assert.AreEqual(20, MediaPlayerTests.DecodeFrameIndex(frame));
                 Assert.Greater(frame.GetPixel(OpaqueX, VideoHeight / 2).a, 0.9f, "불투명해야 할 왼쪽이 투명함");
                 Assert.Less(frame.GetPixel(TransparentX, VideoHeight / 2).a, 0.1f, "투명해야 할 오른쪽이 불투명함");
             }
@@ -175,7 +175,7 @@ namespace HuliacDev.Tests
             int seeks = 0;
             using IDisposable subscription = _player.Events.Subscribe(e =>
             {
-                if (e.Type == MovieEventType.StartedSeeking) seeks++;
+                if (e.Type == MediaEventType.StartedSeeking) seeks++;
             });
             _player.Play();
             float start = Time.realtimeSinceStartup;
@@ -212,8 +212,8 @@ namespace HuliacDev.Tests
         /// </summary>
         private UniTask<bool> OpenAsync(string file, bool loop)
         {
-            MovieOpenOptions options = new MovieOpenOptions { Backend = MovieBackendKind.Ffmpeg, Muted = true, Loop = loop };
-            string path = Path.Combine(MoviePlayerTests.GetMediaFolder(), file);
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = true, Loop = loop };
+            string path = Path.Combine(MediaPlayerTests.GetMediaFolder(), file);
             return _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
         }
     }

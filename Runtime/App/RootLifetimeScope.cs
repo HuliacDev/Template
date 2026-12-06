@@ -158,7 +158,6 @@ namespace HuliacDev.App
             RegisterIfPresentInScene<FadeManager>(builder);
             RegisterIfPresentInScene<UIManager>(builder);
             RegisterIfPresentInScene<SoundManager>(builder);
-            RegisterIfPresentInScene<VideoManager>(builder);
             RegisterIfPresentInScene<ArduinoManager>(builder);
             RegisterIfPresentInScene<ApiManagerBase>(builder);
             RegisterIfPresentInScene<InactivityTimer>(builder);

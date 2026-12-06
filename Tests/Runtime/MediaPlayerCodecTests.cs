@@ -16,7 +16,7 @@ namespace HuliacDev.Tests
     /// 알파가 있는 영상은 왼쪽 64픽셀만 불투명하고 오른쪽은 투명하다.
     /// </para>
     /// </summary>
-    public class MoviePlayerCodecTests
+    public class MediaPlayerCodecTests
     {
         private const float WaitSeconds = 10f;
         private const int VideoWidth = 128;
@@ -51,7 +51,7 @@ namespace HuliacDev.Tests
         };
 
         private GameObject _go;
-        private MoviePlayer _player;
+        private MediaPlayer _player;
         private int _savedTargetFrameRate;
         private int _savedVSyncCount;
 
@@ -68,8 +68,8 @@ namespace HuliacDev.Tests
 
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
-            _go = new GameObject("MoviePlayerCodecTests");
-            _player = _go.AddComponent<MoviePlayer>();
+            _go = new GameObject("MediaPlayerCodecTests");
+            _player = _go.AddComponent<MediaPlayer>();
         }
 
         /// <summary>
@@ -91,7 +91,7 @@ namespace HuliacDev.Tests
         {
             Assert.IsTrue(await OpenAsync(file), _player.LastError);
 
-            Assert.AreEqual(MovieBackendKind.Ffmpeg, _player.ActiveBackend);
+            Assert.AreEqual(MediaBackendKind.Ffmpeg, _player.ActiveBackend);
             Assert.AreEqual(VideoWidth, _player.Info.Width);
             Assert.AreEqual(VideoHeight, _player.Info.Height);
             Assert.AreEqual(FrameCount, _player.Info.FrameCount);
@@ -100,7 +100,7 @@ namespace HuliacDev.Tests
             {
                 Assert.IsTrue(await _player.SeekToFrameAsync(target, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), $"{target} 탐색이 끝나지 않음");
                 Assert.AreEqual(target, _player.CurrentFrame);
-                Assert.AreEqual(target, MoviePlayerTests.ReadFrameIndex(_player.Texture), $"{target} 탐색 뒤 보이는 그림이 다름");
+                Assert.AreEqual(target, MediaPlayerTests.ReadFrameIndex(_player.Texture), $"{target} 탐색 뒤 보이는 그림이 다름");
             }
         });
 
@@ -117,7 +117,7 @@ namespace HuliacDev.Tests
             Texture texture = _player.Texture;
             RenderTexture rt = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
             Graphics.Blit(texture, rt);
-            Texture2D pixels = MoviePlayerTests.ReadPixels(rt);
+            Texture2D pixels = MediaPlayerTests.ReadPixels(rt);
             RenderTexture.ReleaseTemporary(rt);
             try
             {
@@ -136,8 +136,8 @@ namespace HuliacDev.Tests
         /// </summary>
         private UniTask<bool> OpenAsync(string file)
         {
-            MovieOpenOptions options = new MovieOpenOptions { Backend = MovieBackendKind.Ffmpeg, Muted = true };
-            string path = Path.Combine(MoviePlayerTests.GetMediaFolder(), file);
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = true };
+            string path = Path.Combine(MediaPlayerTests.GetMediaFolder(), file);
             return _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
         }
     }

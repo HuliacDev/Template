@@ -18,7 +18,7 @@ namespace HuliacDev.Tests
     /// 소리가 실제로 들리는지는 확인할 수 없어, 오디오 스레드의 필터가 네이티브에서 꺼낸 소리 프레임 수로 본다.
     /// </para>
     /// </summary>
-    public class MoviePlayerAudioTests
+    public class MediaPlayerAudioTests
     {
         private const float WaitSeconds = 10f;
         // 꺼냈다고 볼 소리 양(48kHz 기준 0.1초)
@@ -34,7 +34,7 @@ namespace HuliacDev.Tests
         private GameObject _go;
         private GameObject _listenerGo;
         private GameObject _sourceGo;
-        private MoviePlayer _player;
+        private MediaPlayer _player;
         private int _savedTargetFrameRate;
         private int _savedVSyncCount;
 
@@ -53,9 +53,9 @@ namespace HuliacDev.Tests
 
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
-            if (!Object.FindObjectOfType<AudioListener>()) _listenerGo = new GameObject("MoviePlayerAudioTestsListener", typeof(AudioListener));
-            _go = new GameObject("MoviePlayerAudioTests");
-            _player = _go.AddComponent<MoviePlayer>();
+            if (!Object.FindObjectOfType<AudioListener>()) _listenerGo = new GameObject("MediaPlayerAudioTestsListener", typeof(AudioListener));
+            _go = new GameObject("MediaPlayerAudioTests");
+            _player = _go.AddComponent<MediaPlayer>();
 
             double dspStart = AudioSettings.dspTime;
             float waitStart = Time.realtimeSinceStartup;
@@ -83,7 +83,7 @@ namespace HuliacDev.Tests
         public IEnumerator 소리가_있는_영상은_재생하면_소리를_낸다([ValueSource(nameof(AudioFiles))] string file) => UniTask.ToCoroutine(async () =>
         {
             Assert.IsTrue(await OpenAsync(file, false), _player.LastError);
-            Assert.AreEqual(MovieBackendKind.Ffmpeg, _player.ActiveBackend);
+            Assert.AreEqual(MediaBackendKind.Ffmpeg, _player.ActiveBackend);
             Assert.IsTrue(_player.Info.HasAudio, "소리가 있다고 알리지 않음");
 
             FfmpegAudioOutput output = _go.GetComponentInChildren<FfmpegAudioOutput>();
@@ -185,13 +185,13 @@ namespace HuliacDev.Tests
         [UnityTest]
         public IEnumerator 지정한_AudioSource로_소리를_내고_닫으면_되돌린다() => UniTask.ToCoroutine(async () =>
         {
-            _sourceGo = new GameObject("MoviePlayerAudioTestsSource");
+            _sourceGo = new GameObject("MediaPlayerAudioTestsSource");
             AudioSource source = _sourceGo.AddComponent<AudioSource>();
-            AudioClip original = AudioClip.Create("MoviePlayerAudioTestsClip", 4800, 1, 48000, false);
+            AudioClip original = AudioClip.Create("MediaPlayerAudioTestsClip", 4800, 1, 48000, false);
             source.clip = original;
             source.loop = false;
-            MovieOpenOptions options = new MovieOpenOptions { Backend = MovieBackendKind.Ffmpeg, AudioSource = source };
-            string path = Path.Combine(MoviePlayerTests.GetMediaFolder(), AudioFiles[0]);
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, AudioSource = source };
+            string path = Path.Combine(MediaPlayerTests.GetMediaFolder(), AudioFiles[0]);
             Assert.IsTrue(await _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), _player.LastError);
 
             FfmpegAudioOutput output = _sourceGo.GetComponent<FfmpegAudioOutput>();
@@ -216,8 +216,8 @@ namespace HuliacDev.Tests
         /// </summary>
         private UniTask<bool> OpenAsync(string file, bool muted)
         {
-            MovieOpenOptions options = new MovieOpenOptions { Backend = MovieBackendKind.Ffmpeg, Muted = muted };
-            string path = Path.Combine(MoviePlayerTests.GetMediaFolder(), file);
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = muted };
+            string path = Path.Combine(MediaPlayerTests.GetMediaFolder(), file);
             return _player.OpenAsync(path, options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
         }
 

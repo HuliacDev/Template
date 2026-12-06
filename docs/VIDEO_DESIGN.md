@@ -2,13 +2,13 @@
 
 전시 앱에서 영상을 다루는 기능을 Template 안의 한 가지 API로 모으기 위한 설계입니다. 단계마다 구현하면서 이 문서를 고쳐 갑니다.
 
-- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3, HAP 경로(3b)는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계 동기화(4a)는 26.12.6-5, `MoviePlaylist`(4b)는 26.12.6-6에 넣음. 남은 것은 `VideoManager` 사용처(`UIManager` 의 영상 설정)를 옮긴 뒤 `[Obsolete]`(2026-12-06)
+- 상태: 1단계(공통 API + `UnityVideoBackend`)는 26.12.6-1, 2단계(네이티브 DLL + FFmpeg 일반 경로, 비디오만)는 26.12.6-2, 3단계 중 오디오(3a)는 26.12.6-3, HAP 경로(3b)는 26.12.6-4, 4단계 중 프레임 추출·재생 통계·외부 시계 동기화(4a)는 26.12.6-5, `MediaPlaylist`(4b)는 26.12.6-6에 넣음. 26.12.6-7에서 옛 `VideoManager`·`SeamlessVideoLoop` 를 지우고 `UIManager.SetVideo` 를 `MediaPlayer` 로 옮겼으며, 이름을 `Movie*` 에서 `Media*` 로 바꿈(2026-12-06)
 - 대상 플랫폼: Windows 스탠드얼론(x64)과 Windows Editor, 그래픽 API는 Direct3D 11
 - 참고: 상용 플레이어 AVPro Video의 **기능 목록과 사용 흐름**만 참고합니다. 그 제품의 코드·DLL은 복사하거나 디컴파일하지 않고, 공개 스펙(HAP)과 오픈소스 라이선스 코드(FFmpeg LGPL 빌드 등)만 씁니다.
 
 ## 왜 만드는가
 
-- 지금 `VideoManager` 는 Unity `VideoPlayer` 를 감싼 것이라 코덱이 OS의 Media Foundation 기본 동작에 묶이고(Windows에서 WebM은 mp4로 바꿔 두어야 했음), 프레임 단위 탐색이 정확하지 않으며, 현재 보이는 그림이 몇 번째 프레임인지 알기 어렵습니다.
+- 옛 `VideoManager` 는 Unity `VideoPlayer` 를 감싼 것이라 코덱이 OS의 Media Foundation 기본 동작에 묶이고(Windows에서 WebM은 mp4로 바꿔 두어야 했음), 프레임 단위 탐색이 정확하지 않으며, 현재 보이는 그림이 몇 번째 프레임인지 알기 어렵습니다.
 - 받는 영상의 코덱이 거의 모든 종류이고, 특히 WebM(VP8·VP9)을 많이 씁니다. OS 코덱에 기대면 현장 PC마다 재생 여부가 달라집니다.
 - 4K·고프레임·정확한 탐색이 필요한 화면은 HAP 코덱이 맞는데, Unity에는 HAP 디코더가 없습니다.
 - 상용 플레이어는 라이선스를 프로젝트마다 관리해야 하고, 쓰는 기능은 그중 일부입니다.
@@ -26,7 +26,7 @@
 | 이벤트 | 메타데이터 준비, 재생 준비, 시작, 첫 프레임 표시, 끝남, 반복됨, 일시 정지·재개, 탐색 시작·완료, 오류, 닫힘 | 자막·텍스트 트랙, 버퍼링·끊김, 해상도 변경, 스트림 관련 |
 | 화면 출력 | RawImage, 머티리얼 속성, RenderTexture로 복사(알파 포함) | IMGUI, 카메라 Far Plane, 메시 직접 적용, 스테레오(VR) |
 | 오디오 | Unity AudioSource로 출력(필요하면 WASAPI 직접 출력) | 360도 공간 음향, 다채널 믹서 |
-| 연속 재생 | 끊김 없는 반복(기존 `SeamlessVideoLoop` 일반화), 재생 목록·크로스페이드 | |
+| 연속 재생 | 끊김 없는 반복(옛 `SeamlessVideoLoop` 일반화), 재생 목록·크로스페이드 | |
 | 기타 | 프레임 한 장 추출(썸네일), 재생 통계(올라온 그림·건너뛴 프레임·초당 그림 수), 외부 시계에 맞추기(여러 PC 동기화) | 스트리밍(HLS·RTSP), WebGL·Android·macOS 백엔드 |
 
 ## 구조
@@ -35,16 +35,16 @@
 
 ```
 Runtime/Video/                     네임스페이스 HuliacDev.Video
-├─ MoviePlayer                     MonoBehaviour. 열기·재생·탐색·이벤트를 내보내는 유일한 공개 진입점
-├─ MovieTypes                      MovieOpenOptions(백엔드 선택, 반복, 자동 재생, 오디오 출력, 열기 시간 제한),
-│                                  MovieInfo · MovieState · MovieEvent · MovieTextureLayout
+├─ MediaPlayer                     MonoBehaviour. 열기·재생·탐색·이벤트를 내보내는 유일한 공개 진입점
+├─ MediaTypes                      MediaOpenOptions(백엔드 선택, 반복, 자동 재생, 오디오 출력, 열기 시간 제한),
+│                                  MediaInfo · MediaState · MediaEvent · MediaTextureLayout
 ├─ Display/
-│  ├─ MovieRawImage                RawImage에 텍스처 적용(위아래 뒤집기는 uvRect로)
-│  ├─ MovieToMaterial              지정한 머티리얼 속성에 텍스처 적용(MaterialPropertyBlock)
-│  └─ MovieToRenderTexture         새 그림이 올라올 때만 RGBA RenderTexture로 복사
-├─ MoviePlaylist                   재생기 두 개로 끊김 없는 반복·크로스페이드(26.12.6-6)
+│  ├─ MediaRawImage                RawImage에 텍스처 적용(위아래 뒤집기는 uvRect로)
+│  ├─ MediaToMaterial              지정한 머티리얼 속성에 텍스처 적용(MaterialPropertyBlock)
+│  └─ MediaToRenderTexture         새 그림이 올라올 때만 RGBA RenderTexture로 복사
+├─ MediaPlaylist                   재생기 두 개로 끊김 없는 반복·크로스페이드(26.12.6-6)
 ├─ Backends/
-│  ├─ IMovieBackend                내부 인터페이스(공개하지 않음)
+│  ├─ IMediaBackend                내부 인터페이스(공개하지 않음)
 │  ├─ UnityVideoBackend            Unity VideoPlayer(APIOnly) 감쌈. 네이티브 DLL 없이 동작
 │  ├─ FfmpegBackend                FFmpeg로 파일을 읽어 코덱에 따라 두 경로로 나눔. 네이티브 DLL 사용. 재생 시계를 맡음
 │  │                                 · (3단계) HAP 계열: 프레임 묶음을 꺼내 직접 풀어 GPU 블록 압축 텍스처로
@@ -55,13 +55,13 @@ Runtime/Plugins/Windows/x86_64/HuliacVideo.dll   빌드한 네이티브 DLL(FFmp
 Native~/                           C++ 소스, FFmpeg 빌드 스크립트·설정. Unity가 가져오지 않는 폴더
 ```
 
-### MoviePlayer 공개 API
+### MediaPlayer 공개 API
 
 ```csharp
-public sealed class MoviePlayer : MonoBehaviour
+public sealed class MediaPlayer : MonoBehaviour
 {
     // 열기·닫기
-    public UniTask<bool> OpenAsync(string path, MovieOpenOptions options, CancellationToken cancellationToken);
+    public UniTask<bool> OpenAsync(string path, MediaOpenOptions options, CancellationToken cancellationToken);
     public void Close();
 
     // 재생 제어
@@ -78,29 +78,29 @@ public sealed class MoviePlayer : MonoBehaviour
     public UniTask<bool> SeekToFrameAsync(long frame, CancellationToken cancellationToken);
 
     // 정보
-    public MovieInfo Info { get; }                 // 길이, 프레임 수, 프레임레이트, 해상도, 오디오 유무
-    public ReadOnlyReactiveProperty<MovieState> State { get; }
+    public MediaInfo Info { get; }                 // 길이, 프레임 수, 프레임레이트, 해상도, 오디오 유무
+    public ReadOnlyReactiveProperty<MediaState> State { get; }
     public bool IsPrepared { get; }
     public bool IsPlaying { get; }
     public bool IsSeeking { get; }
-    public MovieBackendKind ActiveBackend { get; }
+    public MediaBackendKind ActiveBackend { get; }
     public string OpenedPath { get; }
     public string LastError { get; }
     public double CurrentTime { get; }             // 지금 보이는 그림의 시각(CurrentFrame / 프레임레이트)
     public long CurrentFrame { get; }              // 지금 보이는 그림의 프레임 번호. 그림이 없으면 -1
     public Texture Texture { get; }                // 늘 RGBA 텍스처
-    public MovieTextureLayout TextureLayout { get; }  // 위아래 뒤집힘, 알파 유무
+    public MediaTextureLayout TextureLayout { get; }  // 위아래 뒤집힘, 알파 유무
     public int TextureUpdateCount { get; }         // 새 그림이 올라올 때마다 늘어남
 
     // 이벤트(R3)
-    public Observable<MovieEvent> Events { get; }
+    public Observable<MediaEvent> Events { get; }
 }
 ```
 
-- FFmpeg 백엔드는 디코딩 결과를 YUV 평면 텍스처나(일반 경로) 블록 압축 텍스처로(HAP 경로) GPU에 올린 뒤, 백엔드 안에서 셰이더로 RGBA RenderTexture에 한 번 그려 `Texture` 로 내보냅니다. 출력 컴포넌트와 프로젝트 코드는 색 형식을 몰라도 됩니다(`MovieTextureLayout.Format` 은 지금 `Rgba` 하나).
+- FFmpeg 백엔드는 디코딩 결과를 YUV 평면 텍스처나(일반 경로) 블록 압축 텍스처로(HAP 경로) GPU에 올린 뒤, 백엔드 안에서 셰이더로 RGBA RenderTexture에 한 번 그려 `Texture` 로 내보냅니다. 출력 컴포넌트와 프로젝트 코드는 색 형식을 몰라도 됩니다(`MediaTextureLayout.Format` 은 지금 `Rgba` 하나).
 - 빠른 탐색(가까운 키프레임에서 멈춤, `SeekFast`)은 FFmpeg 백엔드를 넣은 뒤 필요하면 더합니다.
 - 상용 플레이어에서 가장 불편했던 점은 "디코더 시계"와 "화면에 올라온 그림"이 어긋나 프레임 번호를 텍스처 타임스탬프로 다시 계산해야 하던 것입니다. 이 설계는 `CurrentTime`·`CurrentFrame` 을 처음부터 **보이는 그림 기준**으로 정의하고, 탐색 완료도 그 그림이 올라온 때로 정합니다.
-- 오류는 예외 대신 `bool` 반환과 `MovieEventType.Error` 알림(`MovieEvent.Message` 에 사유)과 `LastError` 로 알리고, ZLogger로 남깁니다(기존 `VideoManager` 와 같은 방식).
+- 오류는 예외 대신 `bool` 반환과 `MediaEventType.Error` 알림(`MediaEvent.Message` 에 사유)과 `LastError` 로 알리고, ZLogger로 남깁니다(옛 `VideoManager` 와 같은 방식).
 - 전역 이벤트가 필요한 프로젝트는 `Events` 를 구독해 MessagePipe로 다시 내보냅니다. 재생기마다 MessagePipe 브로커를 만들지는 않습니다.
 
 ### 백엔드 고르기
@@ -119,7 +119,7 @@ public sealed class MoviePlayer : MonoBehaviour
 | 디코딩 위치 | Unity 내부 | CPU(Snappy) → GPU 블록 압축 텍스처 그대로 | CPU 다중 스레드(프레임·슬라이스 스레드) |
 | 네이티브 DLL | 필요 없음 | 필요 | 필요 |
 
-`UnityVideoBackend` 는 보이는 그림 번호를 `VideoPlayer.frameReady` 로 받습니다(`VideoPlayer.frame` 은 탐색 목표로 먼저 바뀌어 쓰지 않음). VideoPlayer는 끝나지 않은 탐색 위에 다시 탐색하면 뒤 요청을 버리거나 앞 탐색의 완료 알림이 섞이므로, 앞 탐색의 seekCompleted가 오기 전(3초까지)에 들어온 목표는 그때까지 기다렸다 보냅니다. seekCompleted 뒤 새 그림이 오지 않으면 0.5초 뒤 끝난 것으로 봅니다. 프레임 제한 없이 수천 fps로 도는 batchmode에서는 알린 번호와 텍스처 내용이 어긋날 수 있어, 시험은 60fps로 묶어 돌립니다. 부하가 크면 텍스처가 늦게 바뀔 수 있어 `MovieToRenderTexture` 는 이 백엔드일 때 새 그림 뒤 0.2초 동안 더 복사합니다.
+`UnityVideoBackend` 는 보이는 그림 번호를 `VideoPlayer.frameReady` 로 받습니다(`VideoPlayer.frame` 은 탐색 목표로 먼저 바뀌어 쓰지 않음). VideoPlayer는 끝나지 않은 탐색 위에 다시 탐색하면 뒤 요청을 버리거나 앞 탐색의 완료 알림이 섞이므로, 앞 탐색의 seekCompleted가 오기 전(3초까지)에 들어온 목표는 그때까지 기다렸다 보냅니다. seekCompleted 뒤 새 그림이 오지 않으면 0.5초 뒤 끝난 것으로 봅니다. 프레임 제한 없이 수천 fps로 도는 batchmode에서는 알린 번호와 텍스처 내용이 어긋날 수 있어, 시험은 60fps로 묶어 돌립니다. 부하가 크면 텍스처가 늦게 바뀔 수 있어 `MediaToRenderTexture` 는 이 백엔드일 때 새 그림 뒤 0.2초 동안 더 복사합니다.
 
 `FfmpegBackend` 는 재생 시계를 C#에서 맡습니다. 매 프레임 재생 위치를 배속만큼 늘리고, 그 시간의 프레임 번호(반 프레임을 더해 가장 가까운 프레임)를 네이티브에 요청합니다. 프레임 경계에서 고르면 60fps 영상을 60Hz 화면에서 틀 때 프레임 시간의 작은 흔들림에도 한 번은 같은 프레임, 다음엔 두 프레임 뒤를 골라 그림이 건너뛰었습니다(4K 2배속에서 약 22%). 네이티브가 렌더 스레드에서 평면 텍스처를 올리면 같은 프레임 안에서 셰이더로 RGBA RenderTexture에 그리므로, 알린 번호와 텍스처 그림이 늘 같습니다(시험의 프레임 허용 오차 0).
 
@@ -176,19 +176,21 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 
 ## 기존 VideoManager와의 관계
 
-- 1단계에서는 `VideoManager` 를 그대로 두고 `HuliacDev.Video` 를 나란히 추가합니다. 기존 프로젝트는 고칠 것이 없습니다(Breaking 없음).
-- `SeamlessVideoLoop` 의 번갈아 재생 방식은 `MoviePlaylist` 로 옮겨 일반화합니다.
-- 새 API가 기존 쓰임새(준비 후 재생, 끊김 없는 반복, RenderTexture 연결)를 모두 대신하게 되면 `VideoManager` 에 `[Obsolete]` 를 붙이고, 한동안 지난 뒤 지웁니다. 그때 CHANGELOG에 **Breaking:** 으로 옮기는 방법을 적습니다.
+- 1~4단계 동안은 `VideoManager` 를 그대로 두고 `HuliacDev.Video` 를 나란히 추가했습니다.
+- `SeamlessVideoLoop` 의 번갈아 재생 방식은 `MediaPlaylist` 로 옮겨 일반화했습니다.
+- 26.12.6-7에서 `[Obsolete]` 단계 없이 `VideoManager`·`SeamlessVideoLoop` 를 지웠습니다(Template 수정자가 한 사람이고, 옛 API를 쓰는 프로젝트는 Template을 올릴 때 옮김). `UIManager.SetVideo` 는 `MediaPlayer` 를 씁니다. 옮기는 표는 [USAGE.md](USAGE.md)의 "옛 VideoManager에서 옮기기"에 있습니다.
+- 재생기 이름은 Unity `VideoPlayer` 와 겹치지 않고, 영상마다 하나씩 붙이는 컴포넌트라 매니저가 아닌 `MediaPlayer` 로 정했습니다(26.12.6-6까지는 `MoviePlayer`).
 
 ## 단계
 
 각 단계는 브랜치 → PR → 머지로 따로 내보내고, 패키지 버전과 CHANGELOG를 올립니다.
 
-1. **공통 API + UnityVideoBackend**: `MoviePlayer`, 출력 컴포넌트 3종, `MovieEvent`, 백엔드 인터페이스. 확인: 사용하는 프로젝트에서 열기·재생·반복·배속·탐색·이벤트 순서, PlayMode 테스트.
+1. **공통 API + UnityVideoBackend**: `MediaPlayer`, 출력 컴포넌트 3종, `MediaEvent`, 백엔드 인터페이스. 확인: 사용하는 프로젝트에서 열기·재생·반복·배속·탐색·이벤트 순서, PlayMode 테스트.
 2. **네이티브 DLL 뼈대 + FFmpeg 빌드 + 일반 경로(비디오)**: MSYS2 빌드 스크립트, 버전 확인, D3D11 텍스처 넘기기, 소프트웨어 디코딩 + 셰이더 변환, WebM 알파(D3D11VA 하드웨어 디코딩은 측정 결과 뒤로 미룸). 확인: 코덱별 시험 영상 재생, 4K 30·60fps 재생 시간(메인 스레드·렌더 스레드), 프레임 탐색 정확도 자동 테스트.
 3. **HAP 경로 + 오디오**: HAP 전 계열, 오디오 디코딩과 `AudioSource` 출력, 오디오 시계 동기화. 확인: 2단계와 같은 측정, 오디오·영상 어긋남.
-4. **부가 기능**: `MoviePlaylist`(크로스페이드), 프레임 추출, 재생 통계, 외부 시계 동기화. `VideoManager` 사용처를 옮긴 뒤 `[Obsolete]`.
-   - 4b(26.12.6-6): `MoviePlaylist` 는 자식 `MoviePlayer` 두 개를 번갈아 씀. 다음 영상을 첫 그림에서 멈춘 채 열어 두고, 남은 시간이 `CrossfadeSeconds` 이하가 되면(0이면 끝남 상태가 되면) 재생하며 셰이더(`MovieCrossfade.shader`)로 그림을, 음량으로 소리를 섞음. 영상 하나를 반복할 때도 같은 방식이라 반복 지점에서 멈칫하지 않음. 출력은 `Output` RenderTexture 하나(출력 컴포넌트는 `MoviePlayer` 를 받으므로 RawImage 에는 `Output` 을 직접 넣음). `VideoManager` 의 `[Obsolete]` 는 `UIManager` 가 아직 `VideoManager` 에 의존해 미룸.
+4. **부가 기능**: `MediaPlaylist`(크로스페이드), 프레임 추출, 재생 통계, 외부 시계 동기화. `VideoManager` 사용처를 옮긴 뒤 지움.
+   - 정리(26.12.6-7): `VideoManager`·`SeamlessVideoLoop` 를 지우고 `UIManager.SetVideo` 를 `MediaPlayer`·`MediaRawImage` 로 옮김. 형식 이름을 `Movie*` 에서 `Media*` 로 바꿈(파일 GUID는 그대로라 씬·프리팹 연결은 유지됨).
+   - 4b(26.12.6-6): `MediaPlaylist` 는 자식 `MediaPlayer` 두 개를 번갈아 씀. 다음 영상을 첫 그림에서 멈춘 채 열어 두고, 남은 시간이 `CrossfadeSeconds` 이하가 되면(0이면 끝남 상태가 되면) 재생하며 셰이더(`MediaCrossfade.shader`)로 그림을, 음량으로 소리를 섞음. 영상 하나를 반복할 때도 같은 방식이라 반복 지점에서 멈칫하지 않음. 출력은 `Output` RenderTexture 하나(출력 컴포넌트는 `MediaPlayer` 를 받으므로 RawImage 에는 `Output` 을 직접 넣음). `VideoManager` 정리는 26.12.6-7에서 함.
    - 4a(26.12.6-5): `ExtractFrameAsync`·`CaptureFrameAsync`(그 순간 그림을 임시 RenderTexture에 복사한 뒤 `AsyncGPUReadback` 으로 읽음), `Statistics`(재생 중 새 그림마다 셈, 탐색·처음으로 돌아간 뒤 첫 그림은 건너뜀으로 보지 않음), `SyncToTime`(0.5초 이상이면 탐색, 그 안은 배속 ±10% 이내로 맞춤. 백엔드 배속만 바꾸고 `PlaybackRate` 는 그대로 둠). 백엔드 인터페이스는 바꾸지 않음.
 
 ## 시험 방법
@@ -200,9 +202,9 @@ OS에 들어 있어 DLL이 작고 라이선스 걱정이 없지만, WebM(VP8·VP
 - 성능(4K)은 큰 파일이 필요하므로 저장소에 넣지 않고, 사용하는 프로젝트에서 Unity Profiler로 잽니다.
 - Template은 Unity 프로젝트가 아니므로 테스트는 이 패키지를 `file:` 로 참조하고 `testables` 에 넣은 시험용 프로젝트에서 batchmode(`-runTests -testPlatform PlayMode`)로 돌립니다.
 - 1단계 시험 영상: `Tests/Runtime/Media~/frame_index_h264.mp4`(128×64, 30fps, 90프레임, 키프레임 간격 30). 위 16줄은 흰색 띠(위아래 방향 확인용), 그 아래 16픽셀 막대 8개가 프레임 번호의 비트(왼쪽이 0번 비트)입니다. 만드는 명령은 같은 폴더의 `make-test-media.sh` 에 있습니다.
-- 2단계 시험 영상(같은 그림·크기·길이): `frame_index_hevc.mp4`, `frame_index_av1.mp4`, `frame_index_vp9_10bit.webm`, 알파 3종 `frame_index_vp8_alpha.webm`·`frame_index_vp9_alpha.webm`·`frame_index_prores4444.mov`(왼쪽 절반 불투명, 오른쪽 절반 투명). `MoviePlayerTests` 는 백엔드마다(Unity·FFmpeg) 같은 시험을 돌리고, `MoviePlayerCodecTests` 는 FFmpeg로 코덱별 열기·정확한 탐색·알파를 봅니다.
+- 2단계 시험 영상(같은 그림·크기·길이): `frame_index_hevc.mp4`, `frame_index_av1.mp4`, `frame_index_vp9_10bit.webm`, 알파 3종 `frame_index_vp8_alpha.webm`·`frame_index_vp9_alpha.webm`·`frame_index_prores4444.mov`(왼쪽 절반 불투명, 오른쪽 절반 투명). `MediaPlayerTests` 는 백엔드마다(Unity·FFmpeg) 같은 시험을 돌리고, `MediaPlayerCodecTests` 는 FFmpeg로 코덱별 열기·정확한 탐색·알파를 봅니다.
 - 4K 성능은 사용하는 프로젝트의 4K 영상으로 Editor에서 쟀습니다(위 하드웨어 디코딩 항목).
-- 3단계 오디오 시험 영상: 같은 그림에 440Hz 사인파(스테레오 48kHz)를 넣은 `audio_tone_aac.mp4`(H.264 + AAC)·`audio_tone_opus.webm`(VP9 + Opus). `MoviePlayerAudioTests` 는 소리가 실제로 들리는지 대신 필터가 꺼낸 소리 양으로 재생·멈춤·음소거·탐색·지정한 `AudioSource` 를 봅니다.
+- 3단계 오디오 시험 영상: 같은 그림에 440Hz 사인파(스테레오 48kHz)를 넣은 `audio_tone_aac.mp4`(H.264 + AAC)·`audio_tone_opus.webm`(VP9 + Opus). `MediaPlayerAudioTests` 는 소리가 실제로 들리는지 대신 필터가 꺼낸 소리 양으로 재생·멈춤·음소거·탐색·지정한 `AudioSource` 를 봅니다.
 - 3단계 HAP 시험 영상: `frame_index_hap.mov`·`frame_index_hap_alpha.mov`·`frame_index_hap_q.mov`·`frame_index_hap_chunks.mov`(청크 4개)·`frame_index_hap_raw.mov`(압축 없음)와 소리 `audio_tone_hap.mov`(HAP Q + PCM). FFmpeg 인코더가 HAP Q Alpha·HAP R을 만들지 못해 이 둘은 시험 영상이 없습니다.
 
 ## 정할 것

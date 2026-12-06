@@ -1,6 +1,21 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-7] - 2026-12-06
+
+### Added
+- **`MediaRawImage.DefaultTexture` 속성(`Runtime/Video/Display/MediaRawImage.cs`):** 그림이 없을 때 보여 줄 텍스처를 코드에서 정함. 비어 있으면 그동안 RawImage를 꺼 클릭도 받지 않음.
+
+### Removed
+- **옛 영상 매니저 `VideoManager`·`SeamlessVideoLoop`·`SeamlessLoopTimer` 제거(`Runtime/UI/`):** Unity `VideoPlayer` 를 넘겨 다루던 매니저 대신 영상마다 붙이는 `MediaPlayer` 를 씀. `RootLifetimeScope` 는 `VideoManager` 를 더 등록하지 않음. 관련 시험 `VideoManagerTests`·`SeamlessVideoLoopTests`·`SeamlessLoopTimerTests` 도 지움.
+  - **Breaking:** `VideoManager` 를 쓰던 코드는 `docs/USAGE.md` 의 "옛 VideoManager에서 옮기기" 표대로 옮길 것(`ResolvePlayableUrl`·`ReleaseOrphanedRenderTextures` 는 필요 없음, `WireRawImageAndRenderTexture` → `MediaRawImage`, `PrepareAndPlayAsync` → `OpenAsync`(`AutoPlay`), `PlaySeamlessLoopAsync` → 영상 하나를 반복하는 `MediaPlaylist`). 씬·프리팹에 붙어 있던 `VideoManager` 컴포넌트는 Missing Script가 되므로 지울 것. `.webm` 옆 `.mp4` 로 바꿔 여는 자동 대체는 없어졌으므로 실제 파일 이름을 적을 것.
+
+### Changed
+- **영상 재생기 형식 이름을 `Movie*` 에서 `Media*` 로 바꿈(`Runtime/Video/`):** `MoviePlayer` → `MediaPlayer`, `MoviePlaylist` → `MediaPlaylist`, `MovieOpenOptions` → `MediaOpenOptions`, `MovieState`·`MovieInfo`·`MovieEvent`·`MovieEventType`·`MovieBackendKind`·`MovieStatistics`·`MovieTextureLayout`·`MoviePixelFormat` → `Media*`, `MovieRawImage`·`MovieToMaterial`·`MovieToRenderTexture` → `Media*`, `IMovieBackend` → `IMediaBackend`, 섞기 셰이더 → `Hidden/HuliacDev/Video/MediaCrossfade`. Unity `VideoPlayer` 와 이름이 겹치지 않게 하고, 매니저가 아니라 영상마다 하나씩 붙이는 재생기임을 드러내려는 것.
+  - **Breaking:** 코드의 형식 이름을 바꿀 것. 파일 GUID는 그대로라 씬·프리팹의 컴포넌트 연결은 유지됨. AVPro Video와 함께 쓰는 파일은 `MediaPlayer`·`MediaPlaylist` 이름이 겹치므로 `using MediaPlayer = HuliacDev.Video.MediaPlayer;` 처럼 별칭을 쓸 것.
+- **`UIManager.SetVideo` 가 `MediaPlayer` 로 재생함(`Runtime/UI/UIManager.cs`):** 대상에 RawImage·`MediaPlayer`·`MediaRawImage` 를 붙이고 `fileName` 을 자동 재생으로 엶(FFmpeg 백엔드라 WebM 등도 열림). 첫 그림 전이나 열지 못했을 때는 빈 기본 텍스처(`Texture2D.blackTexture`)로 RawImage(버튼이면 클릭)를 켜 둠.
+  - **Breaking:** 그림은 `size` 크기의 RenderTexture에 비율을 맞춰 그리던 것과 달리 `size` 에 맞춰 늘어나므로 `size` 를 영상 비율과 같게 둘 것. 텍스처는 영상 원본 해상도라 작은 칸에 4K 영상을 넣어도 VRAM은 4K만큼 씀. 소리는 대상의 AudioSource(믹서 출력 등)가 아니라 재생기가 직접 `volume` 으로 냄. `fileName` 의 `.webm`→`.mp4` 자동 대체는 없으므로 실제 파일 이름을 적을 것. `UIManager.Construct` 는 `VideoManager` 대신 `ILogger<MediaPlayer>` 를 받음.
+
 ## [26.12.6-6] - 2026-12-06
 
 ### Added

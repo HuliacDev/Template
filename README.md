@@ -28,9 +28,9 @@ Runtime/
 ├─ Input/       TemplateInputActions
 ├─ Network/     NetworkStatusService, ApiManagerBase, ApiRetryUtil, PacketUtility, UdpCommandClient, TcpLineClient
 ├─ Prefabs/     SystemCanvas(런타임 인스펙터)
-├─ UI/          UIManager, SoundManager, VideoManager, FadeManager
+├─ UI/          UIManager, SoundManager, FadeManager
 ├─ Utils/       JsonLoader, ConsecutiveClickCounter, SingletonGuard, LogRetentionService
-├─ Video/       MoviePlayer(영상 재생기), MovieRawImage, MovieToMaterial, MovieToRenderTexture, Unity·FFmpeg 백엔드
+├─ Video/       MediaPlayer(영상 재생기), MediaPlaylist(재생 목록·끊김 없는 반복), MediaRawImage, MediaToMaterial, MediaToRenderTexture, Unity·FFmpeg 백엔드
 ├─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드 네이티브 DLL, Windows x64)
 └─ ThirdParty/  RuntimeInspector, LogViewer(Reporter)
 Native~/        HuliacVideo.dll 소스와 빌드 스크립트(MSYS2), 라이선스 원문

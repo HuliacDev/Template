@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-06 11:00] Claude → 서브에이전트 · 영상 재생기 정리: VideoManager 제거, Movie* → Media* (refactor/video-rename)
+- 요청: 옛 `VideoManager` 를 걷어내고, 새 재생기 이름을 Unity `VideoPlayer` 와 겹치지 않는 `MediaPlayer` 로 바꾸며 함께 쓰는 형식도 `Media*` 로 맞춤.
+- 변경: `VideoManager`·`SeamlessVideoLoop`·`SeamlessLoopTimer` 와 그 시험 삭제, `RootLifetimeScope` 등록 제거. `Movie*` → `Media*`(파일은 .meta와 함께 git mv, GUID 유지, 네이티브 C++ 내부 이름은 그대로). `UIManager.SetVideo` 를 `MediaPlayer`·`MediaRawImage` 로 옮기고 `Construct` 가 `ILogger<MediaPlayer>` 를 받음. `MediaRawImage.DefaultTexture` 추가. 새 시험 `SetVideo는_MediaPlayer로_영상을_재생한다`. 버전 26.12.6-7.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 시험 통과(리뷰 반영 뒤 다시 실행). git status에서 파일 이동이 이름 변경(R)으로 잡혀 GUID 유지 확인. 이 PC의 Template 사용 프로젝트 중 `VideoManager` 를 쓰는 두 곳은 옛 저장소를 참조하고 있어 올릴 때만 옮기면 됨. 반복 지점 멈칫을 따로 측정함(아래 남은 것). agy는 할당량 소진(2026-12-08 15시까지)이라 모든 묶음을 서브에이전트가 봄.
+- 서브에이전트 (UIManager 이전·DI): 같은 대상 재호출·다른 Graphic·파괴 취소·주입 없음·열린 제네릭 로거 해석 통과. 버튼 대상에서 첫 그림 전·열기 실패 때 RawImage가 꺼져 클릭이 막힘 → 검은 기본 텍스처, 비율이 늘어남·VRAM 원본 해상도·AudioSource 미사용 → 문서와 Breaking으로 알림.
+- 서브에이전트 (이름 변경): 파일·클래스 이름 일치, 셰이더 경로·이름, P/Invoke·직렬화 필드 미변경, UnityEngine.Video 모호성 없음 통과. AVPro와 `MediaPlayer`·`MediaPlaylist` 이름이 겹침 → 별칭 안내.
+- 서브에이전트 (문서): 옛 이름 잔존·버전·JSON·공개 저장소 통과. 옮기기 표에 RawImage 연결·소리·URI·`.webm` 대체·주입 방법이 빠짐, CHANGELOG Breaking 형식이 다름, SetVideo 동작 변화에 Breaking 없음 → 고침.
+- 남은 것: 반복 지점 멈칫. 30fps(보통 33ms) 기준으로 마지막 그림이 머문 시간은 `MediaPlayer` Loop(FFmpeg) 4K H.264 240~260ms·1080p 약 100ms·4K HAP 약 50ms, `MediaPlaylist` 반복은 50~80ms에 첫 그림을 건너뛰는 경우가 있음. 끊김 없는 반복 개선은 다음 작업.
+
 ### [2026-12-06 09:40] Claude → 서브에이전트 · 영상 재생기 4b: 재생 목록 MoviePlaylist (feat/video-playlist)
 - 요청: 영상 재생기 4단계 중 재생 목록·크로스페이드·끊김 없는 반복과 `VideoManager` 정리.
 - 변경: 새 `MoviePlaylist`(자식 `MoviePlayer` 두 개를 번갈아 씀, 다음 영상을 첫 그림에서 멈춘 채 미리 열고 끝나기 `CrossfadeSeconds` 전에 섞으며 넘어감, `Output` RenderTexture에 그림)와 섞기 셰이더 `MovieCrossfade`. 새 `MoviePlaylistTests` 9건. 버전 26.12.6-6. `VideoManager` 의 `[Obsolete]` 는 `UIManager` 가 의존하고 있어 붙이면 패키지 안에서 경고가 나므로 미룸.
