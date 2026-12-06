@@ -319,6 +319,58 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 반복한 뒤에 탐색해도 그 프레임이 보여야 함(FFmpeg 백엔드는 반복마다 네이티브 프레임 번호를 이어서 셈).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 반복한_뒤_탐색하면_그_프레임이_보인다() => UniTask.ToCoroutine(async () =>
+        {
+            // Unity VideoPlayer는 배속 재생 중 멈추고 바로 탐색하면 seekCompleted 뒤에 탐색 전 그림의 frameReady가 와서 그 그림에서 탐색이 끝남(TODO.md).
+            if (_backend != MediaBackendKind.Ffmpeg) Assert.Ignore("Unity VideoPlayer may finish the seek on a stale frame");
+
+            Assert.IsTrue(await OpenTestVideoAsync(true));
+            _player.PlaybackRate = 4f;
+            _player.Play();
+            await UniTask.WaitUntil(() => _received.Contains(MediaEventType.Looped))
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 알림이 오지 않음");
+
+            _player.Pause();
+            _player.PlaybackRate = 1f;
+            Assert.IsTrue(await _player.SeekToFrameAsync(20, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), "탐색이 끝나지 않음");
+
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - 20)), FrameTolerance, $"요청 20, 보이는 그림 {shown}");
+
+            // 탐색한 곳부터 이어서 재생되는지 확인함.
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame > 22)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "탐색 뒤 재생해도 그림이 넘어가지 않음");
+        });
+
+        /// <summary>
+        /// 반복 없이 끝 가까이까지 재생한 뒤 반복을 켜면 끝에서 멈추지 않고 처음으로 이어져야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 끝_가까이에서_반복을_켜면_처음으로_이어진다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            // 1배속으로 끝 0.5초 전에 켬(멈칫이 있어도 끝나기 전에 켜지게).
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= FrameCount - 15)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "끝 가까이까지 재생되지 않음");
+
+            _player.IsLooping = true;
+            await UniTask.WaitUntil(() => _received.Contains(MediaEventType.Looped))
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 알림이 오지 않음");
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 0 && _player.CurrentFrame < FrameCount / 2)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 뒤 처음 쪽 그림이 오지 않음");
+            long restarted = _player.CurrentFrame;
+            await UniTask.WaitUntil(() => _player.CurrentFrame > restarted)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "반복 뒤 그림이 넘어가지 않음");
+
+            CollectionAssert.DoesNotContain(_received, MediaEventType.FinishedPlaying);
+        });
+
+        /// <summary>
         /// MediaToRenderTexture는 위아래를 바로 세운 RGBA 그림을 내보내야 함(위쪽 줄이 흰색).
         /// </summary>
         [UnityTest]

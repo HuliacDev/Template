@@ -9,7 +9,7 @@
 #endif
 
 // 함수·구조체 배치를 바꾸면 올리고, C# 의 FfmpegNative.ExpectedVersion 도 같이 올린다.
-#define HV_VERSION 3
+#define HV_VERSION 4
 
 enum HvState : int32_t
 {
@@ -94,6 +94,9 @@ HV_API void* HV_GetRenderEventFunc();
 HV_API void HV_SetClock(int32_t id, double time, double rate, double latency);
 // 소리 크기(0~1). 음소거는 0.
 HV_API void HV_SetAudioGain(int32_t id, float gain);
+// 반복 재생(0 이 아니면 켬). 켜면 파일 끝에서 처음으로 되감아 이어서 디코딩해, 끝 뒤에도 처음 그림·소리가 미리 준비된다.
+// 이때 프레임 번호와 소리 시각은 반복마다 이어서 센다(n 번째 반복의 k 번 프레임은 n * frameCount + k, 시각은 n * frameCount / frameRate 를 더함).
+HV_API void HV_SetLoop(int32_t id, int32_t loop);
 // 오디오 스레드: 소리 frames 개(채널 channels 개, 섞어 넣은 float)를 buffer 에 채운다. 모자란 곳은 무음.
 // 실제 소리를 넣은 개수를 돌려준다.
 HV_API int32_t HV_ReadAudio(int32_t id, float* buffer, int32_t frames, int32_t channels);

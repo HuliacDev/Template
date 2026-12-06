@@ -258,7 +258,18 @@ namespace HuliacDev.Video
                     int nextItem = await OpenItemAsync(next, _currentItem + 1, _isLooping, token);
                     if (token.IsCancellationRequested) return;
 
-                    await WaitForSwitchPointAsync(current, nextItem >= 0, token);
+                    float fade = crossfadeSeconds;
+                    if (nextItem >= 0 && fade <= 0f)
+                    {
+                        // 섞지 않으면 지금 영상이 끝나는 순간 바로 바꿈(반복 지점의 멈칫을 없앰).
+                        await SwitchAtEndAsync(current, next, nextItem, token);
+                        if (token.IsCancellationRequested) return;
+
+                        current.Close();
+                        continue;
+                    }
+
+                    await WaitForSwitchPointAsync(current, nextItem >= 0, fade, token);
                     if (nextItem < 0)
                     {
                         // 반복하지 않는 목록의 마지막 영상이 끝남. 마지막 그림은 Output과 재생기에 남겨 둠.
@@ -268,7 +279,7 @@ namespace HuliacDev.Video
                         return;
                     }
 
-                    await CrossfadeAsync(current, next, nextItem, token);
+                    await CrossfadeAsync(current, next, nextItem, fade, token);
                     if (token.IsCancellationRequested) return;
 
                     current.Close();
@@ -287,18 +298,17 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 영상이 넘어갈 때가 될 때까지 기다림. 다음 영상이 있으면 남은 시간이 섞는 시간 이하가 되거나 끝났을 때, 없으면 끝났을 때.
         /// </summary>
-        private async UniTask WaitForSwitchPointAsync(MediaPlayer current, bool hasNext, CancellationToken token)
+        private async UniTask WaitForSwitchPointAsync(MediaPlayer current, bool hasNext, float fade, CancellationToken token)
         {
             while (true)
             {
                 MediaState state = current.State.CurrentValue;
-                // 오류·닫힘은 끝난 것으로 보고 넘어감(재생 중 파일 오류 등).
-                if (state == MediaState.Finished || state == MediaState.Error || state == MediaState.Closed) return;
+                if (IsEnded(state)) return;
 
-                if (hasNext && crossfadeSeconds > 0f && state == MediaState.Playing)
+                if (hasNext && fade > 0f && state == MediaState.Playing)
                 {
                     double remaining = current.Info.Duration - current.CurrentTime;
-                    if (remaining <= crossfadeSeconds) return;
+                    if (remaining <= fade) return;
                 }
 
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
@@ -308,37 +318,72 @@ namespace HuliacDev.Video
         /// <summary>
         /// 다음 영상을 재생하고 섞는 시간 동안 그림과 소리를 넘긴 뒤, 다음 영상을 지금 영상으로 바꿈.
         /// </summary>
-        private async UniTask CrossfadeAsync(MediaPlayer current, MediaPlayer next, int nextItem, CancellationToken token)
+        private async UniTask CrossfadeAsync(MediaPlayer current, MediaPlayer next, int nextItem, float duration, CancellationToken token)
         {
             float volume = _options.Volume;
-            float duration = crossfadeSeconds;
-            next.Volume = duration > 0f ? 0f : volume;
+            next.Volume = 0f;
             next.Play();
             _itemStarted.OnNext(nextItem);
             if (token.IsCancellationRequested) return;
 
-            if (duration > 0f)
+            _isFading = true;
+            float elapsed = 0f;
+            while (elapsed < duration)
             {
-                _isFading = true;
-                float elapsed = 0f;
-                while (elapsed < duration)
-                {
-                    _blend = elapsed / duration;
-                    current.Volume = volume * (1f - _blend);
-                    next.Volume = volume * _blend;
-                    await UniTask.Yield(PlayerLoopTiming.Update, token);
-                    elapsed += Time.unscaledDeltaTime;
-                }
-
-                next.Volume = volume;
+                _blend = elapsed / duration;
+                current.Volume = volume * (1f - _blend);
+                next.Volume = volume * _blend;
+                await UniTask.Yield(PlayerLoopTiming.Update, token);
+                elapsed += Time.unscaledDeltaTime;
             }
+
+            next.Volume = volume;
 
             _isFading = false;
             _blend = 0f;
+            BecomeCurrent(nextItem);
+        }
+
+        /// <summary>
+        /// 섞지 않고 넘어감. 지금 영상의 상태가 끝남(오류·닫힘 포함)으로 바뀌는 순간(그 재생기의 Update 안)에 다음 영상을 재생하고
+        /// 화면 주인을 바꾸므로, 같은 프레임의 LateUpdate가 새 영상의 첫 그림을 그림. 폴링하면 끝남을 한 프레임 늦게 봐 마지막 그림이 더 오래 보임.
+        /// </summary>
+        private async UniTask SwitchAtEndAsync(MediaPlayer current, MediaPlayer next, int nextItem, CancellationToken token)
+        {
+            bool isSwitched = false;
+            // 상태 구독은 지금 값부터 받으므로, 이미 끝나 있으면 바로 바꿈.
+            using (current.State.Subscribe(state =>
+                   {
+                       if (isSwitched || !IsEnded(state) || token.IsCancellationRequested) return;
+
+                       isSwitched = true;
+                       next.Volume = _options.Volume;
+                       next.Play();
+                       // 알림보다 먼저 바꿔 둠. 알림 구독자가 Stop·다시 재생해도 그쪽이 상태를 새로 씀.
+                       BecomeCurrent(nextItem);
+                       _itemStarted.OnNext(nextItem);
+                   }))
+            {
+                await UniTask.WaitUntil(() => isSwitched, PlayerLoopTiming.Update, token);
+            }
+        }
+
+        /// <summary>
+        /// 다음 재생기를 화면 주인으로 바꿈. 다음 LateUpdate가 새 영상 그림을 그리게 함.
+        /// </summary>
+        private void BecomeCurrent(int nextItem)
+        {
             _active = 1 - _active;
             _currentItem = nextItem;
-            // 화면 주인이 바뀌었으므로 다음 LateUpdate가 새 영상 그림을 그리게 함.
             _copiedUpdateCount = -1;
+        }
+
+        /// <summary>
+        /// 영상이 끝난 것으로 볼 상태인지(오류·닫힘은 재생 중 파일 오류 등으로 보고 넘어감).
+        /// </summary>
+        private static bool IsEnded(MediaState state)
+        {
+            return state == MediaState.Finished || state == MediaState.Error || state == MediaState.Closed;
         }
 
         /// <summary>

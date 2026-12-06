@@ -1,6 +1,16 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-8] - 2026-12-06
+
+### Changed
+- **FFmpeg 백엔드의 반복이 끊기지 않음(`Native~/src/movie.cpp`, `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`, `Runtime/Video/Backends/FfmpegBackend.cs`, `FfmpegNative.cs`):** 반복(`MediaOpenOptions.Loop`·`IsLooping`)을 켜면 네이티브가 파일 끝에 닿을 때 처음으로 되감아 다음 반복의 그림과 소리를 미리 디코딩함(프레임 번호·소리 시각은 반복마다 이어서 셈, 새 함수 `HV_SetLoop`). 30fps 영상에서 반복 지점의 마지막 그림이 머무는 시간이 1080p H.264 약 100ms → 33ms, 1080p VP9 약 110ms → 35ms, 4K HAP 약 50ms → 33ms, 4K H.264 250~285ms → 45~55ms(디코딩이 실시간에 가까워 한 프레임쯤 늦음)로 줄고, 반복할 때 빠지던 약 0.1초의 소리가 이어짐(AAC·Opus·PCM 시험 영상에서 2ms 넘는 무음 없음). 그래서 FFmpeg 백엔드에서는 `MediaPlayer` 하나를 반복으로 열기만 해도 배경 영상이 끊김 없이 반복됨.
+  - 네이티브 DLL 버전이 4로 바뀌었으므로 패키지를 이 버전으로 바꾼 뒤에는 Editor를 다시 켤 것(다시 켜기 전에는 DLL 버전이 달라 Unity 백엔드로 엶).
+- **`MediaPlaylist` 가 섞지 않고 넘어갈 때(`CrossfadeSeconds` 0) 지금 영상이 끝나는 그 프레임에 바로 다음 영상으로 바꿈(`Runtime/Video/MediaPlaylist.cs`):** 끝남을 다음 프레임에 확인하던 것을 재생기 상태 알림으로 바꿔, 반복 지점의 마지막 그림이 머무는 시간이 50~80ms(첫 그림을 건너뛰기도 함) → 약 33ms가 됨. 이때 `ItemStarted` 는 앞 영상 재생기의 상태가 끝남으로 바뀌는 알림(그 재생기의 Update) 안에서 바로 불림.
+
+### Fixed
+- **FFmpeg 백엔드에서 재생을 시작하거나 재생 중 탐색한 뒤 첫 그림이 다른 프레임의 절반 시간만 보이던 것(`Runtime/Video/Backends/FfmpegBackend.cs`):** 재생 시계를 그 프레임 구간의 시작으로 맞춤.
+
 ## [26.12.6-7] - 2026-12-06
 
 ### Added

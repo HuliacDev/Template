@@ -122,7 +122,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
 - 화면 출력: UI는 `MediaRawImage`(`DefaultTexture` 가 비어 있으면 그림이 없는 동안 RawImage를 꺼 클릭도 받지 않으므로, 버튼에 붙일 때는 `Texture2D.blackTexture` 등을 넣음), 3D 오브젝트는 `MediaToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MediaToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
 - 소리: `MediaOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
   - FFmpeg 백엔드는 넣은 AudioSource의 클립을 무음 클립으로 바꿔 재생하고 그 위에 소리를 채웁니다(닫으면 멈추고 원래 클립·반복 설정을 되돌림). `Volume`·`IsMuted` 는 AudioSource의 `volume`·`mute` 와 따로 곱해집니다.
-  - FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않습니다. 재생을 시작하거나 탐색한 뒤에는 소리가 나올 때까지(오디오 버퍼 지연, 보통 0.02~0.1초) 그림이 멈춰 있다가 함께 움직입니다. 반복할 때는 처음 약 0.1초의 소리가 빠질 수 있습니다.
+  - FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않습니다. 재생을 시작하거나 탐색한 뒤에는 소리가 나올 때까지(오디오 버퍼 지연, 보통 0.02~0.1초) 그림이 멈춰 있다가 함께 움직입니다. 반복(`MediaOpenOptions.Loop`·`IsLooping`)할 때는 그림과 소리가 끊기지 않고 이어집니다. 다만 반복 없이 끝까지 읽은 뒤에 반복을 켜면 첫 반복 지점에서 소리가 잠깐 끊길 수 있으니, 반복할 영상은 처음부터 반복으로 여세요.
 - 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 OS의 Media Foundation에 따름), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
   - WebM(VP8·VP9, 알파 포함)·AV1·H.265·ProRes(4444 알파 포함)·MPEG-1/2/4·MJPEG·DNxHD처럼 `VideoPlayer` 가 열지 못하거나 알파를 잃는 영상에 씁니다. 알파 영상은 RawImage에 그대로 투명하게 나옵니다.
   - `CurrentFrame` 이 보이는 그림과 정확히 맞습니다(Unity 백엔드는 한 프레임 어긋날 수 있음).
@@ -148,7 +148,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
   - `targetTexture` 를 비우면 `Output` 은 첫 그림이 올라온 뒤에 생기고, 크기가 다른 영상으로 넘어가면 새로 만들어집니다. 이때는 RawImage에 매 프레임 `Output` 을 다시 넣으세요.
   - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MediaOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
   - 크로스페이드 동안 두 영상을 함께 디코딩하므로, 4K 두 개를 동시에 풀 수 있는지 확인하세요. `CurrentPlayer` 로 지금 영상의 `CurrentFrame`·통계를 볼 수 있습니다.
-- 배경 영상을 반복 지점의 멈칫 없이 계속 틀려면 `MediaPlaylist` 에 영상 하나를 넣고 `loop` 를 켭니다(`CrossfadeSeconds = 0`).
+- 배경 영상을 반복 지점의 멈칫 없이 계속 틀려면 FFmpeg 백엔드(기본)에서는 `MediaPlayer` 를 `MediaOpenOptions.Loop = true` 로 열면 됩니다(네이티브가 처음 부분을 미리 디코딩함). Unity 백엔드로 열어야 하거나 재생기 두 개를 번갈아 쓰고 싶으면 `MediaPlaylist` 에 영상 하나를 넣고 `loop` 를 켭니다(`CrossfadeSeconds = 0`).
 
   ```csharp
   _playlist.CrossfadeSeconds = 0f;
