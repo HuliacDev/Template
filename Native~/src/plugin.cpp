@@ -91,6 +91,7 @@ namespace
                 }
 
                 for (std::shared_ptr<hv::Movie>& movie : movies) movie->ReleaseTextures();
+                hv::ReleaseSharedHardware();
                 g_device = nullptr;
             }
         }
@@ -150,6 +151,8 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload()
         }
 
         for (auto& pair : movies) pair.second->Stop();
+        hv::ReleaseSharedHardware();
+        hv::hap::Shutdown();
     }
     catch (...)
     {
@@ -171,7 +174,7 @@ HV_API int32_t HV_Open(const char* utf8Path, int32_t flags, int32_t audioSampleR
 
     try
     {
-        std::shared_ptr<hv::Movie> movie = std::make_shared<hv::Movie>(utf8Path, flags, audioSampleRate, audioChannels);
+        std::shared_ptr<hv::Movie> movie = std::make_shared<hv::Movie>(utf8Path, flags, audioSampleRate, audioChannels, g_device.load());
         int32_t id;
         {
             std::lock_guard<std::mutex> lock(g_lock);

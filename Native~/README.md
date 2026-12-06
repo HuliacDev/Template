@@ -12,8 +12,8 @@
 |---|---|
 | `src/hv_api.h` | C#(P/Invoke)에 내보내는 함수·구조체. `Runtime/Video/Backends/FfmpegNative.cs` 와 배치를 맞춥니다 |
 | `src/plugin.cpp` | Unity 플러그인 진입점, 영상 번호 관리, 렌더 이벤트 |
-| `src/movie.h`, `src/movie.cpp` | 영상 하나: 작업 스레드에서 열기·디코딩·탐색, 렌더 스레드에서 YUV 평면·블록 압축 텍스처 갱신 |
-| `src/hap.h`, `src/hap.cpp` | HAP 프레임(공개 스펙)의 섹션을 읽고 압축을 풀어 블록 데이터로 |
+| `src/movie.h`, `src/movie.cpp` | 영상 하나: 작업 스레드에서 열기·디코딩(소프트웨어, 옵션으로 D3D11VA)·탐색, 렌더 스레드에서 YUV 평면·블록 압축 텍스처 갱신 |
+| `src/hap.h`, `src/hap.cpp` | HAP 프레임(공개 스펙)의 섹션을 읽고 압축을 풀어 블록 데이터로(청크는 공용 작업 스레드로 나눠 풂) |
 | `ffmpeg/build-ffmpeg.sh` | FFmpeg 소스를 받아 정적 라이브러리로 빌드(켜는 코덱·컨테이너 목록) |
 | `build.sh`, `CMakeLists.txt` | DLL을 빌드해 `Runtime/Plugins/Windows/x86_64/` 에 복사 |
 | `licenses/` | 정적 링크한 라이브러리의 라이선스 원문 |

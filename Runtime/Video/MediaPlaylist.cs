@@ -117,7 +117,7 @@ namespace HuliacDev.Video
         /// paths 를 차례로 재생함. 첫 영상(열 수 있는 첫 항목)이 열려 재생을 시작하면 true, 하나도 열지 못하거나 취소되면 false.
         /// <para>
         /// 경로는 MediaPlayer.OpenAsync와 같음(상대 경로는 StreamingAssets 기준). 열지 못한 항목은 경고를 남기고 건너뜀.
-        /// options의 Backend·Volume·Muted·OpenTimeoutSeconds만 쓰고, Loop·AutoPlay·AudioSource는 쓰지 않음(재생기마다 소리를 직접 냄).
+        /// options의 Backend·Volume·Muted·OpenTimeoutSeconds·HardwareDecoding만 쓰고, Loop·AutoPlay·AudioSource는 쓰지 않음(재생기마다 소리를 직접 냄).
         /// loop가 true면 끝에서 처음으로 돌아가 계속 재생함. 재생 중이던 목록은 먼저 멈춤.
         /// </para>
         /// </summary>
@@ -493,6 +493,7 @@ namespace HuliacDev.Video
                 Volume = source.Volume,
                 Backend = source.Backend,
                 Muted = source.Muted,
+                HardwareDecoding = source.HardwareDecoding,
             };
         }
     }

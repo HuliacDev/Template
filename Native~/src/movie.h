@@ -16,6 +16,8 @@
 #include "hap.h"
 #include "hv_api.h"
 
+struct AVBufferRef;
+struct AVCodec;
 struct AVFormatContext;
 struct AVCodecContext;
 struct AVFrame;
@@ -25,9 +27,16 @@ struct SwrContext;
 namespace hv
 {
     // 디코딩한 프레임 한 장의 평면 데이터(CPU). 풀에서 꺼내 다시 쓴다.
+    // 하드웨어 디코딩이면 평면 대신 디코더가 내놓은 GPU 표면(hw)을 붙잡고, 풀로 돌아갈 때 놓는다.
     struct DecodedFrame
     {
+        DecodedFrame() = default;
+        ~DecodedFrame();
+        DecodedFrame(const DecodedFrame&) = delete;
+        DecodedFrame& operator=(const DecodedFrame&) = delete;
+
         std::vector<uint8_t> planes[4];
+        AVFrame* hw = nullptr;
         int64_t index = -1;
         int32_t pitch[4] = {};
         int32_t rows[4] = {};
@@ -42,10 +51,14 @@ namespace hv
         int32_t bytesPerPixel = 0;
     };
 
+    // 모든 영상이 함께 쓰는 하드웨어 디코딩 장치 문맥을 놓는다(그래픽 장치가 사라질 때·플러그인을 내릴 때).
+    void ReleaseSharedHardware();
+
     class Movie
     {
     public:
-        Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels);
+        // device 는 Unity 의 D3D11 장치(하드웨어 디코딩용, 없으면 nullptr). 영상이 닫힐 때까지 참조를 쥔다.
+        Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels, ID3D11Device* device);
         ~Movie();
 
         Movie(const Movie&) = delete;
@@ -79,6 +92,10 @@ namespace hv
     private:
         void Run();
         bool OpenFile();
+        bool OpenVideoDecoder(bool hardware);
+        bool AttachHardware(const AVCodec* decoder);
+        bool FallBackToSoftware();
+        bool DescribeHardwarePlanes();
         bool DescribePlanes();
         void DecodeLoop();
         void Seek(int64_t frame);
@@ -103,6 +120,7 @@ namespace hv
         void PushFrame(const AVFrame* frame, int64_t index);
         std::unique_ptr<DecodedFrame> TakeFromPool();
         void ReturnToPool(std::unique_ptr<DecodedFrame> frame);
+        void Recycle(std::unique_ptr<DecodedFrame> frame); // _mutex 를 잡고 부름: GPU 표면을 놓고 풀에 넣음
         void Fail(const std::string& message);
         bool EnsureTextures(ID3D11Device* device);
         void CloseFile();
@@ -128,6 +146,8 @@ namespace hv
         hap::Layout _hap;                            // HAP 텍스처 구성(READY 전에 정함)
         AVFormatContext* _format = nullptr;
         AVCodecContext* _codec = nullptr;
+        AVBufferRef* _hwDevice = nullptr; // 하드웨어 디코딩 장치 문맥(모든 영상이 함께 쓰는 것의 참조)
+        ID3D11Device* _device = nullptr;  // Unity 의 D3D11 장치(참조를 쥠)
         AVFrame* _frame = nullptr;
         AVFrame* _candidate = nullptr; // 작업 스레드: 탐색 뒤 목표 앞에서 마지막으로 디코딩한 프레임
         AVPacket* _packet = nullptr;
@@ -181,8 +201,10 @@ namespace hv
         int32_t _audioStream = -1;
         int32_t _audioSampleRate = 0;
         int32_t _audioChannels = 0;
-        [[maybe_unused]] int32_t _flags = 0; // 하드웨어 디코딩 켜기 등 열기 옵션(아직 없음)
+        int32_t _flags = 0;         // HvOpenFlags
         int32_t _pixelFormat = -1;
+        DXGI_FORMAT _hwFormat = DXGI_FORMAT_UNKNOWN; // 하드웨어 디코딩: 표면을 복사해 둘 텍스처 형식(NV12·P010, READY 전에 정함)
+        int _hwSwFormat = -1; // 하드웨어 디코딩: 첫 그림의 표면 픽셀 형식(AVPixelFormat). 재생 중 바뀌면 오류로 끝냄
         int32_t _seekBackoff = 0;   // 작업 스레드: 목표 앞에서 다시 탐색한 횟수
         int32_t _pendingRewinds = 0; // 작업 스레드: 디코더를 비우지 않고 되감았지만 새 반복의 그림이 아직 나오지 않은 횟수
         bool _endOfFile = false;     // 비디오를 끝까지 디코딩함(_mutex)
@@ -195,5 +217,7 @@ namespace hv
         bool _seekLanding = false;  // 작업 스레드: 탐색 뒤 목표 이상의 첫 프레임을 아직 못 받음
         bool _texturesFailed = false;
         bool _isHap = false;        // FFmpeg 디코더 없이 패킷을 직접 풀어 블록 압축 텍스처로 올림
+        bool _hardware = false;     // 작업 스레드: 지금 디코더가 하드웨어 디코딩으로 열림
+        std::atomic<bool> _hardwareRejected{false}; // 디코더가 이 영상을 하드웨어로 풀 수 없다고 함(디코더 스레드가 세움)
     };
 }

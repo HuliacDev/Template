@@ -6,12 +6,16 @@
 #include <cstdio>
 #include <cstring>
 
+#include <d3d10.h>
+
 extern "C"
 {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/dict.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_d3d11va.h>
 #include <libavutil/pixdesc.h>
 #include <libswresample/swresample.h>
 }
@@ -49,15 +53,81 @@ namespace hv
         }
 
         // VP8·VP9 알파 WebM 은 FFmpeg 기본 디코더가 알파를 버리므로 libvpx 로, AV1 소프트웨어 디코딩은 dav1d 로 연다.
-        const AVCodec* FindDecoder(const AVStream* stream)
+        // 하드웨어 디코딩이면 AV1 은 FFmpeg 의 av1 디코더(하드웨어 전용)로 연다. 알파 WebM 은 하드웨어로 풀면 알파가 없어지므로 그대로 libvpx.
+        const AVCodec* FindDecoder(const AVStream* stream, bool hardware)
         {
             const AVCodecParameters* par = stream->codecpar;
             const AVDictionaryEntry* alpha = av_dict_get(stream->metadata, "alpha_mode", nullptr, 0);
             bool hasAlpha = alpha && std::strcmp(alpha->value, "1") == 0;
             if (par->codec_id == AV_CODEC_ID_VP8 && hasAlpha) return avcodec_find_decoder_by_name("libvpx");
             if (par->codec_id == AV_CODEC_ID_VP9 && hasAlpha) return avcodec_find_decoder_by_name("libvpx-vp9");
-            if (par->codec_id == AV_CODEC_ID_AV1) return avcodec_find_decoder_by_name("libdav1d");
+            if (par->codec_id == AV_CODEC_ID_AV1) return avcodec_find_decoder_by_name(hardware ? "av1" : "libdav1d");
             return avcodec_find_decoder(par->codec_id);
+        }
+
+        // 디코더가 D3D11VA 장치 문맥으로 하드웨어 디코딩을 할 수 있는지.
+        bool SupportsD3D11(const AVCodec* decoder)
+        {
+            for (int i = 0;; i++)
+            {
+                const AVCodecHWConfig* config = avcodec_get_hw_config(decoder, i);
+                if (!config) return false;
+                if (config->device_type == AV_HWDEVICE_TYPE_D3D11VA && (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
+                    config->pix_fmt == AV_PIX_FMT_D3D11)
+                    return true;
+            }
+        }
+
+        // 디코더가 고를 수 있는 형식 가운데 D3D11 표면을 고른다. 없으면(이 영상의 프로파일·크기를 GPU 가 풀지 못함) 알리고 디코딩을 실패시켜
+        // 작업 스레드가 소프트웨어 디코더로 다시 열게 한다. opaque 는 Movie 의 _hardwareRejected.
+        AVPixelFormat GetHardwareFormat(AVCodecContext* context, const AVPixelFormat* formats)
+        {
+            for (const AVPixelFormat* format = formats; *format != AV_PIX_FMT_NONE; format++)
+            {
+                if (*format == AV_PIX_FMT_D3D11) return *format;
+            }
+
+            static_cast<std::atomic<bool>*>(context->opaque)->store(true);
+            return AV_PIX_FMT_NONE;
+        }
+
+        // 하드웨어 디코딩 장치 문맥. Unity 의 D3D11 장치를 넘겨 만들고 모든 영상이 함께 쓴다(디코더끼리 같은 잠금을 씀).
+        std::mutex g_hardwareLock;
+        AVBufferRef* g_hardwareDevice = nullptr;
+        ID3D11Device* g_hardwareDeviceOwner = nullptr; // 비교용(참조는 장치 문맥이 쥠)
+
+        AVBufferRef* AcquireHardwareDevice(ID3D11Device* device)
+        {
+            std::lock_guard<std::mutex> lock(g_hardwareLock);
+            if (g_hardwareDevice && g_hardwareDeviceOwner == device) return av_buffer_ref(g_hardwareDevice);
+
+            av_buffer_unref(&g_hardwareDevice);
+            g_hardwareDeviceOwner = nullptr;
+
+            // 디코더(작업 스레드)와 Unity(렌더 스레드)가 같은 장치 문맥을 함께 쓰므로 장치 호출을 서로 막게 한다.
+            ID3D10Multithread* multithread = nullptr;
+            if (FAILED(device->QueryInterface(__uuidof(ID3D10Multithread), reinterpret_cast<void**>(&multithread))) || !multithread) return nullptr;
+            multithread->SetMultithreadProtected(TRUE);
+            multithread->Release();
+
+            AVBufferRef* ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+            if (!ref) return nullptr;
+
+            AVHWDeviceContext* context = reinterpret_cast<AVHWDeviceContext*>(ref->data);
+            AVD3D11VADeviceContext* d3d11 = static_cast<AVD3D11VADeviceContext*>(context->hwctx);
+            // 장치 문맥이 놓일 때 FFmpeg 가 Release 한다.
+            device->AddRef();
+            d3d11->device = device;
+            if (av_hwdevice_ctx_init(ref) < 0)
+            {
+                // 장치가 영상 디코딩을 지원하지 않는다(ID3D11VideoDevice 없음).
+                av_buffer_unref(&ref);
+                return nullptr;
+            }
+
+            g_hardwareDevice = ref;
+            g_hardwareDeviceOwner = device;
+            return av_buffer_ref(g_hardwareDevice);
         }
 
         int32_t ColorMatrix(const AVFrame* frame)
@@ -94,12 +164,26 @@ namespace hv
         }
     }
 
-    Movie::Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels)
+    void ReleaseSharedHardware()
+    {
+        std::lock_guard<std::mutex> lock(g_hardwareLock);
+        av_buffer_unref(&g_hardwareDevice);
+        g_hardwareDeviceOwner = nullptr;
+    }
+
+    DecodedFrame::~DecodedFrame()
+    {
+        av_frame_free(&hw);
+    }
+
+    Movie::Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels, ID3D11Device* device)
         : _path(std::move(path)),
+          _device(device),
           _audioSampleRate(audioSampleRate > 0 && audioChannels > 0 ? audioSampleRate : 0),
           _audioChannels(audioSampleRate > 0 && audioChannels > 0 ? std::min(audioChannels, MaxAudioChannels) : 0),
           _flags(flags)
     {
+        if (_device) _device->AddRef();
     }
 
     Movie::~Movie()
@@ -107,6 +191,11 @@ namespace hv
         Stop();
         ReleaseTextures();
         CloseFile();
+        // 붙잡고 있던 GPU 표면을 장치보다 먼저 놓는다.
+        _hapCandidate.reset();
+        _queue.clear();
+        _pool.clear();
+        if (_device) _device->Release();
     }
 
     void Movie::ReleaseDecoder()
@@ -229,7 +318,7 @@ namespace hv
             // 요청한 번호 이하에서 가장 늦은 프레임을 고르고 그 앞의 것은 풀로 돌려준다.
             while (_queue.size() >= 2 && _queue[1]->index <= requested)
             {
-                _pool.push_back(std::move(_queue.front()));
+                Recycle(std::move(_queue.front()));
                 _queue.pop_front();
             }
 
@@ -254,9 +343,33 @@ namespace hv
 
         ID3D11DeviceContext* context = nullptr;
         device->GetImmediateContext(&context);
-        for (int32_t i = 0; i < _info.planeCount; i++)
+        if (show->hw)
         {
-            context->UpdateSubresource(_textures[i], 0, nullptr, show->planes[i].data(), static_cast<UINT>(show->pitch[i]), 0);
+            // 그래픽 장치가 바뀐 뒤(옛 장치의 표면)에는 복사하지 않는다: 다른 장치의 리소스끼리는 복사할 수 없다.
+            if (!show->hw->data[0] || !show->hw->hw_frames_ctx || device != _device)
+            {
+                context->Release();
+                ReturnToPool(std::move(show));
+                return;
+            }
+
+            // 하드웨어 디코딩: 디코더 표면(텍스처 배열의 한 칸)을 GPU 안에서 우리 텍스처로 복사한다. 표면은 가로·세로가 올림된 크기라 그림 크기만큼만.
+            // 장치 문맥은 이 표면이 붙잡고 있어, 영상을 닫는 중에도 살아 있다. 디코더와 같은 잠금 안에서 복사한다.
+            AVHWFramesContext* frames = reinterpret_cast<AVHWFramesContext*>(show->hw->hw_frames_ctx->data);
+            AVD3D11VADeviceContext* d3d11 = static_cast<AVD3D11VADeviceContext*>(frames->device_ctx->hwctx);
+            ID3D11Texture2D* surface = reinterpret_cast<ID3D11Texture2D*>(show->hw->data[0]);
+            UINT slice = static_cast<UINT>(reinterpret_cast<intptr_t>(show->hw->data[1]));
+            D3D11_BOX box = {0, 0, 0, static_cast<UINT>(_info.width), static_cast<UINT>(_info.height), 1};
+            d3d11->lock(d3d11->lock_ctx);
+            context->CopySubresourceRegion(_textures[0], 0, 0, 0, 0, surface, slice, &box);
+            d3d11->unlock(d3d11->lock_ctx);
+        }
+        else
+        {
+            for (int32_t i = 0; i < _info.planeCount; i++)
+            {
+                context->UpdateSubresource(_textures[i], 0, nullptr, show->planes[i].data(), static_cast<UINT>(show->pitch[i]), 0);
+            }
         }
         context->Release();
 
@@ -456,38 +569,7 @@ namespace hv
         AVStream* stream = _format->streams[_videoStream];
         // HAP 은 FFmpeg 디코더(CPU에서 RGBA로 풂)를 쓰지 않고 패킷을 직접 풀어 블록 압축 그대로 올린다.
         _isHap = stream->codecpar->codec_id == AV_CODEC_ID_HAP || hap::IsHapTag(stream->codecpar->codec_tag);
-        const AVCodec* decoder = _isHap ? nullptr : FindDecoder(stream);
-        if (!_isHap && !decoder)
-        {
-            Fail(std::string("No decoder for codec ") + avcodec_get_name(stream->codecpar->codec_id));
-            return false;
-        }
-
-        if (!_isHap)
-        {
-            _codec = avcodec_alloc_context3(decoder);
-            if (!_codec)
-            {
-                Fail("Out of memory");
-                return false;
-            }
-
-            ret = avcodec_parameters_to_context(_codec, stream->codecpar);
-            if (ret < 0)
-            {
-                Fail("Cannot read codec parameters: " + AvError(ret));
-                return false;
-            }
-
-            _codec->thread_count = 0;
-            _codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
-            ret = avcodec_open2(_codec, decoder, nullptr);
-            if (ret < 0)
-            {
-                Fail(std::string("Cannot open decoder ") + decoder->name + ": " + AvError(ret));
-                return false;
-            }
-        }
+        if (!_isHap && !OpenVideoDecoder((_flags & HV_OPEN_HARDWARE) != 0)) return false;
 
         AVRational rate = av_guess_frame_rate(_format, stream, nullptr);
         double frameRate = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 30.0;
@@ -512,7 +594,7 @@ namespace hv
             int32_t index = static_cast<int32_t>(i);
             if (index != _videoStream && index != _audioStream) _format->streams[i]->discard = AVDISCARD_ALL;
         }
-        std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", _isHap ? "hap" : decoder->name);
+        std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", _isHap ? "hap" : _codec->codec->name);
 
         _frame = av_frame_alloc();
         _candidate = av_frame_alloc();
@@ -524,6 +606,165 @@ namespace hv
             return false;
         }
 
+        return true;
+    }
+
+    bool Movie::OpenVideoDecoder(bool hardware)
+    {
+        AVStream* stream = _format->streams[_videoStream];
+        // 하드웨어 디코딩은 가로·세로가 짝수일 때만 쓴다(NV12·P010 텍스처는 홀수 크기로 만들 수 없음).
+        if (hardware && (!_device || ((stream->codecpar->width | stream->codecpar->height) & 1))) hardware = false;
+        const AVCodec* decoder = FindDecoder(stream, hardware);
+        if (hardware && (!decoder || !SupportsD3D11(decoder)))
+        {
+            hardware = false;
+            decoder = FindDecoder(stream, false);
+        }
+
+        if (!decoder)
+        {
+            Fail(std::string("No decoder for codec ") + avcodec_get_name(stream->codecpar->codec_id));
+            return false;
+        }
+
+        _codec = avcodec_alloc_context3(decoder);
+        if (!_codec)
+        {
+            Fail("Out of memory");
+            return false;
+        }
+
+        int ret = avcodec_parameters_to_context(_codec, stream->codecpar);
+        if (ret < 0)
+        {
+            Fail("Cannot read codec parameters: " + AvError(ret));
+            return false;
+        }
+
+        _hardware = hardware && AttachHardware(decoder);
+        if (hardware && !_hardware)
+        {
+            // 장치 문맥을 만들지 못했다. 소프트웨어 디코더로 연다(AV1 은 디코더가 달라 처음부터 다시).
+            avcodec_free_context(&_codec);
+            return OpenVideoDecoder(false);
+        }
+
+        if (!_hardware)
+        {
+            _codec->thread_count = 0;
+            _codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+        }
+
+        ret = avcodec_open2(_codec, decoder, nullptr);
+        if (ret < 0)
+        {
+            if (_hardware)
+            {
+                avcodec_free_context(&_codec);
+                return OpenVideoDecoder(false);
+            }
+
+            Fail(std::string("Cannot open decoder ") + decoder->name + ": " + AvError(ret));
+            return false;
+        }
+
+        return true;
+    }
+
+    bool Movie::AttachHardware(const AVCodec* decoder)
+    {
+        if (!_hwDevice) _hwDevice = AcquireHardwareDevice(_device);
+        if (!_hwDevice) return false;
+
+        _codec->hw_device_ctx = av_buffer_ref(_hwDevice);
+        if (!_codec->hw_device_ctx) return false;
+
+        _hardwareRejected = false;
+        _codec->opaque = &_hardwareRejected;
+        _codec->get_format = &GetHardwareFormat;
+        // 디코더가 쓰는 표면 말고도 프레임 큐, 탐색 뒤 남겨 두는 한 장, 렌더 스레드가 복사 중인 한 장, 방금 받은 한 장이 표면을 붙잡는다.
+        _codec->extra_hw_frames = static_cast<int>(QueueCapacity) + 4;
+        // GPU 가 디코딩하므로 프레임 스레드는 표면만 더 쓴다.
+        _codec->thread_count = 1;
+        return true;
+    }
+
+    bool Movie::FallBackToSoftware()
+    {
+        // 첫 그림이 나오기 전에만 부른다: 하드웨어로 풀 수 없는 영상을 소프트웨어 디코더로 처음부터 다시 연다.
+        avcodec_free_context(&_codec);
+        _hardware = false;
+        _hardwareRejected = false;
+        if (!OpenVideoDecoder(false)) return false;
+
+        int ret = av_seek_frame(_format, _videoStream, _startPts, AVSEEK_FLAG_BACKWARD);
+        if (ret < 0)
+        {
+            Fail("Cannot rewind after hardware decoding failed: " + AvError(ret));
+            return false;
+        }
+
+        std::snprintf(_info.codecName, sizeof(_info.codecName), "%s", _codec->codec->name);
+        av_frame_unref(_frame);
+        av_frame_unref(_candidate);
+        ClearPendingVideo();
+        _demuxEof = false;
+        _videoDrained = false;
+        _lastIndex = -1;
+        _lastLocal = INT64_MIN;
+        if (_audioCodec)
+        {
+            avcodec_flush_buffers(_audioCodec);
+            _audioDrained = false;
+            _audioDrainPending = false;
+            swr_free(&_swr);
+            ClearAudio();
+            _lastAudioTime = -1;
+        }
+
+        return true;
+    }
+
+    bool Movie::DescribeHardwarePlanes()
+    {
+        // 디코더 표면은 NV12(8비트)나 P010(10비트): 밝기 평면과 색차(UV 섞임) 평면을 한 텍스처에 담고, 평면마다 뷰를 따로 만든다.
+        if (!_frame->hw_frames_ctx) return false;
+
+        AVHWFramesContext* frames = reinterpret_cast<AVHWFramesContext*>(_frame->hw_frames_ctx->data);
+        bool wide = frames->sw_format == AV_PIX_FMT_P010;
+        if (!wide && frames->sw_format != AV_PIX_FMT_NV12) return false;
+        if ((_frame->width | _frame->height) & 1) return false;
+        // 왼쪽·위를 잘라 내는 영상은 표면의 (0,0)부터 복사하면 어긋난다(하드웨어 프레임은 오른쪽·아래 자르기만 크기에 반영됨).
+        if (_frame->crop_left || _frame->crop_top) return false;
+
+        // 디코딩은 되지만 셰이더에서 읽을 수 없는 GPU 면(주로 P010) 텍스처를 만들기 전에 소프트웨어로 돌린다.
+        DXGI_FORMAT surfaceFormat = wide ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
+        UINT support = 0;
+        if (!_device || FAILED(_device->CheckFormatSupport(surfaceFormat, &support)) || !(support & D3D11_FORMAT_SUPPORT_SHADER_SAMPLE)) return false;
+
+        _hwFormat = surfaceFormat;
+        _hwSwFormat = frames->sw_format;
+        _planes[0].format = wide ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+        _planes[0].width = _frame->width;
+        _planes[0].height = _frame->height;
+        _planes[0].bytesPerPixel = wide ? 2 : 1;
+        _planes[1].format = wide ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+        _planes[1].width = _frame->width / 2;
+        _planes[1].height = _frame->height / 2;
+        _planes[1].bytesPerPixel = wide ? 4 : 2;
+
+        _pixelFormat = _frame->format;
+        _info.width = _frame->width;
+        _info.height = _frame->height;
+        _info.layout = HV_LAYOUT_SEMIPLANAR;
+        _info.planeCount = 2;
+        _info.bitDepth = wide ? 10 : 8;
+        _info.chromaShiftX = 1;
+        _info.chromaShiftY = 1;
+        _info.hasAlpha = 0;
+        _info.colorMatrix = ColorMatrix(_frame);
+        _info.fullRange = IsFullRange(_frame) ? 1 : 0;
+        _info.hardwareDecoding = 1;
         return true;
     }
 
@@ -679,6 +920,11 @@ namespace hv
 
         int ret = avcodec_send_packet(_codec, packet);
         av_packet_unref(packet);
+        bool opening = _state.load() == HV_STATE_OPENING;
+        // 하드웨어로 풀 수 없는 영상이면(디코더가 D3D11 형식을 내놓지 않음, 첫 그림 전의 디코딩 오류) 소프트웨어 디코더로 다시 연다.
+        // 깨진 패킷(키프레임으로 시작하지 않는 영상 등)은 소프트웨어에서도 넘기므로 여기서 대체하지 않는다. 끝까지 그림이 없으면 FinishVideo 가 대체한다.
+        if (_hardware && opening && (_hardwareRejected.load() || (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)))
+            return FallBackToSoftware();
         if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
         {
             Fail("Decode error: " + AvError(ret));
@@ -708,11 +954,17 @@ namespace hv
         {
             avcodec_send_packet(_codec, nullptr);
             _videoDrained = true;
+            bool wasHardware = _hardware;
             if (!ReceiveFrames()) return false;
+            // 남은 그림을 받다가 소프트웨어 디코더로 다시 열었으면 처음부터 다시 읽는다.
+            if (wasHardware && !_hardware) return true;
         }
 
         if (_state.load() == HV_STATE_OPENING)
         {
+            // 하드웨어 디코더가 그림을 하나도 내놓지 못했으면 소프트웨어 디코더로 처음부터 다시 연다.
+            if (_hardware) return FallBackToSoftware();
+
             // 그림을 하나도 얻지 못하고 파일이 끝났다.
             Fail("No video frames");
             return false;
@@ -1068,7 +1320,7 @@ namespace hv
         if (_seekTarget == frame) _seekTarget = -1;
         while (!_queue.empty())
         {
-            _pool.push_back(std::move(_queue.front()));
+            Recycle(std::move(_queue.front()));
             _queue.pop_front();
         }
 
@@ -1087,6 +1339,8 @@ namespace hv
             if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return true;
             if (ret < 0)
             {
+                if (_hardware && _state.load() == HV_STATE_OPENING) return FallBackToSoftware();
+
                 Fail("Decode error: " + AvError(ret));
                 return false;
             }
@@ -1104,7 +1358,12 @@ namespace hv
 
             if (_state.load() == HV_STATE_OPENING)
             {
-                if (!DescribePlanes())
+                if (_hardware && _frame->format == AV_PIX_FMT_D3D11)
+                {
+                    // 표면 형식이 NV12·P010 이 아니면 소프트웨어 디코더로 다시 연다.
+                    if (!DescribeHardwarePlanes()) return FallBackToSoftware();
+                }
+                else if (!DescribePlanes())
                 {
                     av_frame_unref(_frame);
                     return false;
@@ -1113,7 +1372,9 @@ namespace hv
                 _firstIndex = std::max<int64_t>(index, 0);
                 _state = HV_STATE_READY;
             }
-            else if (_frame->format != _pixelFormat || _frame->width != _info.width || _frame->height != _info.height)
+            else if (_frame->format != _pixelFormat || _frame->width != _info.width || _frame->height != _info.height ||
+                     (_hardware && (!_frame->hw_frames_ctx ||
+                                    reinterpret_cast<AVHWFramesContext*>(_frame->hw_frames_ctx->data)->sw_format != _hwSwFormat)))
             {
                 av_frame_unref(_frame);
                 Fail("Pixel format or size changed during playback");
@@ -1171,6 +1432,20 @@ namespace hv
     {
         std::unique_ptr<DecodedFrame> decoded = TakeFromPool();
         decoded->index = index;
+        if (frame->format == AV_PIX_FMT_D3D11)
+        {
+            // 하드웨어 디코딩: 그림을 복사하지 않고 표면을 붙잡아 둔다. 렌더 스레드가 텍스처로 복사한 뒤 놓는다.
+            if (!decoded->hw) decoded->hw = av_frame_alloc();
+            if (!decoded->hw || av_frame_ref(decoded->hw, frame) < 0)
+            {
+                ReturnToPool(std::move(decoded));
+                return;
+            }
+
+            EnqueueFrame(std::move(decoded));
+            return;
+        }
+
         for (int32_t p = 0; p < _info.planeCount; p++)
         {
             const PlaneDesc& plane = _planes[p];
@@ -1196,7 +1471,7 @@ namespace hv
         // 탐색 요청이 들어왔으면 그 전 위치의 프레임은 버린다.
         if (_seekTarget >= 0)
         {
-            _pool.push_back(std::move(frame));
+            Recycle(std::move(frame));
             return;
         }
 
@@ -1337,6 +1612,13 @@ namespace hv
     void Movie::ReturnToPool(std::unique_ptr<DecodedFrame> frame)
     {
         std::lock_guard<std::mutex> lock(_mutex);
+        Recycle(std::move(frame));
+    }
+
+    void Movie::Recycle(std::unique_ptr<DecodedFrame> frame)
+    {
+        // 붙잡은 GPU 표면은 바로 놓아 디코더가 다시 쓰게 한다(풀에 든 채로 붙잡고 있으면 디코더의 표면이 모자람).
+        if (frame->hw) av_frame_unref(frame->hw);
         _pool.push_back(std::move(frame));
     }
 
@@ -1353,6 +1635,39 @@ namespace hv
     {
         if (_texturesFailed) return false;
         if (_textures[0]) return true;
+
+        if (_info.hardwareDecoding)
+        {
+            // NV12·P010 텍스처 하나에 평면마다 뷰를 만든다(밝기 R8·R16, 색차 R8G8·R16G16).
+            D3D11_TEXTURE2D_DESC desc = {};
+            desc.Width = static_cast<UINT>(_info.width);
+            desc.Height = static_cast<UINT>(_info.height);
+            desc.MipLevels = 1;
+            desc.ArraySize = 1;
+            desc.Format = _hwFormat;
+            desc.SampleDesc.Count = 1;
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            bool ok = SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &_textures[0]));
+            for (int32_t p = 0; ok && p < _info.planeCount; p++)
+            {
+                D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
+                view.Format = _planes[p].format;
+                view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+                view.Texture2D.MipLevels = 1;
+                ok = SUCCEEDED(device->CreateShaderResourceView(_textures[0], &view, &_views[p]));
+            }
+
+            if (!ok)
+            {
+                ReleaseTextures();
+                _texturesFailed = true;
+                Fail("Cannot create hardware decoding textures");
+                return false;
+            }
+
+            return true;
+        }
 
         for (int32_t p = 0; p < _info.planeCount; p++)
         {
@@ -1386,6 +1701,7 @@ namespace hv
         if (_candidate) av_frame_free(&_candidate);
         if (_audioFrame) av_frame_free(&_audioFrame);
         if (_codec) avcodec_free_context(&_codec);
+        av_buffer_unref(&_hwDevice);
         if (_audioCodec) avcodec_free_context(&_audioCodec);
         swr_free(&_swr);
         if (_format) avformat_close_input(&_format);

@@ -164,5 +164,11 @@ namespace HuliacDev.Video
         public bool Loop;
         public bool AutoPlay;
         public bool Muted;
+        /// <summary>
+        /// FFmpeg 백엔드에서 하드웨어 디코딩(D3D11VA)을 먼저 시도함(H.264·HEVC·VP9·AV1, 그래픽 API가 Direct3D 11일 때).
+        /// GPU가 풀지 못하는 영상(알파 WebM·ProRes·HAP, 지원하지 않는 프로파일·크기, 가로·세로가 홀수)은 소프트웨어 디코딩으로 열림.
+        /// 4K 영상 여러 개를 함께 틀어 CPU가 모자랄 때 켬. 실제로 쓰였는지는 MediaPlayer.IsHardwareDecoding.
+        /// </summary>
+        public bool HardwareDecoding;
     }
 }

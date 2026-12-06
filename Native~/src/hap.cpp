@@ -1,6 +1,14 @@
 #include "hap.h"
 
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include <dxgiformat.h>
 #include <snappy.h>
@@ -110,7 +118,168 @@ namespace hv::hap
             return true;
         }
 
-        // 청크 묶음(Complex): 디코드 안내 섹션의 표대로 청크를 하나씩 풀어 이어 붙인다.
+        // 청크 하나: 어디서 읽어 어디에 푸는지. 푼 크기를 먼저 읽어 두면 청크마다 쓸 자리가 정해져 서로 다른 스레드에서 풀 수 있다.
+        struct Chunk
+        {
+            const uint8_t* src = nullptr;
+            uint8_t* dst = nullptr;
+            size_t size = 0;
+            size_t length = 0;
+            bool isSnappy = false;
+        };
+
+        bool UnpackChunk(const Chunk& chunk)
+        {
+            if (!chunk.isSnappy)
+            {
+                std::memcpy(chunk.dst, chunk.src, chunk.size);
+                return true;
+            }
+
+            return snappy::RawUncompress(reinterpret_cast<const char*>(chunk.src), chunk.size, reinterpret_cast<char*>(chunk.dst));
+        }
+
+        // 한 프레임의 청크들을 나눠 푸는 일 한 묶음. 부른 스레드와 작업 스레드가 next 로 청크 번호를 하나씩 가져간다.
+        struct Batch
+        {
+            const Chunk* chunks = nullptr;
+            size_t count = 0;
+            std::atomic<size_t> next{0};
+            std::atomic<size_t> done{0};
+            std::atomic<bool> failed{false};
+        };
+
+        // 청크를 푸는 공용 작업 스레드. 영상마다 스레드를 따로 두지 않고 모든 HAP 영상이 함께 쓴다.
+        // 정적 소멸자에서 스레드를 기다리지 않도록 힙에 만들어 두고, 플러그인을 내릴 때 Shutdown 으로만 끝낸다.
+        class ChunkPool
+        {
+        public:
+            static ChunkPool& Instance()
+            {
+                static ChunkPool* pool = new ChunkPool();
+                return *pool;
+            }
+
+            // 청크를 모두 풀 때까지 기다린다. 하나라도 실패하면 false.
+            bool Run(const Chunk* chunks, size_t count)
+            {
+                std::shared_ptr<Batch> batch = std::make_shared<Batch>();
+                batch->chunks = chunks;
+                batch->count = count;
+                bool shared = false;
+                {
+                    std::lock_guard<std::mutex> lock(_mutex);
+                    if (!_stopped)
+                    {
+                        Start();
+                        shared = !_threads.empty();
+                        if (shared) _batches.push_back(batch);
+                    }
+                }
+
+                if (shared) _work.notify_all();
+                Drain(*batch);
+                if (shared)
+                {
+                    // 작업 스레드가 가져간 청크가 끝날 때까지 기다린다(chunks 는 부른 쪽의 메모리).
+                    std::unique_lock<std::mutex> lock(_mutex);
+                    _finished.wait(lock, [&batch] { return batch->done.load() == batch->count; });
+                    auto it = std::find(_batches.begin(), _batches.end(), batch);
+                    if (it != _batches.end()) _batches.erase(it);
+                }
+
+                return !batch->failed.load();
+            }
+
+            void Shutdown()
+            {
+                std::vector<std::thread> threads;
+                {
+                    std::lock_guard<std::mutex> lock(_mutex);
+                    _stopped = true;
+                    threads.swap(_threads);
+                }
+
+                _work.notify_all();
+                for (std::thread& thread : threads)
+                {
+                    if (thread.joinable()) thread.join();
+                }
+            }
+
+        private:
+            // _mutex 를 잡고 부른다. 부른 스레드도 함께 풀므로 작업 스레드는 논리 코어 수 - 1 개(최대 MaxWorkers).
+            void Start()
+            {
+                if (_started) return;
+
+                _started = true;
+                unsigned int cores = std::thread::hardware_concurrency();
+                size_t workers = cores > 1 ? std::min<size_t>(cores - 1, MaxWorkers) : 0;
+                try
+                {
+                    for (size_t i = 0; i < workers; i++) _threads.emplace_back(&ChunkPool::Work, this);
+                }
+                catch (...)
+                {
+                    // 스레드를 더 만들지 못하면 만든 만큼만 쓴다.
+                }
+            }
+
+            void Work()
+            {
+                while (true)
+                {
+                    std::shared_ptr<Batch> batch;
+                    {
+                        std::unique_lock<std::mutex> lock(_mutex);
+                        _work.wait(lock, [this] { return _stopped || !_batches.empty(); });
+                        if (_stopped) return;
+                        batch = _batches.front();
+                        // 가져갈 청크가 없는 묶음은 줄에서 뺀다(풀고 있는 청크가 끝나는 것은 부른 쪽이 기다림).
+                        if (batch->next.load() >= batch->count)
+                        {
+                            _batches.pop_front();
+                            continue;
+                        }
+                    }
+
+                    Drain(*batch);
+                }
+            }
+
+            void Drain(Batch& batch)
+            {
+                while (true)
+                {
+                    size_t index = batch.next.fetch_add(1);
+                    if (index >= batch.count) return;
+
+                    if (!UnpackChunk(batch.chunks[index])) batch.failed = true;
+                    if (batch.done.fetch_add(1) + 1 == batch.count)
+                    {
+                        // 기다리는 쪽이 조건을 확인한 뒤 잠들기 전에 알림이 지나가지 않게 잠금 안에서 알린다.
+                        std::lock_guard<std::mutex> lock(_mutex);
+                        _finished.notify_all();
+                    }
+                }
+            }
+
+            static constexpr size_t MaxWorkers = 7;
+
+            std::mutex _mutex;
+            std::condition_variable _work;
+            std::condition_variable _finished;
+            std::deque<std::shared_ptr<Batch>> _batches;
+            std::vector<std::thread> _threads;
+            bool _started = false;
+            bool _stopped = false;
+        };
+
+        // 이보다 작은 텍스처는 나눠 풀어도 스레드를 깨우는 시간이 더 들어 부른 스레드에서 차례로 푼다.
+        constexpr size_t ParallelMinBytes = 256u * 1024u;
+
+        // 청크 묶음(Complex): 디코드 안내 섹션의 표대로 청크마다 쓸 자리를 정한 뒤 여러 스레드로 나눠 푼다.
         bool UnpackChunks(const Section& texture, uint8_t* dst, size_t expected)
         {
             const uint8_t* p = texture.data;
@@ -138,6 +307,9 @@ namespace hv::hap
             size_t count = compressors.size;
             if (count == 0 || sizes.size != count * 4 || (offsets.data && offsets.size != count * 4)) return false;
 
+            // 영상의 디코드 스레드(영상마다 하나)별로 다시 써서 프레임마다 할당하지 않는다.
+            thread_local std::vector<Chunk> plan;
+            plan.clear();
             size_t written = 0;
             size_t running = 0;
             for (size_t i = 0; i < count; i++)
@@ -148,27 +320,41 @@ namespace hv::hap
                 running += size;
                 if (offset > chunkBytes || size > chunkBytes - offset) return false;
 
-                const uint8_t* chunk = chunks + offset;
+                Chunk chunk;
+                chunk.src = chunks + offset;
+                chunk.dst = dst + written;
+                chunk.size = size;
                 uint8_t compressor = compressors.data[i];
                 if (compressor == ChunkNone)
                 {
-                    if (size > expected - written) return false;
-                    std::memcpy(dst + written, chunk, size);
-                    written += size;
+                    chunk.length = size;
                 }
                 else if (compressor == ChunkSnappy)
                 {
-                    size_t length = 0;
-                    if (!Uncompress(chunk, size, dst + written, expected - written, length)) return false;
-                    written += length;
+                    chunk.isSnappy = true;
+                    if (!snappy::GetUncompressedLength(reinterpret_cast<const char*>(chunk.src), size, &chunk.length)) return false;
                 }
                 else
                 {
                     return false;
                 }
+
+                // 푼 크기가 남은 자리를 넘으면 풀지 않는다(청크가 서로의 자리나 버퍼 밖에 쓰지 않게 푸는 것보다 먼저 확인).
+                if (chunk.length > expected - written) return false;
+                written += chunk.length;
+                plan.push_back(chunk);
             }
 
-            return written == expected;
+            if (written != expected) return false;
+
+            if (count > 1 && expected >= ParallelMinBytes) return ChunkPool::Instance().Run(plan.data(), count);
+
+            for (const Chunk& chunk : plan)
+            {
+                if (!UnpackChunk(chunk)) return false;
+            }
+
+            return true;
         }
 
         bool UnpackTexture(const Section& texture, uint8_t* dst, size_t expected)
@@ -190,6 +376,11 @@ namespace hv::hap
                 return false;
             }
         }
+    }
+
+    void Shutdown()
+    {
+        ChunkPool::Instance().Shutdown();
     }
 
     bool IsHapTag(uint32_t codecTag)

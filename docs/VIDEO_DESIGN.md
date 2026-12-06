@@ -36,7 +36,7 @@
 ```
 Runtime/Video/                     네임스페이스 HuliacDev.Video
 ├─ MediaPlayer                     MonoBehaviour. 열기·재생·탐색·이벤트를 내보내는 유일한 공개 진입점
-├─ MediaTypes                      MediaOpenOptions(백엔드 선택, 반복, 자동 재생, 오디오 출력, 열기 시간 제한),
+├─ MediaTypes                      MediaOpenOptions(백엔드 선택, 반복, 자동 재생, 오디오 출력, 열기 시간 제한, 하드웨어 디코딩),
 │                                  MediaInfo · MediaState · MediaEvent · MediaTextureLayout
 ├─ Display/
 │  ├─ MediaRawImage                RawImage에 텍스처 적용(위아래 뒤집기는 uvRect로)
@@ -48,7 +48,7 @@ Runtime/Video/                     네임스페이스 HuliacDev.Video
 │  ├─ UnityVideoBackend            Unity VideoPlayer(APIOnly) 감쌈. 네이티브 DLL 없이 동작
 │  ├─ FfmpegBackend                FFmpeg로 파일을 읽어 코덱에 따라 두 경로로 나눔. 네이티브 DLL 사용. 재생 시계를 맡음
 │  │                                 · (3단계) HAP 계열: 프레임 묶음을 꺼내 직접 풀어 GPU 블록 압축 텍스처로
-│  │                                 · 그 밖의 코덱: FFmpeg 소프트웨어 디코더(D3D11VA 하드웨어 디코딩은 뒤로 미룸)
+│  │                                 · 그 밖의 코덱: FFmpeg 소프트웨어 디코더, 옵션을 켜면 D3D11VA 하드웨어 디코딩
 │  └─ FfmpegNative                 P/Invoke 선언, DLL 버전·그래픽 API 확인(IsAvailable)
 └─ Resources/HuliacDev/YuvToRgba.shader YUV 평면(+알파) → RGBA 변환. (3단계) HAP Q(YCoCg) → RGBA 변환
 Runtime/Plugins/Windows/x86_64/HuliacVideo.dll   빌드한 네이티브 DLL(FFmpeg 정적 링크, Editor·Standalone Win64만 가져옴)
@@ -139,7 +139,7 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
   - 디먹서: `mov`(mp4·mov), `matroska`(webm·mkv), `avi`, `mpegts`
   - 비디오 디코더: `h264`, `hevc`, `vp8`, `vp9`, `av1`(하드웨어), `prores`, `mpeg4`, `mpeg2video`, `mpeg1video`, `mjpeg`, `dnxhd`, 외부 `libvpx_vp8`·`libvpx_vp9`(알파), `libdav1d`(AV1 소프트웨어)
   - 오디오 디코더: `aac`, `mp3`, `opus`, `vorbis`, `flac`, `pcm_*`, `ac3`
-  - 하드웨어: `--enable-d3d11va`, `h264_d3d11va2`·`hevc_d3d11va2`·`vp9_d3d11va2`·`av1_d3d11va2`(빌드에는 켜 두었지만 2단계 DLL은 쓰지 않음)
+  - 하드웨어: `--enable-d3d11va`, `h264_d3d11va2`·`hevc_d3d11va2`·`vp9_d3d11va2`·`av1_d3d11va2`(`MediaOpenOptions.HardwareDecoding` 을 켰을 때 씀)
   - 그 밖: `swresample`(오디오 형식 변환), 프로토콜은 `file` 만. `swscale`·`avfilter`·`avdevice`·네트워크·프로그램은 뺌
 - **라이선스**: `--enable-gpl`·`--enable-nonfree` 를 쓰지 않아 LGPL 빌드로 만듭니다. libvpx·dav1d는 BSD 계열이라 함께 넣을 수 있습니다. 정적 링크라도 이 저장소가 소스와 빌드 스크립트를 공개하므로 LGPL의 다시 링크 조건을 지킬 수 있습니다. 쓴 라이브러리와 라이선스 전문은 `Third Party Notices.md` 에 적습니다.
 - H.264·H.265 등은 코덱 특허가 있습니다. 사내 전시 앱에 쓰는 범위에서는 따로 정하지 않지만, 외부에 판매·배포할 때는 확인합니다.
@@ -151,7 +151,11 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
 - 작업 스레드가 디코딩한 프레임을 최대 6장 미리 쌓아 두고, 렌더 스레드는 요청 번호에 맞는 프레임을 평면 텍스처에 올립니다.
 - 소프트웨어 디코딩 결과(YUV420P·10비트 등)는 평면별 텍스처로 올리고 셰이더로 변환합니다(BT.601·709·2020, 제한·전체 범위). 알파가 있는 WebM은 FFmpeg 기본 디코더가 알파를 버리므로 libvpx로 열어 알파 평면을 한 장 더 올리고, AV1은 dav1d로 엽니다.
 - 정확한 탐색은 직전 키프레임으로 옮긴 뒤 목표 프레임까지 디코딩하고 버립니다.
-- **하드웨어 디코딩(D3D11VA)은 뒤로 미룸(2026-12-06)**: 16스레드 CPU에서 4K30 H.264·VP9를 ffmpeg로 300~600fps로 풀었고, Unity에서 4K30 1배속·2배속(60fps 상당)을 60Hz 화면으로 틀 때 모든 프레임이 올라왔습니다(한 프레임 최대 17~18ms). 전시 PC에서 4K 여러 개를 동시에 틀어 CPU가 모자라면 그때 넣습니다. 넣을 때는 FFmpeg의 D3D11VA 장치 문맥에 **Unity의 D3D11 장치**를 넘겨 디코딩한 NV12 텍스처를 복사 없이 쓰고, 두 평면을 R8·R8G8 셰이더 리소스 뷰로 넘깁니다.
+- **하드웨어 디코딩(D3D11VA)은 옵션(2026-12-06, 기본 끔)**: 16스레드 CPU에서 4K30 H.264·VP9를 ffmpeg로 300~600fps로 풀었고, Unity에서 4K30 1배속·2배속(60fps 상당)을 60Hz 화면으로 틀 때 모든 프레임이 올라와(한 프레임 최대 17~18ms) 영상 하나는 소프트웨어 디코딩으로 충분합니다. 4K 여러 개를 동시에 틀어 CPU가 모자랄 때 `MediaOpenOptions.HardwareDecoding` 을 켭니다(노트북 GPU에서 4K30 H.264 4개를 함께 틀 때 프로세스 CPU 사용이 약 7.7코어 → 2.5코어, 두 경우 모두 빠진 프레임 없음).
+  - FFmpeg의 D3D11VA 장치 문맥에 **Unity의 D3D11 장치**를 넘기고(모든 영상이 장치 문맥 하나를 함께 씀), 디코더와 Unity가 같은 장치를 쓰므로 장치의 다중 스레드 보호(`ID3D10Multithread::SetMultithreadProtected`)를 켭니다.
+  - 디코더가 내놓은 표면(NV12·P010 텍스처 배열의 한 칸)을 프레임 큐가 붙잡아 두고, 렌더 스레드가 GPU 안에서 우리 NV12·P010 텍스처로 복사한 뒤 놓습니다(CPU로 읽어 오지 않음). 디코더 표면을 바로 셰이더에 묶지 않는 것은 디코더용 텍스처 배열에 셰이더 리소스 묶기를 함께 허용하지 않는 드라이버가 있어서입니다. 두 평면은 R8·R8G8(10비트는 R16·R16G16) 셰이더 리소스 뷰로 넘기고, C#은 반평면 경로로 그립니다.
+  - 소프트웨어로 내려가는 경우: 그래픽 API가 Direct3D 11이 아님, 디코더가 D3D11VA를 지원하지 않음(알파 WebM의 libvpx·ProRes 등. HAP은 디코더를 쓰지 않음), 가로·세로가 홀수, 디코더가 D3D11 형식을 내놓지 않거나 첫 그림 전에 디코딩 오류(GPU가 그 프로파일·크기를 풀지 못함), 표면이 NV12·P010이 아님. 뒤의 세 경우는 작업 스레드가 소프트웨어 디코더로 처음부터 다시 엽니다. 실제로 쓰였는지는 `MediaPlayer.IsHardwareDecoding`.
+  - AV1은 하드웨어일 때 FFmpeg의 `av1` 디코더(하드웨어 전용), 소프트웨어일 때 `libdav1d` 로 엽니다.
 - 오디오는 `swresample` 로 Unity 출력 형식(샘플레이트·스피커 채널 수, float)으로 바꿔 링 버퍼(4초)에 쌓고, Unity 오디오 스레드가 `AudioSource` 에 붙인 필터(`FfmpegAudioOutput`, `OnAudioFilterRead`)로 꺼냅니다. `AudioSource` 는 무음 클립을 반복 재생해 필터가 계속 불리게 합니다. 지정한 `AudioSource` 가 없으면 재생기 아래에 만듭니다.
 - **시계는 영상 시계가 기준(2026-12-06 결정)**: 처음에는 영상 시계를 오디오 시계에 맞추려 했지만, C#이 재생 시계를 맡는 구조(배속·반복·탐색·4단계의 외부 시계 동기화)를 그대로 두려고 반대로 했습니다. C#이 매 프레임 재생 시각·배속과 출력 지연(`AudioSettings.GetDSPBufferSize` 의 버퍼 길이 × 개수 ÷ 샘플레이트)을 넘기면, 오디오 스레드는 "지금 꺼내는 소리가 들릴 때의 재생 시각"을 계산해 링의 소리가 그보다 45ms 넘게 늦으면 버리고, 앞서면 그만큼 무음을 먼저 냅니다. 오디오 장치 시계와 PC 시계의 작은 차이는 쌓여서 45ms를 넘을 때 한 번씩 맞춰집니다.
 - 재생을 시작하거나 탐색이 끝난 뒤에는 출력 지연만큼 그림을 멈춰 두고(소리 시계는 그만큼 앞에 둠) 첫 소리를 버리지 않게 합니다.
@@ -170,7 +174,7 @@ HAP를 FFmpeg의 HAP 디코더로 풀지 않는 이유: 그 디코더는 CPU에�
 ### HAP 경로
 
 - FFmpeg 디먹서(`mov` 등)로 프레임 묶음(패킷)만 꺼냅니다. 코덱 ID가 HAP이거나 코덱 태그가 `Hap1`·`Hap5`·`HapY`·`HapM`·`Hap7` 이면 FFmpeg 디코더를 열지 않습니다.
-- 프레임 데이터는 HAP 공개 스펙(<https://github.com/Vidvox/hap>)대로 섹션 헤더를 읽고 압축을 풀어(`Native~/src/hap.cpp`: 압축 없음·Snappy·청크 묶음) DXT1·DXT5·BC7·BC4 블록을 그대로 프레임 풀에 담고, 렌더 스레드가 블록 압축 텍스처(`BC1`·`BC3`·`BC7`·`BC4`)에 올립니다. 청크는 지금 한 스레드에서 차례로 풉니다.
+- 프레임 데이터는 HAP 공개 스펙(<https://github.com/Vidvox/hap>)대로 섹션 헤더를 읽고 압축을 풀어(`Native~/src/hap.cpp`: 압축 없음·Snappy·청크 묶음) DXT1·DXT5·BC7·BC4 블록을 그대로 프레임 풀에 담고, 렌더 스레드가 블록 압축 텍스처(`BC1`·`BC3`·`BC7`·`BC4`)에 올립니다. 청크 묶음은 청크마다 푼 크기를 먼저 읽어 쓸 자리를 정한 뒤, 모든 HAP 영상이 함께 쓰는 작업 스레드(논리 코어 수 - 1, 최대 7개)와 부른 스레드가 나눠 풉니다(텍스처가 256KB보다 작으면 차례로). 4K HAP(DXT1, 청크 16개) 한 프레임을 푸는 시간이 0.81ms → 0.22ms(16스레드 노트북 CPU).
 - 셰이더(`YuvToRgba.shader`)가 RGBA RenderTexture로 한 번 그립니다: HAP·HAP Alpha·HAP R은 그대로(`HV_RGB`), HAP Q는 YCoCg를 RGB로(`HV_YCOCG`), HAP Q Alpha는 두 번째 텍스처(BC4)의 값을 알파로 씁니다. 블록 단위라 텍스처는 4의 배수로 올려 만들고, 넘친 부분은 UV 배율로 잘라 냅니다.
 - 프레임 풀·탐색·착지 처리는 일반 경로와 같습니다. 모든 프레임이 키프레임이라 탐색은 해당 프레임을 읽기만 하면 됩니다. 풀 수 없는 프레임은 건너뜁니다.
 - 첫 프레임의 섹션 종류로 형식을 정하고(`HvInfo.hapFormat`), 알파만 담은 HAP(BC4 하나)은 지원하지 않습니다.

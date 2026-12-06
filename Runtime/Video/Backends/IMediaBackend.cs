@@ -36,6 +36,11 @@ namespace HuliacDev.Video
     {
         MediaBackendKind Kind { get; }
 
+        /// <summary>
+        /// 열린 영상을 하드웨어 디코딩(D3D11VA)으로 풀고 있음. 열기 전이거나 알 수 없으면 false.
+        /// </summary>
+        bool IsHardwareDecoding { get; }
+
         bool IsPrepared { get; }
 
         bool IsPlaying { get; }

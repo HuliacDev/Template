@@ -15,7 +15,9 @@ namespace HuliacDev.Video
     /// </summary>
     internal static class FfmpegNative
     {
-        public const int ExpectedVersion = 4;
+        public const int ExpectedVersion = 5;
+        // HV_Open의 flags: 하드웨어 디코딩을 먼저 시도함
+        private const int OpenHardware = 1;
 
         public const int StateOpening = 0;
         public const int StateReady = 1;
@@ -111,13 +113,14 @@ namespace HuliacDev.Video
         /// <summary>
         /// UTF-8 경로로 영상을 열기 시작함. 0보다 큰 번호를 돌려주며 실패하면 0.
         /// 소리는 audioSampleRate·audioChannels 형식으로 받으며, audioChannels가 0이면 디코딩하지 않음.
+        /// useHardware면 하드웨어 디코딩(D3D11VA)을 먼저 시도하고, 못 쓰는 영상·장치면 네이티브가 소프트웨어 디코딩으로 엶.
         /// </summary>
-        public static int Open(string path, int audioSampleRate, int audioChannels)
+        public static int Open(string path, bool useHardware, int audioSampleRate, int audioChannels)
         {
             if (string.IsNullOrEmpty(path)) return 0;
 
             byte[] bytes = Encoding.UTF8.GetBytes(path + "\0");
-            return HV_Open(bytes, 0, audioSampleRate, audioChannels);
+            return HV_Open(bytes, useHardware ? OpenHardware : 0, audioSampleRate, audioChannels);
         }
 
         /// <summary>
