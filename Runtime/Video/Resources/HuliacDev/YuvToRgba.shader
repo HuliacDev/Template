@@ -33,7 +33,7 @@ Shader "Hidden/HuliacDev/Video/YuvToRgba"
             float4 _HvRange;
             // R = Y + x·Cr, G = Y + y·Cb + z·Cr, B = Y + w·Cb (BT.601·709·2020)
             float4 _HvMatrix;
-            // 10비트 이상 평면(값이 16비트 칸의 아래쪽 비트에 있음)을 0~1로 늘리는 배율
+            // 10비트 이상 값을 0~1로 맞추는 배율(평면은 16비트 칸의 아래쪽 비트, 반평면 P010 은 위쪽 비트에 있음)
             float _HvBitScale;
             // 실제 그림 크기 ÷ 텍스처 크기(블록 압축 텍스처는 4의 배수로 올려 만듦)
             float4 _HvUvScale;
