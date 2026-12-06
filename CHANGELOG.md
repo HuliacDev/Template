@@ -1,6 +1,21 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-10] - 2026-12-06
+
+### Changed
+- **`UIManager` 가 `TextSetting.isBold` 를 적용함(`Runtime/UI/UIManager.cs`):** JSON에 적어도 읽는 코드가 없어 효과가 없었음. `true` 면 legacy Text는 Bold(기울임이면 BoldAndItalic), TMP는 Bold를 더하고, `false` 면 프리팹에 정해 둔 글자 모양을 그대로 둠. 기존 JSON에 `isBold: true` 가 있던 글자는 굵어짐.
+- **`ArduinoManager` 가 받은 줄 끝의 `\r` 을 떼고 발행함(`Runtime/Hardware/ArduinoManager.cs`):** `SerialPort.NewLine` 기본값이 `\n` 이라 `Serial.println` 이 보낸 줄이 `"BTN1\r"` 로 와서 구독자의 문자열 비교가 조용히 실패했음. 프로젝트에서 직접 `Trim` 하던 코드는 그대로 두어도 됨.
+
+### Fixed
+- **Build 메뉴의 복사가 프로젝트나 빌드 폴더를 지울 수 있던 것(`Editor/BuildMenu.cs`):** 복사 대상 `<복사 폴더>/<프로젝트 폴더 이름>` 을 통째로 비운 뒤 복사하는데, 복사 폴더를 프로젝트의 상위 폴더로 정하면 대상이 프로젝트 자신이 됐음. 대상이 프로젝트·빌드 폴더와 같거나 서로 안에 있으면, 또는 프로젝트 폴더 이름이 비면 오류를 남기고 복사하지 않음.
+- **`StateMachine` 의 `Enter` 안에서 다시 전환하면 `StateChanged` 가 안쪽 전환을 두 번 내고 바깥 전환은 내지 않던 것(`Runtime/Core/StateMachine.cs`):** 발행할 때 속성을 다시 읽지 않고 그 전환의 (이전, 새) 상태를 그대로 냄. 안쪽 전환이 먼저 나가므로 지금 상태는 `CurrentState` 로 확인함. 테스트 1건 추가.
+- **같은 Image에 `UIManager.SetImage` 를 연달아 부르면 늦게 읽힌 앞 그림이 뒤 그림을 덮어쓰던 것(`Runtime/UI/UIManager.cs`):** Image마다 마지막 요청을 기억해 그 요청의 그림만 적용함.
+- **`ArduinoManager` 의 연결 재시도 대기와 `RebootDeviceAsync` 대기가 `Time.timeScale` 을 따라 0이면 끝나지 않던 것(`Runtime/Hardware/ArduinoManager.cs`):** 실시간 대기로 바꿈(자동 재연결 대기는 이미 실시간).
+- **`ArduinoManager` 자동 재연결이 스캔 중 예외 한 번으로 영영 멈추던 것(`Runtime/Hardware/ArduinoManager.cs`):** 취소가 아닌 예외는 경고를 남기고 다음 간격에 다시 시도함. 읽기 스레드는 백그라운드 스레드로 만들어 종료를 붙잡지 않게 함.
+- **FFmpeg 백엔드로 소리를 내는 재생기 오브젝트를 껐다 켜면 소리가 돌아오지 않던 것(`Runtime/Video/Backends/FfmpegAudioOutput.cs`):** 켜질 때 멈춰 있는 AudioSource를 다시 재생함. 실기 확인은 하지 않음.
+- **`MediaPlaylist.Stop` 이 취소 뒤에 필드를 다시 읽어 해제하던 것(`Runtime/Video/MediaPlaylist.cs`):** 필드를 먼저 비우고 취소·해제함(동작 같음).
+
 ## [26.12.6-9] - 2026-12-06
 
 ### Changed

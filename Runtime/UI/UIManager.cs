@@ -43,6 +43,8 @@ namespace HuliacDev.UI
             new Dictionary<(string buttonName, string buttonSound), UnityEngine.Events.UnityAction>();
 
         private readonly Dictionary<string, Sprite> _cachedSprites = new Dictionary<string, Sprite>();
+        // Image마다 마지막으로 요청한 그림(읽는 동안만 들어 있음)
+        private readonly Dictionary<Image, string> _latestSpriteSources = new Dictionary<Image, string>();
 
         // 진행 중인 로드를 공유하는 소스로 UniTask 대신 Task를 사용함.
         // UniTask는 완료 전에 여러 소비자가 await하면 continuation이 중복 등록되어
@@ -689,11 +691,25 @@ namespace HuliacDev.UI
         /// </summary>
         private async UniTaskVoid ApplySpriteAsync(Image img, string sourceImage, CancellationToken cancellationToken, bool compress = false)
         {
-            Sprite sprite = await LoadSpriteAsync(sourceImage, cancellationToken, compress);
-            if (sprite && img)
+            // 같은 Image에 연달아 요청하면 마지막 요청만 적용함. 먼저 요청한 그림이 늦게 읽혀 나중 그림을 덮어쓰지 않게 함
+            _latestSpriteSources[img] = sourceImage;
+            try
             {
-                img.sprite = sprite;
+                Sprite sprite = await LoadSpriteAsync(sourceImage, cancellationToken, compress);
+                if (sprite && img && IsLatestSpriteRequest(img, sourceImage))
+                {
+                    img.sprite = sprite;
+                }
             }
+            finally
+            {
+                if (IsLatestSpriteRequest(img, sourceImage)) _latestSpriteSources.Remove(img);
+            }
+        }
+
+        private bool IsLatestSpriteRequest(Image img, string sourceImage)
+        {
+            return _latestSpriteSources.TryGetValue(img, out string latest) && string.Equals(latest, sourceImage, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -708,6 +724,12 @@ namespace HuliacDev.UI
             if (setting.fontSize > 0) txt.fontSize = setting.fontSize;
             txt.color = setting.fontColor;
             txt.alignment = setting.alignment;
+            // false면 프리팹에 정해 둔 글자 모양을 그대로 둠
+            if (setting.isBold)
+            {
+                bool isItalic = txt.fontStyle == FontStyle.Italic || txt.fontStyle == FontStyle.BoldAndItalic;
+                txt.fontStyle = isItalic ? FontStyle.BoldAndItalic : FontStyle.Bold;
+            }
 
             AssignOrQueueFont(txt, setting.fontName);
         }
@@ -724,6 +746,7 @@ namespace HuliacDev.UI
             if (setting.fontSize > 0) txt.fontSize = setting.fontSize;
             txt.color = setting.fontColor;
             txt.alignment = ConvertTextAlignment(setting.alignment);
+            if (setting.isBold) txt.fontStyle |= FontStyles.Bold;
 
             AssignOrQueueTMPFont(txt, setting.fontName);
         }

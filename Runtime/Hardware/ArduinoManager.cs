@@ -299,7 +299,8 @@ namespace HuliacDev.Hardware
 
                 if (i < maxRetries - 1)
                 {
-                    await UniTask.Delay(delayMs, cancellationToken: cancellationToken);
+                    // 실시간 대기: timeScale이 0이어도 재시도가 이어지게 함
+                    await UniTask.Delay(delayMs, DelayType.Realtime, cancellationToken: cancellationToken);
                 }
             }
 
@@ -715,7 +716,9 @@ namespace HuliacDev.Hardware
         {
             _readThread = new Thread(ReadSerialLoop)
             {
-                Priority = System.Threading.ThreadPriority.BelowNormal
+                Priority = System.Threading.ThreadPriority.BelowNormal,
+                // Join이 시간 초과로 끝나도 앱 종료를 붙잡지 않게 함
+                IsBackground = true
             };
             _readThread.Start();
         }
@@ -745,12 +748,12 @@ namespace HuliacDev.Hardware
                 JoinReadThread(_readThread);
 
                 port.DtrEnable = true;
-                await UniTask.Delay(100, cancellationToken: destroyToken);
+                await UniTask.Delay(100, DelayType.Realtime, cancellationToken: destroyToken);
                 if (IsDisconnectedDuringReboot(port)) return;
                 port.DtrEnable = false;
 
                 // 부트로더 대기
-                await UniTask.Delay(2000, cancellationToken: destroyToken);
+                await UniTask.Delay(2000, DelayType.Realtime, cancellationToken: destroyToken);
                 if (IsDisconnectedDuringReboot(port)) return;
 
                 lock (_connectionLock)
@@ -907,7 +910,7 @@ namespace HuliacDev.Hardware
 
         /// <summary>
         /// 연결에 성공하거나 취소될 때까지 간격을 두 배씩 늘려 가며(상한 AutoReconnectMaxIntervalMs) 재연결을 반복 시도함.
-        /// 로그는 시작과 결과(몇 번 만에, 얼마나 걸렸는지)만 남김.
+        /// 로그는 시작과 결과(몇 번 만에, 얼마나 걸렸는지), 그리고 스캔이 예외로 실패한 시도만 남김.
         /// </summary>
         private async UniTaskVoid AutoReconnectLoopAsync(CancellationToken cancellationToken)
         {
@@ -934,6 +937,12 @@ namespace HuliacDev.Hardware
                     {
                         if (IsConnected) break;
                         (isEstablished, _) = await TryEstablishConnectionAsync(_lastBaudRate, _lastExpectedHandshake, cancellationToken);
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException))
+                    {
+                        // 스캔 한 번이 실패해도 재연결을 멈추지 않고 다음 간격에 다시 시도함
+                        isEstablished = false;
+                        if (_logger != null) _logger.ZLogWarning($"[ArduinoManager] Auto-reconnect attempt {attemptCount} failed: {e.Message}");
                     }
                     finally
                     {
@@ -1022,7 +1031,8 @@ namespace HuliacDev.Hardware
         {
             try
             {
-                string data = port.ReadLine();
+                // NewLine 기본값이 "\n"이라 Serial.println("\r\n")이 보낸 줄에는 '\r'이 남음. 구독자가 문자열을 그대로 비교할 수 있게 뗌
+                string data = port.ReadLine().TrimEnd('\r');
 
                 if (!string.IsNullOrEmpty(data))
                 {

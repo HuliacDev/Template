@@ -171,9 +171,11 @@ namespace HuliacDev.Video
         {
             if (_cts != null)
             {
-                _cts.Cancel();
-                _cts.Dispose();
+                // 필드를 먼저 비움. Cancel 안에서 이어지는 코드가 이 필드를 다시 만져도 두 번 해제하지 않게 함
+                CancellationTokenSource cts = _cts;
                 _cts = null;
+                cts.Cancel();
+                cts.Dispose();
             }
 
             _isPlaying = false;
