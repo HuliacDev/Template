@@ -319,6 +319,16 @@ namespace HuliacDev.Editor
         }
 
         /// <summary>
+        /// 두 폴더가 같거나 한쪽이 다른 쪽 안에 있는지(대소문자 무시, 구분자 통일).
+        /// </summary>
+        static bool IsSameOrNested(string a, string b)
+        {
+            string fullA = Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string fullB = Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return fullA.StartsWith(fullB, StringComparison.OrdinalIgnoreCase) || fullB.StartsWith(fullA, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// 복사 폴더가 정해져 있고 그 폴더가 있으면(드라이브가 연결돼 있으면) 빌드 뒤 복사 설정에 따라 묻거나 바로
         /// &lt;복사 폴더&gt;/&lt;프로젝트 폴더 이름&gt;/에 빌드 폴더를 복사함.
         /// 항상 최신 빌드와 같게 두도록 그 폴더를 비운 뒤 복사함(제품 이름을 바꾸거나 빠진 파일이 남지 않게).
@@ -342,6 +352,14 @@ namespace HuliacDev.Editor
             }
 
             string target = Path.Combine(copyRoot, projectFolderName);
+            // 아래에서 target을 통째로 비우므로, 프로젝트나 빌드 폴더와 겹치면(복사 폴더를 프로젝트의 상위 폴더로 정한 경우 등) 복사하지 않음
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            if (string.IsNullOrEmpty(projectFolderName) || IsSameOrNested(target, projectRoot) || IsSameOrNested(target, buildDir))
+            {
+                Debug.LogError($"[BuildMenu] The copy target ({target}) is the copy folder itself or overlaps the project or build folder, so the build was not copied. Choose another copy folder in Edit > Preferences > HuliacDev Build.");
+                return;
+            }
+
             if (mode == BuildCopyMode.Ask && !BuildCopyPromptWindow.Ask(target))
             {
                 return;

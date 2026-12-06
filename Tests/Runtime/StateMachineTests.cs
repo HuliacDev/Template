@@ -154,5 +154,46 @@ namespace HuliacDev.Tests
 
             sm.Dispose();
         }
+
+        private class ChainState : IState
+        {
+            public StateMachine Machine;
+            public IState Next;
+
+            public void Enter()
+            {
+                if (Next != null) Machine.ChangeState(Next);
+            }
+
+            public void Update() { }
+            public void Exit() { }
+        }
+
+        [Test]
+        public void Enter에서_다시_전이해도_두_전환이_각각_한번씩_발행된다()
+        {
+            TestState last = new TestState();
+            ChainState first = new ChainState();
+            StateMachine sm = new StateMachine();
+            first.Machine = sm;
+            first.Next = last;
+
+            List<(IState Previous, IState Current)> transitions = new List<(IState, IState)>();
+
+            using (sm.StateChanged.Subscribe(transition => transitions.Add(transition)))
+            {
+                sm.ChangeState(first);
+
+                // 안쪽 전환(first → last)이 먼저, 바깥 전환(null → first)이 나중에 나감
+                Assert.AreEqual(2, transitions.Count);
+                Assert.AreSame(first, transitions[0].Previous);
+                Assert.AreSame(last, transitions[0].Current);
+                Assert.IsNull(transitions[1].Previous);
+                Assert.AreSame(first, transitions[1].Current);
+                Assert.AreSame(last, sm.CurrentState);
+            }
+
+            sm.Dispose();
+        }
     }
 }

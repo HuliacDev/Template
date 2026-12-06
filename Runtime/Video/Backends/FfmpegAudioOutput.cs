@@ -33,6 +33,17 @@ namespace HuliacDev.Video
         public long FramesRead => Interlocked.Read(ref _framesRead);
 
         /// <summary>
+        /// 오브젝트를 껐다 켜면 AudioSource가 멈춘 채로 남아 필터가 불리지 않으므로 다시 재생함. 영상이 연결된 뒤(MediaId)에만.
+        /// </summary>
+        private void OnEnable()
+        {
+            if (_mediaId > 0 && TryGetComponent(out AudioSource source) && source.clip && !source.isPlaying)
+            {
+                source.Play();
+            }
+        }
+
+        /// <summary>
         /// 오디오 스레드: 재생 시계에 맞는 소리로 버퍼를 채움.
         /// </summary>
         private void OnAudioFilterRead(float[] data, int channels)

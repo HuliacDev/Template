@@ -21,7 +21,7 @@ namespace HuliacDev.Core
         /// <summary> 직전 상태. </summary>
         public IState<TContext> PreviousState { get; private set; }
 
-        /// <summary> 상태가 바뀔 때마다 (이전 상태, 새 상태)를 발행하는 스트림. </summary>
+        /// <summary> 상태가 바뀔 때마다 (이전 상태, 새 상태)를 발행하는 스트림. Enter 안에서 다시 전환하면 안쪽 전환이 먼저 나가므로, 지금 상태는 CurrentState 로 확인함. </summary>
         public Observable<(IState<TContext> Previous, IState<TContext> Current)> StateChanged => _stateChanged;
 
         /// <summary>
@@ -54,7 +54,8 @@ namespace HuliacDev.Core
             CurrentState = newState;
             CurrentState.Enter(_context);
 
-            _stateChanged.OnNext((PreviousState, CurrentState));
+            // Enter 안에서 다시 전환해도 이 전환(fromState → newState)을 그대로 알림. 속성을 다시 읽으면 안쪽 전환이 두 번 나감
+            _stateChanged.OnNext((fromState, newState));
         }
 
         /// <summary>
@@ -89,7 +90,7 @@ namespace HuliacDev.Core
         /// <summary> 직전 상태. </summary>
         public IState PreviousState { get; private set; }
 
-        /// <summary> 상태가 바뀔 때마다 (이전 상태, 새 상태)를 발행하는 스트림. </summary>
+        /// <summary> 상태가 바뀔 때마다 (이전 상태, 새 상태)를 발행하는 스트림. Enter 안에서 다시 전환하면 안쪽 전환이 먼저 나가므로, 지금 상태는 CurrentState 로 확인함. </summary>
         public Observable<(IState Previous, IState Current)> StateChanged => _stateChanged;
 
         /// <summary>
@@ -121,7 +122,8 @@ namespace HuliacDev.Core
             CurrentState = newState;
             CurrentState.Enter();
 
-            _stateChanged.OnNext((PreviousState, CurrentState));
+            // Enter 안에서 다시 전환해도 이 전환(fromState → newState)을 그대로 알림. 속성을 다시 읽으면 안쪽 전환이 두 번 나감
+            _stateChanged.OnNext((fromState, newState));
         }
 
         /// <summary>
