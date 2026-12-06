@@ -346,10 +346,13 @@ namespace hv
         if (show->hw)
         {
             // 그래픽 장치가 바뀐 뒤(옛 장치의 표면)에는 복사하지 않는다: 다른 장치의 리소스끼리는 복사할 수 없다.
+            // 그림이 멈춘 채 조용히 재생되지 않게 오류로 알린다(다시 열면 새 장치로 열림).
             if (!show->hw->data[0] || !show->hw->hw_frames_ctx || device != _device)
             {
                 context->Release();
                 ReturnToPool(std::move(show));
+                Fail("Graphics device changed during hardware decoding");
+                _wake.notify_all();
                 return;
             }
 

@@ -147,6 +147,10 @@ namespace HuliacDev.UI
             {
                 // 오브젝트 파괴로 인한 정상적인 취소
             }
+            catch (ObjectDisposedException)
+            {
+                // 설정 제공자가 먼저 정리됨(컨테이너 파기): 설정 없이 둠.
+            }
         }
 
         /// <summary>
@@ -679,6 +683,10 @@ namespace HuliacDev.UI
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     // 설정 제공자가 먼저 정리돼 읽기가 취소됨: 하드웨어 디코딩 없이 엶.
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 읽기를 시작하기 전에 정리된 설정 제공자: 하드웨어 디코딩 없이 엶.
                 }
 
                 // 기다리는 동안 대상이 파괴됐으면 열지 않음.

@@ -71,8 +71,10 @@ namespace HuliacDev.Data
             {
                 if (!_isLoadStarted)
                 {
-                    _isLoadStarted = true;
+                    // 정리된 뒤에는 _cts.Token이 ObjectDisposedException을 던짐. 시작 표시를 뒤에 세워, 그 뒤 호출도
+                    // (비어 있는 _loadTask를 기다리지 않고) 같은 예외를 받게 함.
                     _loadTask = LoadOrFallbackAsync(_cts.Token).AsTask();
+                    _isLoadStarted = true;
                 }
 
                 loadTask = _loadTask;
@@ -96,8 +98,8 @@ namespace HuliacDev.Data
 
             lock (_lock)
             {
-                _isLoadStarted = true;
                 _loadTask = LoadOrFallbackAsync(_cts.Token).AsTask();
+                _isLoadStarted = true;
                 loadTask = _loadTask;
             }
 
