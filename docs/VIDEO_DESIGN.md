@@ -87,7 +87,7 @@ public sealed class MediaPlayer : MonoBehaviour
     public string OpenedPath { get; }
     public string LastError { get; }
     public double CurrentTime { get; }             // 지금 보이는 그림의 시각(CurrentFrame / 프레임레이트)
-    public long CurrentFrame { get; }              // 지금 보이는 그림의 프레임 번호. 그림이 없으면 -1
+    public long CurrentFrame { get; }              // 지금 보이는 그림의 프레임 번호. 그림이 없으면 -1. FFmpeg 백엔드는 재생 중에 한 프레임 늦게 읽힐 수 있음(멈춤·탐색 완료 뒤에는 같음)
     public Texture Texture { get; }                // 늘 RGBA 텍스처
     public MediaTextureLayout TextureLayout { get; }  // 위아래 뒤집힘, 알파 유무
     public int TextureUpdateCount { get; }         // 새 그림이 올라올 때마다 늘어남

@@ -1,4 +1,5 @@
 using System;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -136,9 +137,42 @@ namespace HuliacDev.Video
                 return;
             }
 
+#if UNITY_EDITOR
+            RegisterOpenId(_id);
+#endif
             ApplyGain();
             FfmpegNative.HV_SetLoop(_id, _isLooping ? 1 : 0);
         }
+
+#if UNITY_EDITOR
+        // 에디터에서 열려 있는 네이티브 영상 번호. Play 중 스크립트 컴파일처럼 OnDestroy 없이 도메인이 다시 올라오면 닫을 기회가 없어
+        // 작업 스레드·디코더가 Editor를 끌 때까지 남으므로, 리로드 직전에 모두 닫음
+        private static readonly System.Collections.Generic.HashSet<int> OpenIds = new System.Collections.Generic.HashSet<int>();
+        private static bool _isReloadHooked;
+
+        private static void RegisterOpenId(int id)
+        {
+            OpenIds.Add(id);
+            if (_isReloadHooked) return;
+
+            _isReloadHooked = true;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += CloseAllBeforeReload;
+        }
+
+        private static void CloseAllBeforeReload()
+        {
+            // 스레드 풀에서 닫는 중인 번호가 섞여 있어도 됨(이미 닫힌 번호는 네이티브가 무시함).
+            // 렌더 이벤트 함수는 네이티브 쪽이라 리로드 뒤에도 유효하므로 텍스처를 놓는 이벤트도 보냄
+            IntPtr renderEvent = FfmpegNative.HV_GetRenderEventFunc();
+            foreach (int id in OpenIds)
+            {
+                FfmpegNative.HV_Close(id);
+                GL.IssuePluginEvent(renderEvent, -id);
+            }
+
+            OpenIds.Clear();
+        }
+#endif
 
         /// <summary>
         /// 재생을 시작하거나 이어 감.
@@ -316,15 +350,26 @@ namespace HuliacDev.Video
             }
 
             if (_material) UnityEngine.Object.Destroy(_material);
-            if (_id > 0)
-            {
-                FfmpegNative.HV_Close(_id);
-                // 닫은 영상의 네이티브 텍스처를 렌더 스레드에서 놓게 함(음수 번호). 앞서 보낸 그리기 명령이 끝난 뒤 실행됨.
-                GL.IssuePluginEvent(_renderEvent, -_id);
-            }
+            if (_id > 0) CloseNativeAsync(_id, _renderEvent).Forget();
 
             _id = 0;
             ReleaseAudioOutput();
+        }
+
+        /// <summary>
+        /// 네이티브 영상을 스레드 풀에서 닫음. HV_Close가 작업 스레드가 끝나기를 기다리고 디코더를 놓는 동안 프레임이 멈추지 않게 함
+        /// (재생 목록은 다음 영상이 재생되는 중에 앞 영상을 닫음). 닫은 번호는 다른 스레드에서 읽어도 안전함(소리는 무음).
+        /// 텍스처는 닫힌 뒤에 보내는 렌더 이벤트(음수 번호)에서 놓으므로 닫기가 끝난 다음 메인 스레드에서 보냄.
+        /// 앱 종료 등으로 이어지지 못하면 텍스처는 네이티브가 그래픽 장치 종료 이벤트에서 놓음.
+        /// 에디터에서는 닫기가 끝날 때까지 번호를 열린 목록에 남겨, 그 전에 스크립트가 다시 로드되면 리로드 훅이 닫게 함.
+        /// </summary>
+        private static async UniTaskVoid CloseNativeAsync(int id, IntPtr renderEvent)
+        {
+            await UniTask.RunOnThreadPool(() => FfmpegNative.HV_Close(id));
+#if UNITY_EDITOR
+            OpenIds.Remove(id);
+#endif
+            GL.IssuePluginEvent(renderEvent, -id);
         }
 
         /// <summary>
@@ -346,6 +391,12 @@ namespace HuliacDev.Video
                 FfmpegNative.HV_GetInfo(_id, out _native);
                 _info = new MediaInfo(_native.Duration, _native.FrameRate, _native.FrameCount, _native.Width, _native.Height, _native.HasAudio != 0);
                 _duration = _native.FrameRate > 0d ? _native.FrameCount / _native.FrameRate : _native.Duration;
+                // 프레임 수를 모르면 재생 시계가 나아가지 않아 첫 그림에 멈춘 채 재생 중으로 남으므로 열기 실패로 알림
+                if (_native.FrameCount <= 0 || _duration <= 0d)
+                {
+                    Fail("Video has no frame count or duration");
+                    return;
+                }
             }
 
             FfmpegNative.HV_GetStatus(_id, out FfmpegNative.Status status);
@@ -595,6 +646,7 @@ namespace HuliacDev.Video
             source.clip = _silence;
             source.loop = true;
             source.Play();
+            AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
 
             AudioSettings.GetDSPBufferSize(out int bufferLength, out int bufferCount);
             _audioLatency = (double)bufferLength * bufferCount / sampleRate;
@@ -606,6 +658,7 @@ namespace HuliacDev.Video
         /// </summary>
         private void ReleaseAudioOutput()
         {
+            if (_hasAudio) AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
             _hasAudio = false;
             if (_audioOutput) UnityEngine.Object.Destroy(_audioOutput);
             if (_audioSource && !_audioHost && _audioSource.clip == _silence)
@@ -622,6 +675,18 @@ namespace HuliacDev.Video
             _audioHost = null;
             _silence = null;
             _userClip = null;
+        }
+
+        /// <summary>
+        /// 오디오 장치·설정이 바뀌면(모니터 다시 연결 등) Unity가 오디오를 다시 만들며 재생 중이던 AudioSource를 멈추므로 다시 재생함.
+        /// 출력 형식이 열 때와 달라져도 네이티브는 열 때의 형식으로 소리를 만듦(다시 열어야 맞음).
+        /// </summary>
+        private void OnAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if (_hasAudio && _audioSource && _audioSource.isActiveAndEnabled && !_audioSource.isPlaying)
+            {
+                _audioSource.Play();
+            }
         }
 
         /// <summary>

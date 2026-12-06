@@ -100,7 +100,7 @@ namespace HuliacDev.Editor
             DrawFolderField(
                 CopyRootKey,
                 "복사 폴더",
-                "현장 PC로 옮길 빌드를 <프로젝트 폴더 이름> 폴더에 압축 없이 복사합니다(그 폴더를 비운 뒤 최신 빌드만 둠). 빌드할 때 이 폴더가 없으면(드라이브가 연결되지 않았으면) 건너뜁니다. 비우면 복사하지 않습니다.");
+                "현장 PC로 옮길 빌드를 <프로젝트 폴더 이름> 폴더에 압축 없이 복사합니다(다 복사한 뒤 그 폴더와 바꿔 최신 빌드만 둠. 복사하는 동안 빌드 하나만큼 여유 공간이 필요함). 빌드할 때 이 폴더가 없으면(드라이브가 연결되지 않았으면) 건너뜁니다. 비우면 복사하지 않습니다.");
 
             EditorGUILayout.LabelField("빌드 뒤 복사", EditorStyles.boldLabel);
             CopyMode = (BuildCopyMode)EditorGUILayout.Popup((int)CopyMode, CopyModeLabels);

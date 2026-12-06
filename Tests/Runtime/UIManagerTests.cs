@@ -11,6 +11,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 using HuliacDev.Data;
 using HuliacDev.UI;
+using HuliacDev.Utils;
 using HuliacDev.Video;
 
 namespace HuliacDev.Tests
@@ -33,6 +34,10 @@ namespace HuliacDev.Tests
         [SetUp]
         public void SetUp()
         {
+            // 소비 프로젝트의 루트 스코프가 띄운 매니저가 남아 있으면 여기서 만든 인스턴스가 중복으로 파괴되므로 가드를 비움.
+            SingletonGuard<UIManager>.ResetForTesting();
+            SingletonGuard<SoundManager>.ResetForTesting();
+
             // Awake만 돌고 Start(설정 로드)는 아직 실행되지 않은 상태를 사용함.
             _managerGo = new GameObject("UIManagerTests");
             _uiManager = _managerGo.AddComponent<UIManager>();

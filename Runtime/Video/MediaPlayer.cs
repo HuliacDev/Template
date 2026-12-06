@@ -809,6 +809,9 @@ namespace HuliacDev.Video
             _lastError = message;
             _state.Value = MediaState.Error;
             if (_logger != null) _logger.ZLogError($"[MediaPlayer] {message}");
+            // 주입받지 않은 재생기(씬에 직접 둔 것, MediaPlaylist의 자식)도 흔적이 남게 함. 열지 못하는 항목을 건너뛰는
+            // MediaPlaylist에서는 정상 경로라 오류가 아니라 경고로 남김
+            else Debug.LogWarning(ZStringConcat("[MediaPlayer] ", message));
             _events.OnNext(new MediaEvent(MediaEventType.Error, message));
         }
 

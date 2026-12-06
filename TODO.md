@@ -9,18 +9,13 @@
 
 ## 할 일
 
-- [ ] `FadeManager.FadeAsync` 가 취소를 삼키고 정상 반환해, 호출자가 페이드가 끝난 줄 알고 다음 줄(씬 전환 등)로 넘어감. 다시 던지면 호출 쪽이 깨질 수 있어(Breaking) 완료 여부를 돌려주는 쪽과 함께 정해야 함 — 발견일: 2026-12-06
-- [ ] Build 메뉴 복사가 대상 폴더를 먼저 비운 뒤 파일을 하나씩 복사해, 중간에 실패하면(드라이브 분리·용량 부족) 이전 빌드도 없이 반쪽만 남고 콘솔 오류 한 줄뿐임. 옆 폴더에 다 복사한 뒤 바꾸거나 대화상자로 알림 — 발견일: 2026-12-06
-- [ ] 주입받지 않은 `MediaPlayer`(씬에 직접 둔 것, `MediaPlaylist` 의 자식 재생기)는 파일 없음·열기·탐색 실패가 로그에 남지 않음. `Fail` 에서 `Debug.LogError` 로 대체하면 열지 못하는 항목을 건너뛰는 `MediaPlaylist` 의 정상 경로까지 오류로 남으므로(테스트 3건 실패) 자식 재생기에 로거를 넘기는 쪽으로 — 발견일: 2026-12-06
-- [ ] FFmpeg 백엔드: 프레임 수·길이를 모르는 영상은 오류 없이 첫 프레임에 멈춘 채 Playing 상태로 남음(`_duration <= 0`), 오디오 장치가 바뀌면(HDMI 재연결 등) 소리가 복구되지 않을 수 있음, 재생 중 `CurrentFrame` 이 화면 그림보다 한 프레임 늦을 수 있어 `docs/VIDEO_DESIGN.md` 의 보장과 어긋남, `Close()` 가 메인 스레드에서 디코더 스레드 종료를 기다림, Play 중 스크립트 컴파일로 도메인이 다시 올라오면 열려 있던 네이티브 영상이 남음(모두 코드 읽기로만 확인) — 발견일: 2026-12-06
-- [ ] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리는 것(바이트 단위로 읽어 `LineBuffer` 로 나누기), `RebootDeviceAsync` 재진입 방지와 재부팅 실패가 수동 해제로 처리돼 자동 재연결이 꺼지는 것, `Send` 가 메인 스레드에서 동기로 쓰고 실패마다 경고를 남기는 것, 줄마다 붙는 `Thread.Sleep(1)` — 발견일: 2026-12-06
-- [ ] 그 밖의 낮은 지적: `JsonLoader.SaveAsync` 의 플러시·파일 교체가 메인 스레드에서 동기로 실행됨, `UIManager.SetButton` 의 `RemoveAllListeners` 가 프로젝트가 먼저 붙인 리스너까지 지움(호출 순서 안내 없음), 폰트 키의 에셋 종류가 텍스트 종류와 다르면 로그 없이 대기열에 남음, `GameManagerBase` 파생 클래스가 자신이 중복 인스턴스인지 알 방법이 없음, `ApiManagerBase` 종료 로그 시간 제한이 스레드 풀 타이머로 취소돼 `Application.Quit` 이 메인 스레드 밖에서 불릴 수 있음 — 발견일: 2026-12-06
-- [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트에서 `UIManagerTests` 의 버튼 효과음 테스트 2건(`버튼_클릭시_buttonSound가_SoundManager로_전달된다`, `같은_이름_버튼을_다른_효과음으로_다시_설정하면_새_효과음을_쓴다`)이 "Expected log did not appear"로 실패함(주입되지 않았다는 오류 로그를 기대하는데 실제로는 주입됨) — 발견일: 2026-12-06
+- [ ] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리는 것(바이트 단위로 읽어 `LineBuffer` 로 나누기), `Send` 가 메인 스레드에서 동기로 쓰는 것. 보드로 확인하면서 고쳐야 해 남김(재진입 방지·재부팅 실패 처리·경고 한 번·`Thread.Sleep(1)` 은 #102에서 고침) — 발견일: 2026-12-06
 - [ ] 영상 재생기 나중에 검토: HAP 청크 병렬 해제, D3D11VA 하드웨어 디코딩(4K 여러 개 동시 재생에서 CPU가 모자랄 때), 4K HAP·Unity 백엔드 섞기·여러 PC 동기화 실기 확인
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] 패키지 점검에서 남겼던 항목: `FadeManager` 가 취소를 삼키던 것(완료 여부를 `UniTask<bool>` 로 돌려줌), Build 메뉴 복사가 중간에 실패하면 지난 빌드도 없어지던 것(옆 폴더에 복사한 뒤 바꾸고 대화상자로 알림), 주입받지 않은 `MediaPlayer` 의 실패 로그, FFmpeg 백엔드(길이 모르는 영상·오디오 장치 변경·`CurrentFrame` 문서·스레드 풀 닫기·도메인 리로드 정리), `ArduinoManager` 재부팅 재진입·실패 처리·`Send` 경고·`Thread.Sleep(1)`, `JsonLoader.SaveAsync` 스레드 풀 쓰기, `UIManager` 폰트 종류 경고·`SetButton` 안내, `GameManagerBase.IsOriginal`, `ApiManagerBase` 종료 로그 시간 제한, `UIManagerTests` 버튼 효과음 테스트 2건 — 완료: 2026-12-06 (#102)
 - [x] Unity `VideoPlayer` 백엔드가 배속 재생 직후 멈추고 탐색하면 목표 앞 그림에서 탐색을 끝내던 것, FFmpeg 백엔드 4K H.264 반복 지점이 한 프레임쯤 늦던 것(영상 디코더를 비우지 않고 이어 씀), 끝 가까이에서 반복을 켜면 AAC 소리가 잠깐 끊기던 것 — 완료: 2026-12-06 (#100)
 - [x] FFmpeg 백엔드 끊김 없는 반복(네이티브가 끝에서 처음으로 되감아 미리 디코딩, 그림·소리 모두)과 `MediaPlaylist` 섞지 않는 전환을 끝나는 프레임에 바로 하도록 고침, 재생 시작·탐색 뒤 첫 그림이 반만 보이던 것 — 완료: 2026-12-06 (#99)
 - [x] 영상 재생기(`HuliacDev.Video`): 공통 API + Unity VideoPlayer·FFmpeg(LGPL, WebM·HAP 포함) 백엔드, 네이티브 DLL 포함. 설계 `docs/VIDEO_DESIGN.md`. 1단계 26.12.6-1, 2단계 26.12.6-2, 3단계 오디오 26.12.6-3·HAP 26.12.6-4, 4단계 프레임 추출·통계·외부 시계 26.12.6-5, `MediaPlaylist` 26.12.6-6, 옛 `VideoManager`·`SeamlessVideoLoop` 제거와 `Movie*` → `Media*` 이름 변경 26.12.6-7 — 완료: 2026-12-06 (#92~#98)

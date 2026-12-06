@@ -18,7 +18,7 @@ namespace HuliacDev.Editor
     /// <item>빌드 보관 폴더가 정해져 있으면 &lt;프로젝트 폴더 이름&gt;/&lt;YYMMDD&gt;-&lt;N&gt;/에 버전 관리용 zip과 BuildInfo.txt(커밋·버전·빌드 시각)를 보관함.
     /// N은 그날 몇 번째 빌드인지이며 빌드마다 새 폴더를 만듦.</item>
     /// <item>복사 폴더가 있으면(드라이브가 연결돼 있으면) 빌드 뒤 복사 설정에 따라 묻거나 바로 &lt;복사 폴더&gt;/&lt;프로젝트 폴더 이름&gt;/에
-    /// 빌드 폴더를 압축 없이 복사함(현장 PC로 옮길 빌드, 그 폴더를 비운 뒤 항상 최신 빌드만 둠).</item>
+    /// 빌드 폴더를 압축 없이 복사함(현장 PC로 옮길 빌드, 옆 폴더에 다 복사한 뒤 바꿔 항상 최신 빌드만 둠).</item>
     /// </list>
     /// 두 경로는 팀원·PC마다 다르므로 <see cref="BuildMenuPreferences"/>(Edit > Preferences > HuliacDev Build)에서 정함.
     /// 설치 태그는 붙이지 않음(설치할 때 따로 붙임).
@@ -109,6 +109,12 @@ namespace HuliacDev.Editor
             catch (Exception e)
             {
                 Debug.LogError($"[BuildMenu] The build finished, but copying failed: {e}");
+                // 콘솔을 보지 않으면 복사가 안 된 것을 모르므로 창으로도 알림
+                if (!Application.isBatchMode)
+                {
+                    EditorUtility.ClearProgressBar();
+                    EditorUtility.DisplayDialog("Build Copy Failed", $"The build finished, but copying it failed.\n\n{e.Message}", "OK");
+                }
             }
             finally
             {
@@ -318,6 +324,10 @@ namespace HuliacDev.Editor
             }
         }
 
+        // 복사하는 동안 쓰는 옆 폴더 이름의 끝
+        const string CopyStagingSuffix = ".copying";
+        const string CopyPreviousSuffix = ".previous";
+
         /// <summary>
         /// 두 폴더가 같거나 한쪽이 다른 쪽 안에 있는지(대소문자 무시, 구분자 통일).
         /// </summary>
@@ -331,7 +341,9 @@ namespace HuliacDev.Editor
         /// <summary>
         /// 복사 폴더가 정해져 있고 그 폴더가 있으면(드라이브가 연결돼 있으면) 빌드 뒤 복사 설정에 따라 묻거나 바로
         /// &lt;복사 폴더&gt;/&lt;프로젝트 폴더 이름&gt;/에 빌드 폴더를 복사함.
-        /// 항상 최신 빌드와 같게 두도록 그 폴더를 비운 뒤 복사함(제품 이름을 바꾸거나 빠진 파일이 남지 않게).
+        /// 항상 최신 빌드와 같게 두도록 옆 폴더(.copying)에 다 복사한 뒤 그 폴더와 바꿈(제품 이름을 바꾸거나 빠진 파일이 남지 않게).
+        /// 복사하는 동안 지난 빌드와 새 빌드가 함께 있으므로 복사 드라이브에 빌드 하나만큼 여유 공간이 필요함.
+        /// 실패하면 지난 빌드와 새 빌드가 어디에 남았는지 담은 예외를 던짐.
         /// </summary>
         static void CopyToCopyFolder(string buildDir, string projectFolderName)
         {
@@ -352,7 +364,7 @@ namespace HuliacDev.Editor
             }
 
             string target = Path.Combine(copyRoot, projectFolderName);
-            // 아래에서 target을 통째로 비우므로, 프로젝트나 빌드 폴더와 겹치면(복사 폴더를 프로젝트의 상위 폴더로 정한 경우 등) 복사하지 않음
+            // 아래에서 target을 통째로 바꾸므로, 프로젝트나 빌드 폴더와 겹치면(복사 폴더를 프로젝트의 상위 폴더로 정한 경우 등) 복사하지 않음
             string projectRoot = Path.GetDirectoryName(Application.dataPath);
             if (string.IsNullOrEmpty(projectFolderName) || IsSameOrNested(target, projectRoot) || IsSameOrNested(target, buildDir))
             {
@@ -365,33 +377,104 @@ namespace HuliacDev.Editor
                 return;
             }
 
-            if (Directory.Exists(target))
+            // 옆 폴더에 다 복사한 뒤 바꿈. 복사가 중간에 실패해도(드라이브 분리, 용량 부족) 지난 빌드가 그대로 남음
+            string staging = target + CopyStagingSuffix;
+            string previous = target + CopyPreviousSuffix;
+            try
+            {
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                if (Directory.Exists(previous))
+                {
+                    // 지난 복사가 바꾸는 도중에 실패해 지난 빌드가 .previous에만 남았으면 지우지 않고 제자리로 되돌림
+                    if (Directory.Exists(target)) Directory.Delete(previous, true);
+                    else Directory.Move(previous, target);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                throw new IOException($"Could not clean up the folders left by the last copy ({staging}, {previous}; another program may be using their files), so the build was not copied and the previous copy was left as it was. ({e.Message})", e);
+            }
+
+            try
+            {
+                string[] files = Directory.GetFiles(buildDir, "*", SearchOption.AllDirectories);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string relativePath = files[i].Substring(buildDir.Length + 1);
+                    if (IsDoNotShip(relativePath)) continue;
+
+                    if (i % 20 == 0)
+                    {
+                        EditorUtility.DisplayProgressBar("Copying Build", relativePath, (float)i / files.Length);
+                    }
+
+                    string destination = Path.Combine(staging, relativePath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    File.Copy(files[i], destination, true);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // 반쪽 복사본이 드라이브 공간을 차지한 채 남지 않게 지움(못 지우면 다음 복사 때 지움)
+                try
+                {
+                    if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                }
+                catch (Exception cleanupError) when (cleanupError is IOException || cleanupError is UnauthorizedAccessException)
+                {
+                }
+
+                throw new IOException($"Copying to {staging} failed, so the previous copy was left as it was (the drive needs free space for one more build while copying): {e.Message}", e);
+            }
+
+            // 지난 빌드를 지우지 않고 이름만 바꿔 둠. 지운 직후에는 다른 프로그램이 잡은 핸들 때문에 새 폴더를 옮기지 못할 수 있고,
+            // 지우다 실패하면 지난 빌드가 반쪽만 남음
+            bool hasPrevious = Directory.Exists(target);
+            if (hasPrevious)
             {
                 try
                 {
-                    Directory.Delete(target, true);
+                    Directory.Move(target, previous);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    Debug.LogError($"[BuildMenu] Could not empty the copy folder, so the build was not copied (another program may be using its files): {target} ({e.Message})");
-                    return;
+                    throw new IOException($"Could not replace the copy folder (another program may be using its files): {target}. The previous copy was left as it was and the new build is in {staging}. ({e.Message})", e);
                 }
             }
 
-            string[] files = Directory.GetFiles(buildDir, "*", SearchOption.AllDirectories);
-            for (int i = 0; i < files.Length; i++)
+            try
             {
-                string relativePath = files[i].Substring(buildDir.Length + 1);
-                if (IsDoNotShip(relativePath)) continue;
-
-                if (i % 20 == 0)
+                Directory.Move(staging, target);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                string previousLocation = previous;
+                if (hasPrevious)
                 {
-                    EditorUtility.DisplayProgressBar("Copying Build", relativePath, (float)i / files.Length);
+                    try
+                    {
+                        Directory.Move(previous, target);
+                        previousLocation = target;
+                    }
+                    catch (Exception restoreError) when (restoreError is IOException || restoreError is UnauthorizedAccessException)
+                    {
+                    }
                 }
 
-                string destination = Path.Combine(target, relativePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                File.Copy(files[i], destination, true);
+                string previousNote = hasPrevious ? $" The previous copy is in {previousLocation}." : string.Empty;
+                throw new IOException($"Could not move the new build into place: {target}. The new build is in {staging}.{previousNote} ({e.Message})", e);
+            }
+
+            if (hasPrevious)
+            {
+                try
+                {
+                    Directory.Delete(previous, true);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    Debug.LogWarning($"[BuildMenu] The new build was copied, but the previous copy could not be deleted (another program may be using its files): {previous} ({e.Message}). It is deleted at the next copy.");
+                }
             }
 
             Debug.Log($"[BuildMenu] Copied: {target}");

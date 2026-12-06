@@ -1,6 +1,26 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.6-11] - 2026-12-06
+
+### Changed
+- **Breaking: `FadeManager.FadeOutAsync`·`FadeInAsync` 가 `UniTask<bool>` 을 돌려줌(`Runtime/UI/FadeManager.cs`):** 페이드가 끝까지 갔으면 `true`, 다른 전환 중이라 무시됐거나 취소됐으면 `false`. 취소돼도 정상 반환이라 호출자가 페이드가 끝난 줄 알고 씬 전환 등으로 넘어가던 것을 반환값으로 구별할 수 있음. `await` 만 하던 코드는 그대로 두면 되고, 반환값을 `UniTask` 변수에 담거나 `UniTask.WhenAll` 에 다른 `UniTask` 와 함께 넘기던 코드는 `.AsUniTask()` 를 붙이거나 형식을 바꿔야 함. 테스트 1건 추가.
+- **Build 메뉴의 복사가 옆 폴더에 다 복사한 뒤 바꿈(`Editor/BuildMenu.cs`, `BuildMenuPreferences.cs`):** 대상 폴더를 먼저 비우고 하나씩 복사해, 중간에 실패하면(드라이브 분리·용량 부족) 지난 빌드도 없이 반쪽만 남았음. `<대상>.copying` 에 다 복사한 뒤 지난 빌드를 `<대상>.previous` 로 옮기고 새 빌드를 제자리에 둔 다음 지난 빌드를 지움. 실패하면 지난 빌드와 새 빌드가 어디에 남았는지 대화상자로 알림(배치 모드에서는 콘솔 오류만). 복사하는 동안 복사 드라이브에 빌드 하나만큼 여유 공간이 더 필요함.
+- **`MediaPlayer` 가 로거를 주입받지 않았으면 실패를 `Debug.LogWarning` 으로 남김(`Runtime/Video/MediaPlayer.cs`):** 씬에 직접 둔 재생기와 `MediaPlaylist` 의 자식 재생기는 파일 없음·열기·탐색 실패가 로그에 남지 않았음. `MediaPlaylist` 가 열지 못하는 항목을 건너뛰는 정상 경로에서도 나오므로 오류가 아니라 경고로 남김.
+- **FFmpeg 백엔드가 네이티브 영상을 스레드 풀에서 닫음(`Runtime/Video/Backends/FfmpegBackend.cs`):** `Close()`·`Dispose` 가 메인 스레드에서 디코더 스레드가 끝나기를 기다려 재생 목록이 앞 영상을 닫을 때 프레임이 멈출 수 있었음. 텍스처는 닫힌 뒤 메인 스레드에서 보내는 렌더 이벤트에서 놓음. 재생 중 종료를 되풀이하는 실기 확인은 하지 않음.
+- **FFmpeg 백엔드가 프레임 수나 길이를 모르는 영상을 열기 실패로 처리함(`Runtime/Video/Backends/FfmpegBackend.cs`):** 오류 없이 첫 프레임에 멈춘 채 재생 중 상태로 남았음.
+- **`JsonLoader.SaveAsync` 가 쓰기·플러시·파일 교체를 스레드 풀에서 함(`Runtime/Utils/JsonLoader.cs`):** 큰 파일을 저장할 때 메인 스레드가 디스크를 기다리지 않음. 끝나면 메인 스레드로 돌아오므로, 메인 스레드 밖에서 부르던 코드도 저장 뒤에는 메인 스레드에서 이어짐. 동기 `Save` 는 그대로.
+- **`GameManagerBase.IsOriginal` 추가(`Runtime/Core/GameManagerBase.cs`):** 파생 클래스가 자신이 중복으로 떠서 곧 파괴될 인스턴스인지 확인할 수 있음.
+- **`UIManager` 가 폰트 키의 에셋 종류가 텍스트 종류와 다르면 경고를 남김(`Runtime/UI/UIManager.cs`):** legacy Text에 TMP 폰트 키(또는 그 반대)를 주면 로그 없이 대기열에만 남았음. `SetButton` summary에 프로젝트 리스너는 `SetButton` 뒤에 붙이라는 안내를 넣음(`RemoveAllListeners` 가 먼저 붙인 리스너를 지움).
+
+### Fixed
+- **Play 중 스크립트 컴파일로 도메인이 다시 올라오면 FFmpeg 백엔드가 열어 둔 네이티브 영상(작업 스레드·디코더·텍스처)이 Editor를 끌 때까지 남던 것(`Runtime/Video/Backends/FfmpegBackend.cs`):** 에디터에서 열린 번호를 기억해 어셈블리 리로드 직전에 닫음.
+- **오디오 장치가 바뀌면(HDMI 재연결 등) FFmpeg 백엔드의 소리가 돌아오지 않을 수 있던 것(`Runtime/Video/Backends/FfmpegBackend.cs`):** `AudioSettings.OnAudioConfigurationChanged` 에서 소리 출력을 다시 재생함. 실기 확인은 하지 않음.
+- **`ArduinoManager.RebootDeviceAsync` 를 겹쳐 부르면 재부팅이 겹치던 것과, 재부팅 실패가 수동 해제로 처리돼 자동 재연결이 꺼지던 것(`Runtime/Hardware/ArduinoManager.cs`):** 재부팅 중의 호출은 무시하고, 실패하면 자동 재연결이 이어지는 해제로 처리함. `Send` 실패 경고는 실패가 이어지는 동안 한 번만 남기고, 읽기 루프의 줄마다 붙던 `Thread.Sleep(1)` 을 뺌. 보드 없이 코드로만 확인함.
+- **`ApiManagerBase` 의 종료 로그 시간 제한이 스레드 풀 타이머로 취소돼 종료 호출이 메인 스레드 밖에서 불릴 수 있던 것(`Runtime/Network/ApiManagerBase.cs`):** `CancelAfterSlim`(실시간)으로 PlayerLoop에서 취소함.
+- **`UIManagerTests` 의 버튼 효과음 테스트 2건이 앞 테스트가 남긴 싱글턴 때문에 순서에 따라 실패하던 것(`Tests/Runtime/UIManagerTests.cs`):** SetUp에서 `UIManager`·`SoundManager` 의 싱글턴 가드를 초기화함.
+- **`docs/VIDEO_DESIGN.md` 의 `CurrentFrame` 설명:** FFmpeg 백엔드는 재생 중에 화면 그림보다 한 프레임 늦게 읽힐 수 있다는 것을 적음(멈춤·탐색 완료 뒤에는 같음).
+
 ## [26.12.6-10] - 2026-12-06
 
 ### Changed
