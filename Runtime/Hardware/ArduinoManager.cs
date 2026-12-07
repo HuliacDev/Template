@@ -1028,6 +1028,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 아두이노로 문자열 메시지를 전송함(끝에 줄바꿈을 붙임). 쓰기는 스레드 풀에서 보낸 순서대로 하므로 부른 스레드를 멈추지 않음.
         /// 연결되지 않았으면 아무것도 하지 않고, 수동으로 끊을 때(Disconnect, 파괴, 앱 종료)는 기다리던 메시지를 잠깐 기다려 내보낸 뒤 닫음.
+        /// 기다리는 메시지가 MaxPendingSends개면 새 메시지를 버리고, 읽기 오류로 끊기거나 재부팅을 시작하면 기다리던 메시지를 버림.
         /// </summary>
         public void Send(string msg)
         {
@@ -1058,23 +1059,21 @@ namespace HuliacDev.Hardware
         {
             while (true)
             {
-                try
+                while (_sendQueue.TryDequeue(out string msg))
                 {
-                    while (_sendQueue.TryDequeue(out string msg))
+                    try
                     {
                         WriteMessage(msg);
                     }
-
-                    // 큐가 다 비워진 뒤에야 다시 경고할 수 있게 함(가득 찬 채 조금씩 나가는 동안 경고가 되풀이되지 않게)
-                    _isSendDropWarned = false;
-                }
-                catch (Exception)
-                {
-                    // 여기서 빠져나가면 표시가 올라간 채 남아 이후 Send가 모두 쌓이기만 하므로, 표시를 내리고 끝냄
-                    Volatile.Write(ref _isSendDraining, 0);
-                    return;
+                    catch (Exception)
+                    {
+                        // 쓰기 실패는 WriteMessage가 처리하므로 여기 오는 것은 로그 남기기가 실패한 경우 정도임. 작업이 여기서 끝나면
+                        // 표시가 올라간 채 남아 이후 Send가 모두 쌓이기만 하므로, 이 메시지만 버리고 다음 메시지를 계속 보냄
+                    }
                 }
 
+                // 큐가 다 비워진 뒤에야 다시 경고할 수 있게 함(가득 찬 채 조금씩 나가는 동안 경고가 되풀이되지 않게)
+                _isSendDropWarned = false;
                 Volatile.Write(ref _isSendDraining, 0);
                 // 표시를 내린 직후 Send가 넣은 메시지를 놓치지 않게 다시 확인함
                 if (_sendQueue.IsEmpty || Interlocked.CompareExchange(ref _isSendDraining, 1, 0) != 0) return;
@@ -1179,7 +1178,7 @@ namespace HuliacDev.Hardware
 
                 using (DispatchMarker.Auto())
                 {
-                    // 구독자가 중간에 연결을 끊으면 같이 받은 나머지 줄은 넘기지 않음
+                    // 중간에 연결을 끊거나 재부팅하면 같이 받은 나머지 줄은 넘기지 않음
                     for (int i = 0; i < received.Count && _isRunning; i++)
                     {
                         _messageSubject.OnNext(received[i]);
