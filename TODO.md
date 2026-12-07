@@ -14,6 +14,7 @@
 
 ## 완료
 
+- [x] Reporter 로그 뷰어의 스크롤바가 보이지 않던 것. 스크롤바 스킨(`reporterScrollerSkin.guiskin`)이 원본 에셋의 텍스처 GUID를 가리켜 텍스처 8개가 모두 비어 있었음. 지금 이미지의 GUID로 바꿈 — 완료: 2026-12-07
 - [x] `ArduinoManager.RebootDeviceAsync` 가 연결 뒤 첫 호출에서 보드를 리셋하지 못하던 것(DTR을 끈 뒤 켜는 순서로 바꿈). 실제 보드(Uno)로 확인 — 완료: 2026-12-07
 - [x] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리던 것(받은 바이트를 `LineBuffer` 로 나눔), `Send` 가 메인 스레드에서 동기로 쓰던 것(스레드 풀에서 순서대로 씀). 실제 보드(Uno)로 고치기 전·후 확인 — 완료: 2026-12-07 (#106)
 - [x] 영상 재생기: HAP 청크를 여러 스레드로 나눠 풀기, 하드웨어 디코딩(D3D11VA) 옵션 `MediaOpenOptions.HardwareDecoding` — 완료: 2026-12-06 (#103)
