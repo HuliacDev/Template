@@ -9,6 +9,7 @@
 
 ## 할 일
 
+- [ ] Editor 를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드 영상이 모두 `Open timed out` 으로 실패함. PackageCache 폴더 이름이 바뀌어 `HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가고(옛 사본도 남음), 새 사본은 `UnityPluginLoad` 를 받지 못해 그래픽 장치가 비어 렌더 이벤트가 아무것도 올리지 않음(네이티브 상태는 Ready, `PresentedFrame` 은 -1 로 남음). Editor 를 다시 켜면 해결됨. 열기 중 장치가 없으면 시간 제한까지 기다리지 않고 "Editor 를 다시 시작하라"는 오류로 바로 알리고, README·`template-release` 절차에 갱신 뒤 Editor 재시작을 적기 — 발견일: 2026-12-07
 - [ ] 영상 재생기 실기 확인: 4K HAP 재생, Unity 백엔드와 섞어 쓰기, 여러 PC 동기화, 하드웨어 디코딩(D3D11VA)을 전시 PC의 GPU(다른 제조사 포함)에서 오래 틀기
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
