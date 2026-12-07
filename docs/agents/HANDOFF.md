@@ -4,6 +4,17 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-07 16:40] Claude → 서브에이전트 · 패키지 갱신 뒤 FFmpeg 백엔드 열기 시간 초과 (fix/ffmpeg-duplicate-plugin)
+- 요청: Editor를 켠 채 패키지를 갱신한 뒤 영상이 모두 `Open timed out` 으로 실패하는 것을 고칠 것.
+- 변경: `FfmpegBackend.Open` 이 Editor에서 프로세스에 올라온 `HuliacVideo.dll` 사본 수를 세어(도메인마다 한 번) 2개 이상이면 네이티브를 열기 전에 "Restart the Editor" 오류로 알림. README에 갱신 뒤 재시작을 적음.
+- Claude 확인: 소비 프로젝트(로컬 `file:` 참조, DLL 사본 3개인 Editor)에서 컴파일 에러 0, Play에서 열자마자 State Error와 오류 문구. 사본이 하나인 정상 Editor(재시작 뒤)와 테스트 실행은 하지 못함(이 Editor에서는 영상 테스트가 모두 같은 이유로 실패함).
+- 대신 검증: 서브에이전트 1묶음, agy 는 할당량 429.
+  - Fail 뒤 경로(OpenAsync 대기·Dispose·Update) → 통과
+  - 닫은 네이티브 객체가 남음·메인 스레드에서 동기 닫기(낮음) → 고침: 검사를 네이티브 열기 앞으로 옮겨 닫을 것이 없게 함
+  - 모듈 열거 예외 처리 없음(낮음) → 고침: 세지 못하면 검사하지 않음
+  - 필드 순서(낮음) → 고침
+- 남은 것: 사본이 둘인데 묶인 사본이 장치를 가진 드문 경우(갱신 뒤 원래 커밋으로 되돌림 등)는 오탐일 수 있음(결과는 재시작 안내). 정확히 하려면 네이티브에 장치 유무 조회를 더해야 함(DLL 버전 올라감).
+
 ### [2026-12-07 13:40] Claude → Antigravity + 서브에이전트 · Reporter 스크롤바가 보이지 않던 것 (fix/reporter-scrollbar-skin)
 - 요청: Reporter에 로그가 쌓였을 때 오른쪽 스크롤바가 보이지 않음.
 - 변경: `reporterScrollerSkin.guiskin` 이 원본 에셋의 텍스처 GUID 8개를 가리켜 모두 비어 있던 것을 지금 `scroller_*.png` 의 GUID로 바꿈. 코드 변경 없음.

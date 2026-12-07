@@ -38,6 +38,9 @@ namespace HuliacDev.Video
         public const int MatrixBt709 = 1;
         public const int MatrixBt2020 = 2;
 
+        // 프로세스에 올라온 모듈 이름(Editor에서 DLL이 두 번 올라왔는지 볼 때 씀).
+        public const string DllFileName = DllName + ".dll";
+
         private const string DllName = "HuliacVideo";
         private const int ErrorBufferSize = 512;
 

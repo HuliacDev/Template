@@ -9,12 +9,12 @@
 
 ## 할 일
 
-- [ ] Editor 를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드 영상이 모두 `Open timed out` 으로 실패함. PackageCache 폴더 이름이 바뀌어 `HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가고(옛 사본도 남음), 새 사본은 `UnityPluginLoad` 를 받지 못해 그래픽 장치가 비어 렌더 이벤트가 아무것도 올리지 않음(네이티브 상태는 Ready, `PresentedFrame` 은 -1 로 남음). Editor 를 다시 켜면 해결됨. 열기 중 장치가 없으면 시간 제한까지 기다리지 않고 "Editor 를 다시 시작하라"는 오류로 바로 알리고, README·`template-release` 절차에 갱신 뒤 Editor 재시작을 적기 — 발견일: 2026-12-07
 - [ ] 영상 재생기 실기 확인: 4K HAP 재생, Unity 백엔드와 섞어 쓰기, 여러 PC 동기화, 하드웨어 디코딩(D3D11VA)을 전시 PC의 GPU(다른 제조사 포함)에서 오래 틀기
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] Editor 를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드 영상이 모두 `Open timed out` 으로 실패하던 것(`HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가 그래픽 장치를 받지 못함). Editor에서 DLL이 두 번 올라왔으면 열자마자 "Restart the Editor" 오류로 알리고 README에 갱신 뒤 재시작을 적음 — 완료: 2026-12-07(26.12.7-4)
 - [x] Reporter 로그 뷰어의 스크롤바가 보이지 않던 것. 스크롤바 스킨(`reporterScrollerSkin.guiskin`)이 원본 에셋의 텍스처 GUID를 가리켜 텍스처 8개가 모두 비어 있었음. 지금 이미지의 GUID로 바꿈 — 완료: 2026-12-07
 - [x] `ArduinoManager.RebootDeviceAsync` 가 연결 뒤 첫 호출에서 보드를 리셋하지 못하던 것(DTR을 끈 뒤 켜는 순서로 바꿈). 실제 보드(Uno)로 확인 — 완료: 2026-12-07
 - [x] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리던 것(받은 바이트를 `LineBuffer` 로 나눔), `Send` 가 메인 스레드에서 동기로 쓰던 것(스레드 풀에서 순서대로 씀). 실제 보드(Uno)로 고치기 전·후 확인 — 완료: 2026-12-07 (#106)
