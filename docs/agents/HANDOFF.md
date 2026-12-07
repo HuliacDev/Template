@@ -7,7 +7,7 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 ### [2026-12-07 16:40] Claude → 서브에이전트 · 패키지 갱신 뒤 FFmpeg 백엔드 열기 시간 초과 (fix/ffmpeg-duplicate-plugin)
 - 요청: Editor를 켠 채 패키지를 갱신한 뒤 영상이 모두 `Open timed out` 으로 실패하는 것을 고칠 것.
 - 변경: `FfmpegBackend.Open` 이 Editor에서 프로세스에 올라온 `HuliacVideo.dll` 사본 수를 세어(도메인마다 한 번) 2개 이상이면 네이티브를 열기 전에 "Restart the Editor" 오류로 알림. README에 갱신 뒤 재시작을 적음.
-- Claude 확인: 소비 프로젝트(로컬 `file:` 참조, DLL 사본 3개인 Editor)에서 컴파일 에러 0, Play에서 열자마자 State Error와 오류 문구. 사본이 하나인 정상 Editor(재시작 뒤)와 테스트 실행은 하지 못함(이 Editor에서는 영상 테스트가 모두 같은 이유로 실패함).
+- Claude 확인: 소비 프로젝트(로컬 `file:` 참조, DLL 사본 3개인 Editor)에서 컴파일 에러 0, Play에서 열자마자 State Error와 오류 문구. Editor를 다시 켠 뒤(사본 1개)에는 FHD HAP가 정상으로 열리고 재생·탐색됨. 패키지 테스트는 돌리지 않음.
 - 대신 검증: 서브에이전트 1묶음, agy 는 할당량 429.
   - Fail 뒤 경로(OpenAsync 대기·Dispose·Update) → 통과
   - 닫은 네이티브 객체가 남음·메인 스레드에서 동기 닫기(낮음) → 고침: 검사를 네이티브 열기 앞으로 옮겨 닫을 것이 없게 함
