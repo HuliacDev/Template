@@ -27,6 +27,7 @@ namespace HuliacDev.UI
         public static readonly Color WindowColor = new Color(0.12f, 0.12f, 0.14f, 1f);
         public static readonly Color ViewportColor = new Color(0.09f, 0.09f, 0.1f, 1f);
         public static readonly Color ButtonColor = new Color(0.26f, 0.27f, 0.31f, 1f);
+        public static readonly Color FieldColor = new Color(0.16f, 0.17f, 0.2f, 1f);
         public static readonly Color ActiveTabColor = new Color(0.2f, 0.45f, 0.85f, 1f);
         public static readonly Color AccentColor = new Color(0.36f, 0.76f, 0.36f, 1f);
         public static readonly Color TextColor = new Color(0.92f, 0.92f, 0.92f, 1f);
@@ -243,6 +244,32 @@ namespace HuliacDev.UI
             slider.targetGraphic = handleImage;
             slider.direction = Slider.Direction.LeftToRight;
             return slider;
+        }
+
+        /// <summary>
+        /// 눌러서 숫자를 직접 적는 입력 칸을 만듦. isInteger면 정수만, 아니면 소수까지 받음.
+        /// </summary>
+        public static InputField CreateNumberField(Transform parent, float width, bool isInteger)
+        {
+            RectTransform rect = CreateRect("Value", parent);
+            AddLayout(rect, width, 44f);
+            // 눌러서 입력을 시작해야 하므로 배경이 입력을 받음. 입력 칸임을 알 수 있게 줄 배경보다 밝은 색으로 보임.
+            Image background = AddImage(rect, FieldColor, true);
+
+            RectTransform textRect = CreateRect("Text", rect);
+            Stretch(textRect, 4f);
+            Text text = AddText(textRect, string.Empty, LabelFontSize, TextAnchor.MiddleCenter, TextColor);
+            // InputField는 한 줄 글자가 칸을 넘칠 때 스스로 잘라 보이므로 줄바꿈을 끔.
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.supportRichText = false;
+
+            InputField field = rect.gameObject.AddComponent<InputField>();
+            field.targetGraphic = background;
+            field.textComponent = text;
+            field.lineType = InputField.LineType.SingleLine;
+            field.contentType = isInteger ? InputField.ContentType.IntegerNumber : InputField.ContentType.DecimalNumber;
+            field.characterLimit = 12;
+            return field;
         }
 
         /// <summary>

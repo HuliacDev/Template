@@ -388,7 +388,7 @@ public class GameManager : GameManagerBase
 
 - `AddToggle(label, getter, setter)`: 켜기·끄기
 - `AddSlider(label, min, max, getter, setter)`: 끌어서 정하는 연속 값(소수 둘째 자리까지 표시)
-- `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다.
+- `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다. 가운데 숫자를 누르면 키보드로 직접 적을 수 있고, 이때는 `step`의 배수가 아니어도 범위 안이면 그대로 적용됩니다(간격이 정수면 정수로)
 - `AddText(label, getter)`: 값을 보여 주기만 하는 글자(주소·경로·버전 등). 빈 값은 `(empty)`
 - `AddButton(label, onClick)`: 누르면 실행
 - 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`입니다.

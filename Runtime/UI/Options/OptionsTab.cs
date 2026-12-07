@@ -90,7 +90,9 @@ namespace HuliacDev.UI
             StepperItem item = new StepperItem(row, min, max, step, getter, setter);
             Button minus = OptionsUi.CreateButton("Minus", control, "-", 30, item.Decrease);
             OptionsUi.AddLayout((RectTransform)minus.transform, 56f, 44f);
-            item.SetValueText(OptionsUi.CreateValueText(control, 140f));
+            InputField field = OptionsUi.CreateNumberField(control, 140f, item.IsInteger);
+            field.onEndEdit.AddListener(item.ApplyText);
+            item.SetValueField(field);
             Button plus = OptionsUi.CreateButton("Plus", control, "+", 30, item.Increase);
             OptionsUi.AddLayout((RectTransform)plus.transform, 56f, 44f);
             AddItem(item);
@@ -287,13 +289,13 @@ namespace HuliacDev.UI
             private readonly Func<float> _getter;
             private readonly Action<float> _setter;
             private readonly string _format;
-            private Text _valueText;
+            private InputField _valueField;
             private readonly float _min;
             private readonly float _max;
             private readonly float _step;
 
             /// <summary>
-            /// 줄, 범위, 간격, getter·setter로 구성함. 값 글자는 버튼 사이에 만든 뒤 SetValueText로 넘김.
+            /// 줄, 범위, 간격, getter·setter로 구성함. 값 입력 칸은 버튼 사이에 만든 뒤 SetValueField로 넘김.
             /// </summary>
             public StepperItem(GameObject row, float min, float max, float step, Func<float> getter, Action<float> setter) : base(row)
             {
@@ -302,15 +304,46 @@ namespace HuliacDev.UI
                 _step = step;
                 _getter = getter;
                 _setter = setter;
-                _format = step >= 1f && Mathf.Approximately(step, Mathf.Round(step)) ? "0" : "0.##";
+                IsInteger = step >= 1f && Mathf.Approximately(step, Mathf.Round(step));
+                _format = IsInteger ? "0" : "0.##";
+            }
+
+            /// <summary>간격이 정수라 값을 정수로 보이고 정수로만 입력받는지 여부.</summary>
+            public bool IsInteger { get; }
+
+            /// <summary>
+            /// 값을 보이고 직접 입력받을 칸을 정함.
+            /// </summary>
+            public void SetValueField(InputField valueField)
+            {
+                _valueField = valueField;
             }
 
             /// <summary>
-            /// 값을 보여 줄 글자를 정함.
+            /// 입력 칸에 적은 글자를 값으로 적용함. 버튼과 달리 step의 배수로 맞추지 않고 범위 안으로만 자름(정수 항목은 정수로).
+            /// Escape로 취소했거나, 숫자가 아니거나 비어 있거나, 보이던 글자 그대로면 값을 바꾸지 않고 다시 그림.
+            /// 보이던 글자와 비교하는 것은 반올림해 보이던 값(7.5를 8로 표시)이 칸을 눌렀다 나가기만 해도 바뀌지 않게 하기 위함임.
             /// </summary>
-            public void SetValueText(Text valueText)
+            public void ApplyText(string text)
             {
-                _valueText = valueText;
+                // 취소하면 InputField가 입력 시작 때의 글자로 알림. 그 사이 값이 밖에서 바뀌었어도 예전 값으로 되돌리지 않게 함.
+                if (_valueField && _valueField.wasCanceled)
+                {
+                    Refresh();
+                    return;
+                }
+
+                string normalized = text == null ? string.Empty : text.Trim().Replace(',', '.');
+                bool isNumber = float.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+                    && !float.IsNaN(value) && !float.IsInfinity(value);
+
+                if (isNumber && normalized != _getter().ToString(_format, CultureInfo.InvariantCulture))
+                {
+                    if (IsInteger) value = Mathf.Round(value);
+                    _setter(Mathf.Clamp(value, _min, _max));
+                }
+
+                Refresh();
             }
 
             /// <summary>
@@ -330,11 +363,11 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// getter 값을 글자로 보여 줌.
+            /// getter 값을 입력 칸에 보여 줌. 이때 onEndEdit 등 알림은 보내지 않음.
             /// </summary>
             public override void Refresh()
             {
-                if (_valueText) _valueText.text = _getter().ToString(_format, CultureInfo.InvariantCulture);
+                if (_valueField) _valueField.SetTextWithoutNotify(_getter().ToString(_format, CultureInfo.InvariantCulture));
             }
 
             /// <summary>

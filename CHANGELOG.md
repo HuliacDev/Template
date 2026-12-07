@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.7-6] - 2026-12-07
+
+### Changed
+
+- **OptionsTab.AddStepper**(`Runtime/UI/Options/OptionsTab.cs`, `OptionsUi.cs`): 증감 항목의 가운데 숫자를 누르면 키보드로 값을 직접 적을 수 있음(`-`·`+` 버튼은 그대로). Enter를 누르거나 칸 밖을 누르면 적용하며, 버튼과 달리 `step` 의 배수로 맞추지 않고 `min`~`max` 로만 자름(간격이 정수인 항목은 정수로). 비어 있거나 숫자가 아니면 바꾸지 않고 지금 값으로 돌아감. Settings 탭의 `resetTime`·`targetFrameRate` 등 숫자 항목에 모두 적용됨. 입력 칸에 적는 동안에는 옵션 패널 토글 키가 패널을 닫지 않음(`SystemCanvas`). 테스트 1건(`OptionsPanelTests`)
+
 ## [26.12.7-5] - 2026-12-07
 
 ### Added
