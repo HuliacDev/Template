@@ -49,6 +49,22 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 기본 바인딩에서는 O 키 하나로 옵션 패널 토글이 실행되어야 함.
+        /// </summary>
+        [Test]
+        public void 기본_바인딩은_O_키로_옵션_패널을_토글한다()
+        {
+            int optionsPerformedCount = 0;
+            _inputActions.System.ToggleOptions.performed += _ => optionsPerformedCount++;
+            _inputActions.Enable();
+
+            PressAndRelease(_keyboard.oKey);
+
+            Assert.AreEqual(1, optionsPerformedCount, "O 키로 ToggleOptions가 실행되지 않음");
+            Assert.AreEqual(0, _performedCount, "O 키로 ToggleFocusRestore가 실행됨");
+        }
+
+        /// <summary>
         /// docs/USAGE.md 예시처럼 Ctrl+F 조합으로 바꾸면, 스캐너가 보내는 것과 같은 F 단독 입력에는 실행되지 않고
         /// Ctrl을 누른 채 F를 눌렀을 때만 실행되어야 함.
         /// </summary>

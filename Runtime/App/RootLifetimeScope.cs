@@ -139,7 +139,7 @@ namespace HuliacDev.App
 
         /// <summary>
         /// 컨테이너가 TemplateInputActions를 만든 직후, 어떤 소비자가 받아 켜기 전에 호출됨.
-        /// 기본 단축키(System 맵의 ToggleDebug·ToggleInspector·ToggleMouse·ToggleFocusRestore)를 프로젝트에서
+        /// 기본 단축키(System 맵의 ToggleDebug·ToggleInspector·ToggleMouse·ToggleFocusRestore·ToggleOptions)를 프로젝트에서
         /// 바꾸려면 override해 ApplyBindingOverride나 바인딩 교체를 쓸 것. 기본 구현은 아무것도 바꾸지 않음.
         /// </summary>
         protected virtual void ConfigureInputBindings(TemplateInputActions inputActions)

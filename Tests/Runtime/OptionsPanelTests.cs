@@ -1,0 +1,417 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+using Cysharp.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using HuliacDev.Data;
+using HuliacDev.UI;
+using HuliacDev.Utils;
+
+namespace HuliacDev.Tests
+{
+    /// <summary>
+    /// 옵션 패널(OptionsPanel) 검증.
+    ///
+    /// 배경: 운영자가 O 키로 Settings.json 값을 바꾸고 저장함. 읽기에 실패한 파일을 기본값으로 덮어쓰면 현장 설정이 사라지므로
+    /// 저장을 막아야 하고, 프로젝트가 더한 항목은 getter·setter로 연결되어 범위 안에서 바뀌어야 함.
+    /// 실제 StreamingAssets/Settings.json을 건드리지 않도록 persistentDataPath의 테스트 전용 파일을 씀.
+    /// </summary>
+    public class OptionsPanelTests
+    {
+        private const string TestFileName = "OptionsPanelTests_Settings.json";
+
+        private GameObject _canvas;
+        private OptionsPanel _panel;
+        private string _filePath;
+        private bool _savedCursorVisible;
+
+        /// <summary>
+        /// 캔버스 아래에 테스트 파일을 쓰는 패널을 만들고 커서 상태를 저장함.
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            _savedCursorVisible = Cursor.visible;
+            // 다른 테스트가 종료 요청 표시를 남겼으면 패널이 파일을 읽지 않으므로 지우고 시작함.
+            QuitReason.Clear();
+            _filePath = Path.Combine(Application.persistentDataPath, TestFileName);
+            DeleteTestFile();
+
+            _canvas = new GameObject("OptionsPanelTestCanvas");
+            Canvas canvas = _canvas.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _panel = OptionsPanel.Create(_canvas.transform, null, TestFileName, JsonStorageLocation.PersistentData);
+        }
+
+        /// <summary>
+        /// 캔버스와 테스트 파일을 지우고 커서 상태를 원래대로 돌림.
+        /// </summary>
+        [TearDown]
+        public void TearDown()
+        {
+            if (_canvas) Object.DestroyImmediate(_canvas);
+            DeleteTestFile();
+            Cursor.visible = _savedCursorVisible;
+        }
+
+        /// <summary>
+        /// 미지정 값(-1, 0)은 실제로 쓰이는 기본값으로, 최소값보다 작은 값은 최소값으로 바뀌어야 함. 0이 '끔'인 응답 없음 판정은 0으로 남아야 함.
+        /// </summary>
+        [Test]
+        public void 미지정_값을_실제로_쓰이는_기본값으로_바꾼다()
+        {
+            Settings omitted = JsonUtility.FromJson<Settings>("{}");
+            OptionsPanel.ApplyEffectiveDefaults(omitted);
+
+            Assert.AreEqual(3f, omitted.focusRestoreDelay, 0.001f);
+            Assert.AreEqual(3f, omitted.focusRestoreRetryInterval, 0.001f);
+            Assert.AreEqual(30f, omitted.autoRestart.hangRestartSeconds, 0.001f);
+            Assert.AreEqual(5f, omitted.autoRestart.restartDelaySeconds, 0.001f);
+            Assert.IsNotNull(omitted.sounds);
+
+            Settings configured = JsonUtility.FromJson<Settings>(
+                "{\"focusRestoreDelay\":0.5,\"autoRestart\":{\"enabled\":true,\"hangRestartSeconds\":0,\"restartDelaySeconds\":2}}");
+            OptionsPanel.ApplyEffectiveDefaults(configured);
+
+            Assert.AreEqual(1f, configured.focusRestoreDelay, 0.001f, "1초 미만 양수가 최소값으로 바뀌지 않음");
+            Assert.AreEqual(0f, configured.autoRestart.hangRestartSeconds, 0.001f, "응답 없음 감지 끔(0)이 바뀜");
+            Assert.AreEqual(2f, configured.autoRestart.restartDelaySeconds, 0.001f);
+        }
+
+        /// <summary>
+        /// 파일을 읽으면 기본 항목이 생기고, 항목으로 바꾼 값과 바꾸지 않은 값이 저장한 파일에 그대로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 읽은_값을_항목으로_바꾸고_저장하면_파일에_남는다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath,
+                "{\"resetTime\":90,\"alwaysOnTop\":true,\"sounds\":[{\"key\":\"bgm\",\"clipPath\":\"Sounds/bgm.mp3\",\"volume\":0.5}]}");
+
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            Toggle alwaysOnTop = FindControlInRow<Toggle>("alwaysOnTop");
+            Assert.IsNotNull(alwaysOnTop, "alwaysOnTop 항목이 없음");
+            // 기본값(false)과 다른 값으로 확인해야 항목이 파일 값을 읽었는지 알 수 있음.
+            Assert.IsTrue(alwaysOnTop.isOn, "파일 값이 항목에 보이지 않음");
+            Assert.IsNotNull(FindControlInRow<Slider>("sounds[bgm].volume"), "효과음 볼륨 항목이 없음");
+
+            alwaysOnTop.isOn = false;
+            Assert.IsFalse(_panel.EditingSettings.alwaysOnTop, "항목을 바꿔도 편집 중인 값이 바뀌지 않음");
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isSaved, "저장하지 못함");
+
+            Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
+            Assert.IsFalse(saved.alwaysOnTop);
+            Assert.AreEqual(90f, saved.resetTime, 0.001f);
+            Assert.AreEqual(0.5f, saved.sounds[0].volume, 0.001f);
+            Assert.AreEqual("Sounds/bgm.mp3", saved.sounds[0].clipPath);
+        });
+
+        /// <summary>
+        /// 읽는 중에 닫았다 다시 열면 앞의 읽기는 멈추고, 다시 연 읽기만 항목을 한 벌 만들어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 읽는_중에_닫았다_다시_열면_항목을_한_벌만_만든다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"resetTime\":90}");
+
+            _panel.Open();
+            _panel.Close();
+            _panel.Open();
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (_panel.EditingSettings == null && Time.realtimeSinceStartup < deadline)
+            {
+                await UniTask.Yield();
+            }
+
+            Assert.IsNotNull(_panel.EditingSettings, "다시 연 읽기가 끝나지 않음");
+            Assert.IsTrue(FindButton("Save").interactable, "읽었는데 저장 버튼이 막혀 있음");
+
+            // 지운 항목은 프레임 끝에 사라지므로 한 프레임 넘긴 뒤 셈.
+            await UniTask.Yield();
+            await UniTask.Delay(200, DelayType.Realtime);
+            Assert.AreEqual(1, CountTexts("resetTime (s)"), "항목이 한 벌이 아님");
+        });
+
+        /// <summary>
+        /// 프로젝트 항목의 getter가 예외를 던져도 오류만 남기고, 같은 탭의 뒤 항목은 다시 그려지며 패널을 열면 Settings.json 읽기도 그대로 끝나야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 프로젝트_getter가_예외를_던져도_설정_파일은_읽는다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"resetTime\":90}");
+            bool isBroken = false;
+            bool isAfterOn = false;
+            _panel.SettingsTab.AddToggle("broken", () => isBroken ? throw new System.InvalidOperationException("broken getter") : false, _ => { });
+            _panel.SettingsTab.AddToggle("after", () => isAfterOn, _ => { });
+
+            isBroken = true;
+            isAfterOn = true;
+            LogAssert.Expect(LogType.Exception, new Regex("broken getter"));
+            _panel.Open();
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (_panel.EditingSettings == null && Time.realtimeSinceStartup < deadline)
+            {
+                await UniTask.Yield();
+            }
+
+            Assert.IsTrue(FindControlInRow<Toggle>("after").isOn, "예외를 던진 항목 뒤의 항목이 다시 그려지지 않음");
+            Assert.IsNotNull(_panel.EditingSettings, "getter 예외 때문에 Settings.json을 읽지 않음");
+            Assert.IsNotNull(FindControlInRow<Toggle>("alwaysOnTop"), "기본 항목이 만들어지지 않음");
+        });
+
+        /// <summary>
+        /// 열려 있는 동안 패널 뒤 캔버스의 버튼은 레이캐스트 맨 위에 오지 않아야 함(어두운 배경이 클릭을 받음). 닫으면 다시 버튼이 맨 위여야 함.
+        /// SystemCanvas처럼 높은 sortingOrder의 Overlay 캔버스(1920x1080 기준 CanvasScaler)에 패널을 두고, 낮은 캔버스에 화면 전체를 덮는 버튼을 둠.
+        /// 화면 구석을 맞혀 창이 아니라 어두운 배경(Root)이 클릭을 받는지 확인함. CanvasScaler가 없으면 작은 화면에서 창이 구석까지 덮어 배경을 확인하지 못함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열려_있는_동안_뒤의_UI는_눌리지_않는다()
+        {
+            Assert.IsTrue(_canvas.TryGetComponent(out Canvas panelCanvas));
+            panelCanvas.sortingOrder = 30000;
+            CanvasScaler scaler = _canvas.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            _canvas.AddComponent<GraphicRaycaster>();
+
+            GameObject backCanvas = new GameObject("BackCanvas");
+            GameObject eventSystem = new GameObject("TestEventSystem");
+            try
+            {
+                Canvas back = backCanvas.AddComponent<Canvas>();
+                back.renderMode = RenderMode.ScreenSpaceOverlay;
+                back.sortingOrder = 100;
+                backCanvas.AddComponent<GraphicRaycaster>();
+
+                GameObject buttonObject = new GameObject("BackButton", typeof(RectTransform), typeof(Image), typeof(Button));
+                RectTransform buttonRect = (RectTransform)buttonObject.transform;
+                buttonRect.SetParent(backCanvas.transform, false);
+                buttonRect.anchorMin = Vector2.zero;
+                buttonRect.anchorMax = Vector2.one;
+                buttonRect.offsetMin = Vector2.zero;
+                buttonRect.offsetMax = Vector2.zero;
+
+                EventSystem system = eventSystem.AddComponent<EventSystem>();
+                yield return null;
+
+                PointerEventData pointer = new PointerEventData(system) { position = new Vector2(2f, 2f) };
+                List<RaycastResult> results = new List<RaycastResult>();
+
+                system.RaycastAll(pointer, results);
+                Assert.IsTrue(results.Count > 0 && results[0].gameObject == buttonObject, "닫힌 상태에서 뒤 버튼이 맨 위가 아님");
+
+                _panel.Open();
+                yield return null;
+                results.Clear();
+                system.RaycastAll(pointer, results);
+                Assert.IsTrue(results.Count > 0, "열린 패널이 레이캐스트에 맞지 않음");
+                Assert.IsTrue(results[0].gameObject.transform.IsChildOf(_panel.transform), "열려 있는데 뒤 UI가 맨 위로 맞음");
+                Assert.AreEqual("Root", results[0].gameObject.name, "창 바깥에서 어두운 배경이 아닌 것이 맞음");
+
+                _panel.Close();
+                yield return null;
+                results.Clear();
+                system.RaycastAll(pointer, results);
+                Assert.IsTrue(results.Count > 0 && results[0].gameObject == buttonObject, "닫았는데 뒤 버튼이 맨 위로 돌아오지 않음");
+            }
+            finally
+            {
+                Object.DestroyImmediate(backCanvas);
+                Object.DestroyImmediate(eventSystem);
+            }
+        }
+
+        /// <summary>
+        /// 글자 값(fonts 주소, apiUrl)은 읽기 전용 줄로 보이고, 빈 값은 (empty)로 보이며, 저장해도 파일에 그대로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 글자_값은_읽기_전용으로_보이고_저장해도_남는다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"fonts\":[{\"key\":\"title\",\"address\":\"Fonts/Title.ttf\"}]}");
+
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            Assert.AreEqual(1, CountTexts("fonts[title]"), "폰트 줄이 없음");
+            Assert.AreEqual(1, CountTexts("Fonts/Title.ttf"), "폰트 주소가 보이지 않음");
+            Assert.AreEqual(1, CountTexts("apiUrl"), "apiUrl 줄이 없음");
+            Assert.AreEqual(1, CountTexts("(empty)"), "빈 apiUrl이 (empty)로 보이지 않음");
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isSaved, "저장하지 못함");
+
+            Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
+            Assert.AreEqual("Fonts/Title.ttf", saved.fonts[0].address);
+        });
+
+        /// <summary>
+        /// 앱이 끝나는 중에 열면 파일을 읽지 않고 저장을 막으며, 종료가 취소된 뒤 닫았다 다시 열면 읽고 저장할 수 있어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 종료_중에는_저장을_막고_취소되면_다시_열_때_풀린다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"resetTime\":90}");
+
+            try
+            {
+                QuitReason.Set("Test");
+                _panel.Open();
+                await UniTask.Delay(200, DelayType.Realtime);
+
+                Assert.IsNull(_panel.EditingSettings, "종료 중인데 파일을 읽음");
+                Assert.IsFalse(FindButton("Save").interactable, "종료 중인데 저장 버튼을 누를 수 있음");
+
+                QuitReason.Clear();
+                _panel.Close();
+                _panel.Open();
+
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (_panel.EditingSettings == null && Time.realtimeSinceStartup < deadline)
+                {
+                    await UniTask.Yield();
+                }
+
+                Assert.IsNotNull(_panel.EditingSettings, "종료가 취소됐는데 파일을 읽지 않음");
+                Assert.IsTrue(FindButton("Save").interactable, "종료가 취소됐는데 저장 버튼이 막혀 있음");
+            }
+            finally
+            {
+                QuitReason.Clear();
+            }
+        });
+
+        /// <summary>
+        /// 형식이 깨진 파일은 읽기에 실패하고, 저장 버튼이 막히며 저장해도 파일이 바뀌지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 읽기에_실패하면_파일을_덮어쓰지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            const string brokenJson = "{ \"resetTime\": 90, ";
+            File.WriteAllText(_filePath, brokenJson);
+            LogAssert.Expect(LogType.Error, new Regex("Failed to parse JSON"));
+
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsFalse(isLoaded, "깨진 파일을 읽었다고 판단함");
+            Assert.IsNull(_panel.EditingSettings);
+            Assert.IsFalse(FindButton("Save").interactable, "읽기에 실패했는데 저장 버튼을 누를 수 있음");
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsFalse(isSaved);
+            Assert.AreEqual(brokenJson, File.ReadAllText(_filePath), "읽지 못한 파일을 덮어씀");
+        });
+
+        /// <summary>
+        /// 프로젝트가 더한 증감 항목은 step의 배수로 바뀌고 범위를 넘지 않아야 함.
+        /// </summary>
+        [Test]
+        public void 프로젝트_증감_항목은_step_배수로_범위_안에서_바뀐다()
+        {
+            float value = 0f;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddStepper("count", 0f, 10f, 2f, () => value, v => value = v);
+
+            Button plus = FindButton("Plus");
+            Button minus = FindButton("Minus");
+
+            plus.onClick.Invoke();
+            Assert.AreEqual(2f, value, 0.001f);
+
+            minus.onClick.Invoke();
+            minus.onClick.Invoke();
+            Assert.AreEqual(0f, value, 0.001f, "최소값 아래로 내려감");
+
+            value = 9.9f;
+            plus.onClick.Invoke();
+            Assert.AreEqual(10f, value, 0.001f, "최대값을 넘음");
+        }
+
+        /// <summary>
+        /// 열면 숨어 있던 커서를 보이고, 닫으면 다시 숨겨야 함. 원래 보이던 커서는 닫아도 그대로 보여야 함.
+        /// </summary>
+        [Test]
+        public void 열면_커서를_보이고_닫으면_원래대로_돌린다()
+        {
+            // 테스트 파일을 만들지 않음. 열면 시작하는 읽기가 끝나기 전에 닫으면 백그라운드 읽기가 파일을 잡고 있어 TearDown이 지우지 못함.
+            // 파일이 없으면 읽기가 기다림 없이 경고만 남기고 끝남.
+            Cursor.visible = false;
+            _panel.Open();
+            Assert.IsTrue(_panel.IsOpen);
+            Assert.IsTrue(Cursor.visible, "열었는데 커서가 보이지 않음");
+
+            _panel.Close();
+            Assert.IsFalse(_panel.IsOpen);
+            Assert.IsFalse(Cursor.visible, "닫았는데 커서가 남음");
+
+            Cursor.visible = true;
+            _panel.Open();
+            _panel.Close();
+            Assert.IsTrue(Cursor.visible, "원래 보이던 커서를 숨김");
+        }
+
+        /// <summary>
+        /// 항목 이름 글자가 label인 줄에서 T 컴포넌트를 찾음. 꺼진 탭 페이지도 찾도록 비활성 오브젝트를 포함함.
+        /// </summary>
+        private T FindControlInRow<T>(string label) where T : Component
+        {
+            foreach (Text text in _panel.GetComponentsInChildren<Text>(true))
+            {
+                if (text.text != label) continue;
+
+                T control = text.transform.parent.GetComponentInChildren<T>(true);
+                if (control) return control;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 글자가 text인 Text 수를 셈. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private int CountTexts(string text)
+        {
+            int count = 0;
+            foreach (Text label in _panel.GetComponentsInChildren<Text>(true))
+            {
+                if (label.text == text) count++;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 이름이 name인 버튼을 찾음. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private Button FindButton(string name)
+        {
+            foreach (Button button in _panel.GetComponentsInChildren<Button>(true))
+            {
+                if (button.name == name) return button;
+            }
+
+            Assert.Fail(name + " 버튼이 없음");
+            return null;
+        }
+
+        /// <summary>
+        /// 테스트 파일과 저장이 남겼을 수 있는 임시 파일을 지움.
+        /// </summary>
+        private void DeleteTestFile()
+        {
+            if (File.Exists(_filePath)) File.Delete(_filePath);
+
+            string tempPath = _filePath + JsonLoader.TempFileSuffix;
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+}

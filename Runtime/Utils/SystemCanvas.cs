@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI; // GraphicRaycaster 사용을 위해 추가
 using VContainer;
+using HuliacDev.UI;
 using ZLogger;
 
 namespace HuliacDev.Utils
@@ -9,18 +11,51 @@ namespace HuliacDev.Utils
     public class SystemCanvas : MonoBehaviour
     {
         private ILogger<SystemCanvas> _logger;
+        private ILogger<OptionsPanel> _optionsLogger;
+        private TemplateInputActions _inputActions;
+        private OptionsPanel _options;
 
         // 중복 생성되어 파괴되는 객체가 정적 플래그를 건드리는 것을 막기 위한 인스턴스 확인 변수
         private bool _isOriginal;
 
         /// <summary>
+        /// 운영자가 ToggleOptions 키(기본 O)로 여는 옵션 패널. 처음 읽거나 키를 누를 때 이 캔버스 아래에 만듦.
+        /// 프로젝트는 GameManagerBase.ConfigureOptions에서 받아 탭이나 항목을 더함.
+        /// </summary>
+        public OptionsPanel Options
+        {
+            get
+            {
+                if (!_options)
+                {
+                    _options = OptionsPanel.Create(transform, _optionsLogger);
+                }
+
+                return _options;
+            }
+        }
+
+        /// <summary>
         /// VContainer 의존성 주입.
-        /// ZLogger 할당.
+        /// ZLogger 할당과 옵션 패널 토글 키(System/ToggleOptions) 연결. 입력 액션은 선택적 의존성이라
+        /// ResolveOrDefault로 조회하며, 없으면 키 없이 Options로만 패널을 쓸 수 있음.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<SystemCanvas> logger)
+        public void Construct(ILogger<SystemCanvas> logger, IObjectResolver resolver)
         {
             _logger = logger;
+            _optionsLogger = resolver.ResolveOrDefault<ILogger<OptionsPanel>>();
+            _inputActions = resolver.ResolveOrDefault<TemplateInputActions>();
+
+            if (_inputActions != null)
+            {
+                _inputActions.System.ToggleOptions.performed += OnToggleOptions;
+                _inputActions.System.ToggleOptions.Enable();
+            }
+            else if (_logger != null)
+            {
+                _logger.ZLogWarning($"[SystemCanvas] TemplateInputActions is not registered, so the ToggleOptions key is unavailable.");
+            }
         }
 
         /// <summary>
@@ -42,6 +77,22 @@ namespace HuliacDev.Utils
         private void OnDestroy()
         {
             SingletonGuard<SystemCanvas>.Release(_isOriginal);
+
+            if (_inputActions != null)
+            {
+                _inputActions.System.ToggleOptions.performed -= OnToggleOptions;
+                _inputActions = null;
+            }
+        }
+
+        /// <summary>
+        /// 옵션 패널 토글 키를 누르면 패널을 열거나 닫음. 곧 파괴될 중복 인스턴스는 패널을 만들지 않음.
+        /// </summary>
+        private void OnToggleOptions(InputAction.CallbackContext _)
+        {
+            if (!_isOriginal) return;
+
+            Options.Toggle();
         }
 
         /// <summary>

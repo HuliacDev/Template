@@ -7,6 +7,7 @@ using UnityEngine.SceneManagement;
 using VContainer;
 using HuliacDev.App;
 using HuliacDev.Data;
+using HuliacDev.UI;
 using HuliacDev.Utils;
 using ZLogger;
 
@@ -28,6 +29,7 @@ namespace HuliacDev.Core
         private IPublisher<InspectorEvent> _publisher;
         private ILogger<GameManagerBase> _logger;
         private AppSettingsProvider _settingsProvider;
+        private SystemCanvas _systemCanvas;
 
         private TemplateInputActions _inputActions;
         private StatusMessageOverlay _cursorStatusOverlay;
@@ -55,6 +57,7 @@ namespace HuliacDev.Core
             // 선택적 의존성은 ResolveOrDefault로 조회한다. 매개변수 기본값(= null)은 이 VContainer
             // 버전이 주입 시 참조하지 않아, 미등록 시 null이 들어오는 대신 해석 예외가 난다.
             TemplateInputActions injectedInputActions = resolver.ResolveOrDefault<TemplateInputActions>();
+            _systemCanvas = resolver.ResolveOrDefault<SystemCanvas>();
 
             // 주입받은 인스턴스가 있으면 사용하고 없으면 자체 생성 (소유권 플래그로 OnDestroy 시 Dispose 결정)
             _ownsInputActions = injectedInputActions == null;
@@ -171,8 +174,26 @@ namespace HuliacDev.Core
             {
                 if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] inspectorContainer is null.");
             }
+
+            if (_systemCanvas)
+            {
+                ConfigureOptions(_systemCanvas.Options);
+            }
+            else
+            {
+                if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] SystemCanvas is not registered, so project options are not added to the options panel.");
+            }
             
             LoadSettingsAsync().Forget();
+        }
+
+        /// <summary>
+        /// 옵션 패널(ToggleOptions 키, 기본 O)에 프로젝트 탭이나 항목을 더하는 가상 훅 메서드. Start에서 한 번 불림.
+        /// options.AddTab으로 탭을 더하거나 options.SettingsTab에 항목을 더함. 항목의 setter가 값을 바로 적용·저장하며,
+        /// Settings.json 저장 버튼에는 포함되지 않음. 기본 구현은 아무것도 더하지 않음.
+        /// </summary>
+        protected virtual void ConfigureOptions(OptionsPanel options)
+        {
         }
 
         /// <summary>

@@ -127,6 +127,15 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
                     ""processors"": """",
                     ""interactions"": """",
                     ""initialStateCheck"": false
+                },
+                {
+                    ""name"": ""ToggleOptions"",
+                    ""type"": ""Button"",
+                    ""id"": ""3911ce60-56dc-4169-891d-26ee58d4fea2"",
+                    ""expectedControlType"": """",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": false
                 }
             ],
             ""bindings"": [
@@ -173,6 +182,17 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
                     ""action"": ""ToggleFocusRestore"",
                     ""isComposite"": false,
                     ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": """",
+                    ""id"": ""156a1508-f9ac-4c45-b14a-d9706c3560c4"",
+                    ""path"": ""<Keyboard>/o"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": """",
+                    ""action"": ""ToggleOptions"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
                 }
             ]
         }
@@ -185,6 +205,7 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
         m_System_ToggleInspector = m_System.FindAction("ToggleInspector", throwIfNotFound: true);
         m_System_ToggleMouse = m_System.FindAction("ToggleMouse", throwIfNotFound: true);
         m_System_ToggleFocusRestore = m_System.FindAction("ToggleFocusRestore", throwIfNotFound: true);
+        m_System_ToggleOptions = m_System.FindAction("ToggleOptions", throwIfNotFound: true);
     }
 
     ~@TemplateInputActions()
@@ -269,6 +290,7 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
     private readonly InputAction m_System_ToggleInspector;
     private readonly InputAction m_System_ToggleMouse;
     private readonly InputAction m_System_ToggleFocusRestore;
+    private readonly InputAction m_System_ToggleOptions;
     /// <summary>
     /// Provides access to input actions defined in input action map "System".
     /// </summary>
@@ -296,6 +318,10 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
         /// Provides access to the underlying input action "System/ToggleFocusRestore".
         /// </summary>
         public InputAction @ToggleFocusRestore => m_Wrapper.m_System_ToggleFocusRestore;
+        /// <summary>
+        /// Provides access to the underlying input action "System/ToggleOptions".
+        /// </summary>
+        public InputAction @ToggleOptions => m_Wrapper.m_System_ToggleOptions;
         /// <summary>
         /// Provides access to the underlying input action map instance.
         /// </summary>
@@ -334,6 +360,9 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
             @ToggleFocusRestore.started += instance.OnToggleFocusRestore;
             @ToggleFocusRestore.performed += instance.OnToggleFocusRestore;
             @ToggleFocusRestore.canceled += instance.OnToggleFocusRestore;
+            @ToggleOptions.started += instance.OnToggleOptions;
+            @ToggleOptions.performed += instance.OnToggleOptions;
+            @ToggleOptions.canceled += instance.OnToggleOptions;
         }
 
         /// <summary>
@@ -357,6 +386,9 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
             @ToggleFocusRestore.started -= instance.OnToggleFocusRestore;
             @ToggleFocusRestore.performed -= instance.OnToggleFocusRestore;
             @ToggleFocusRestore.canceled -= instance.OnToggleFocusRestore;
+            @ToggleOptions.started -= instance.OnToggleOptions;
+            @ToggleOptions.performed -= instance.OnToggleOptions;
+            @ToggleOptions.canceled -= instance.OnToggleOptions;
         }
 
         /// <summary>
@@ -425,5 +457,12 @@ public partial class @TemplateInputActions: IInputActionCollection2, IDisposable
         /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
         /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
         void OnToggleFocusRestore(InputAction.CallbackContext context);
+        /// <summary>
+        /// Method invoked when associated input action "ToggleOptions" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+        /// </summary>
+        /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+        /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+        /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+        void OnToggleOptions(InputAction.CallbackContext context);
     }
 }

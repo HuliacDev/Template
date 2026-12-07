@@ -4,6 +4,40 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-07 16:55] Claude → Antigravity + 서브에이전트 · O 키 옵션 패널 (feat/options-panel)
+- 요청: SystemCanvas에 O 키로 여는 옵션 패널을 추가. 기본 항목은 Settings.json 값을 고치고, 프로젝트는 override로 탭이나 항목을 더함. 적용은 저장 뒤 앱 재시작. 열려 있는 동안 뒤 화면을 어둡게 하고 뒤 UI가 눌리지 않게 함.
+- 변경: 새 `OptionsPanel`·`OptionsTab`·`OptionsUi`(코드로 만드는 uGUI), `SystemCanvas.Options` 와 `System/ToggleOptions`(O 키), `GameManagerBase.ConfigureOptions` 훅. 저장하면 `AutoRestartWatchdog.TryRequestRestart` 로 다시 켬. 버전 26.12.7-5.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 통과(리뷰 반영 뒤 다시 실행). RenderTexture로 패널을 찍어 탭·항목·스크롤바·아래 줄 배치를 눈으로 확인하고, 다른 탭에서 닫기 버튼이 왼쪽으로 붙던 것을 고침. 실제 앱에서 O 키로 열고 저장·재시작하는 것은 확인하지 않음.
+- 서브에이전트 (탭·UI 생성, 1묶음):
+  - 인자 검증·증감 반올림·Refresh가 setter를 부르지 않음·코딩 규칙 → 통과
+  - 프로젝트 getter 예외가 패널 열기와 Settings.json 읽기를 막음(중간) → 고침: 항목마다 오류만 남김, 회귀 테스트 추가
+  - 슬라이더 트랙을 눌러도 반응 없음(중간) → 고침: 배경이 레이캐스트를 받음
+  - 스크롤바가 보이면 Viewport가 좌우로 줄어듦 → 고침: pivot (0,1). 스크린샷에서도 10px 밀림을 확인함
+  - setter 예외 때 화면과 값이 어긋남, 0.01 미만 step 표시, 슬라이더 끄는 동안 문자열 할당(낮음) → 그대로 둠(운영자 조작 중에만 생김)
+- 교차 검증 (agy gemini-4-neon-xhigh + 서브에이전트, 패널 읽기·저장 1묶음):
+  - CTS 수명, 읽기 실패 파일 덮어쓰기 방지, `ApplyEffectiveDefaults` 가 런타임 해석과 같음 → 둘 다 통과
+  - 저장 중 닫았다 다시 열면 읽기와 저장이 겹침 → 둘 다 지적 → 고침: 저장 중·종료 중에는 다시 읽지 않음
+  - 재시작 요청 뒤 저장 버튼이 다시 켜져 잘못된 안내가 나옴 → 둘 다 지적 → 고침: `QuitReason.IsQuitRequested` 로 막음(재리뷰에서 서브에이전트가 별도 플래그는 종료 취소 시 영구히 막힌다고 지적해 바꿈)
+  - 비동기 경로 테스트 없음, 파일 값 확인이 기본값과 같음, 임시 파일 정리 없음 → 고침: 테스트 추가·수정
+- 교차 검증 (agy gemini-4-neon-high + 서브에이전트, 입력·DI 연결 1묶음):
+  - 중복 인스턴스 구독 해제, Dispose 뒤 구독 해제, `ResolveOrDefault` 안전성, Start 시점 주입 순서, 바인딩 테스트 → 둘 다 통과
+  - `GameManagerBase` 가 System 맵 전체를 끄면 O 키도 꺼짐 → 둘 다 언급, F 키와 같은 기존 동작이라 그대로 둠
+  - 씬마다 스코프를 두는 구성에서 씬 전환 뒤 D·I·M·O 키가 죽을 수 있음 → 서브에이전트만 지적 → TODO 할 일로 남김
+  - 프로젝트 코드가 이미 O 키를 쓰면 함께 열림 → 서브에이전트만 지적 → CHANGELOG 안내에 더함
+- 재확인 (agy gemini-4-neon-high + 서브에이전트, 고친 부분 1묶음):
+  - 저장 중 다시 열기, 저장 실패 뒤 버튼 복구, getter 예외 처리, 슬라이더·Viewport → 둘 다 통과
+  - 재시작 요청 뒤 다시 열면 안내 글자가 덮임 → 둘 다 지적 → 고침: 종료 중에는 다시 읽지 않음
+  - 종료가 취소되면(`QuitReason.Clear`) 저장 버튼이 영구히 막힘 → 서브에이전트만 지적 → 고침: 플래그 대신 `QuitReason.IsQuitRequested`
+  - getter 예외 테스트가 같은 탭의 뒤 항목을 확인하지 않음, 클릭 차단 테스트가 작은 화면에서 어두운 배경을 확인하지 못함 → agy만 지적 → 고침
+- 서브에이전트 (머지 전, 재확인 뒤 바꾼 부분 1묶음):
+  - `QuitReason.IsQuitRequested` 로 바꾼 판정(종료 중 열기, 취소 뒤 복귀, 다른 테스트의 표시 남김), 보강한 테스트 2건 → 통과
+  - 종료 중에 열면 안내가 없음, 주석이 실제와 다름, 이 동작의 테스트 없음(낮음) → 고침: 안내 글자·주석·테스트 1건
+- 리뷰 뒤 추가(리뷰 없이 Claude만 확인): 읽기 전용 글자 항목 `OptionsTab.AddText` 와 Settings 탭의 `fonts[]`·`apiUrl` 줄. 테스트 1건과 스크린샷으로 확인, 전체 PlayMode 305건 통과.
+- agy (gemini-4-neon-high, 문서 1묶음):
+  - API 이름·시그니처, USAGE 예시, CHANGELOG 버전·호환성 안내 → 통과
+  - ARCHITECTURE의 패널 만드는 시점, 입력 등록을 뺀 경우 O 키 안내 → 고침
+- 남은 것: 실제 앱에서 O 키 → 저장 → 감시 재시작 흐름 확인. 씬마다 스코프 구성의 토글 키 문제(TODO).
+
 ### [2026-12-07 16:40] Claude → 서브에이전트 · 패키지 갱신 뒤 FFmpeg 백엔드 열기 시간 초과 (fix/ffmpeg-duplicate-plugin)
 - 요청: Editor를 켠 채 패키지를 갱신한 뒤 영상이 모두 `Open timed out` 으로 실패하는 것을 고칠 것.
 - 변경: `FfmpegBackend.Open` 이 Editor에서 프로세스에 올라온 `HuliacVideo.dll` 사본 수를 세어(도메인마다 한 번) 2개 이상이면 네이티브를 열기 전에 "Restart the Editor" 오류로 알림. README에 갱신 뒤 재시작을 적음.

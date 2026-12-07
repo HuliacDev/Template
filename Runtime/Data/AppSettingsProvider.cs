@@ -18,7 +18,7 @@ namespace HuliacDev.Data
     /// </summary>
     public class AppSettingsProvider : IDisposable
     {
-        private const string SettingsFileName = "Settings.json";
+        internal const string SettingsFileName = "Settings.json";
 
         /// <summary>
         /// Settings.json을 읽지 못했을 때 대체 설정에 쓰는 비활동 복귀 시간(초).

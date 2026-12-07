@@ -19,8 +19,8 @@ Runtime/
 │              PacketUtility        — 바이너리 패킷과 구조체 변환
 │              UdpCommandClient     — 랜 장치에 UDP 명령 전송(응답 확인·재전송)
 │              TcpLineClient        — 랜 장치와 TCP 줄 단위 통신(재접속·keepalive)
-├─ Prefabs/    SystemCanvas         — 런타임 인스펙터가 들어 있는 시스템 캔버스
-├─ UI/         UIManager · SoundManager · FadeManager
+├─ Prefabs/    SystemCanvas         — 런타임 인스펙터가 들어 있는 시스템 캔버스(옵션 패널은 `SystemCanvas.Options` 를 처음 읽거나 O 키를 누를 때 코드로 만듦)
+├─ UI/         UIManager · SoundManager · FadeManager · OptionsPanel(O 키 옵션 패널, Settings.json 조절과 프로젝트 탭)
 ├─ Utils/      SingletonGuard<T> · JsonLoader · ConsecutiveClickCounter · SystemCanvas
 │              LogRetentionService  — 로그 파일 회전 및 만료 정리
 ├─ Video/      MediaPlayer          — 영상 열기·재생·프레임 탐색·이벤트 (백엔드 교체식, 설계는 VIDEO_DESIGN.md)
