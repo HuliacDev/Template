@@ -15,6 +15,7 @@
 
 ## 완료
 
+- [x] 옵션 패널 증감 항목의 숫자를 눌러 키보드로 직접 입력(버튼은 유지, 범위 안으로만 자름) — 완료: 2026-12-07(26.12.7-6)
 - [x] 운영자가 `O` 키로 여는 옵션 패널(`OptionsPanel`). Settings.json 템플릿 키를 고쳐 저장하면 앱을 다시 켜 적용하고, 프로젝트는 `GameManagerBase.ConfigureOptions` 로 탭·항목을 더함 — 완료: 2026-12-07(26.12.7-5)
 - [x] Editor 를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드 영상이 모두 `Open timed out` 으로 실패하던 것(`HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가 그래픽 장치를 받지 못함). Editor에서 DLL이 두 번 올라왔으면 열자마자 "Restart the Editor" 오류로 알리고 README에 갱신 뒤 재시작을 적음 — 완료: 2026-12-07(26.12.7-4)
 - [x] Reporter 로그 뷰어의 스크롤바가 보이지 않던 것. 스크롤바 스킨(`reporterScrollerSkin.guiskin`)이 원본 에셋의 텍스처 GUID를 가리켜 텍스처 8개가 모두 비어 있었음. 지금 이미지의 GUID로 바꿈 — 완료: 2026-12-07

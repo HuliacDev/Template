@@ -87,10 +87,12 @@ namespace HuliacDev.Utils
 
         /// <summary>
         /// 옵션 패널 토글 키를 누르면 패널을 열거나 닫음. 곧 파괴될 중복 인스턴스는 패널을 만들지 않음.
+        /// 패널의 입력 칸에 글자를 적는 중이면 무시해, 토글 키를 글자 키로 바꾼 프로젝트에서도 입력 중에 패널이 닫히지 않게 함.
         /// </summary>
         private void OnToggleOptions(InputAction.CallbackContext _)
         {
             if (!_isOriginal) return;
+            if (_options && _options.IsEditingText) return;
 
             Options.Toggle();
         }

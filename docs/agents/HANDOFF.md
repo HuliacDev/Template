@@ -4,6 +4,20 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-07 20:10] Claude → Antigravity + 서브에이전트 · 옵션 패널 숫자 직접 입력 (feat/options-number-input)
+- 요청: 증감 항목의 숫자를 누르면 직접 입력되게 하고 버튼은 유지.
+- 변경: `AddStepper` 의 가운데 숫자를 InputField로 바꿈. 입력을 끝내면 범위 안으로만 잘라 적용(정수 항목은 정수로, step 배수로는 맞추지 않음). 입력 중에는 `SystemCanvas` 가 토글 키를 무시. 버전 26.12.7-6.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 306건 통과. RenderTexture로 찍어 입력 칸 모양 확인. 실제 키보드로 치는 것(포커스, Enter, Escape)은 확인하지 않음.
+- 교차 검증 (agy gemini-4-neon-high + 서브에이전트, 1묶음):
+  - 빈 입력·숫자 아님·범위 밖·쉼표 소수·보이던 글자 그대로, InputField 구성, `IsEditingText` 와 토글 키 가드, 코딩 규칙 → 둘 다 통과
+  - Escape로 취소할 때 그 사이 밖에서 바뀐 값을 예전 값으로 되돌릴 수 있음 → 둘 다 지적 → 고침: `wasCanceled` 면 적용하지 않음
+  - 입력 중 패널이 닫히면 적던 글자가 적용됨 → 둘 다 언급 → 그대로 둠(칸 밖을 누를 때와 같은 규칙)
+  - 숫자 칸 위에서 시작한 끌기는 목록을 스크롤하지 않음(터치) → 서브에이전트만 지적 → 그대로 둠(휠과 칸 밖 끌기는 동작)
+  - 반올림해 보이던 값(7.5 → "8")을 같은 글자로 확정할 수 없음 → 서브에이전트만 지적 → 주석에 이유를 적고 그대로 둠
+  - 쉼표 소수점 로캘에서 값이 바뀔 가능성 → 서브에이전트가 불확실로 남김 → 오탐: uGUI `InputField.Validate` 가 `.` 과 `,` 를 문화권과 상관없이 받음
+  - 테스트가 버튼 이어 누르기·같은 글자·되돌린 글자를 확인하지 않음 → 서브에이전트만 지적 → 추가
+- 남은 것: 실제 키보드 입력 확인. 토글 키 말고 다른 단축키를 숫자·`-`·`.` 키로 바꾼 프로젝트는 입력 중 그 단축키가 함께 실행됨.
+
 ### [2026-12-07 16:55] Claude → Antigravity + 서브에이전트 · O 키 옵션 패널 (feat/options-panel)
 - 요청: SystemCanvas에 O 키로 여는 옵션 패널을 추가. 기본 항목은 Settings.json 값을 고치고, 프로젝트는 override로 탭이나 항목을 더함. 적용은 저장 뒤 앱 재시작. 열려 있는 동안 뒤 화면을 어둡게 하고 뒤 UI가 눌리지 않게 함.
 - 변경: 새 `OptionsPanel`·`OptionsTab`·`OptionsUi`(코드로 만드는 uGUI), `SystemCanvas.Options` 와 `System/ToggleOptions`(O 키), `GameManagerBase.ConfigureOptions` 훅. 저장하면 `AutoRestartWatchdog.TryRequestRestart` 로 다시 켬. 버전 26.12.7-5.

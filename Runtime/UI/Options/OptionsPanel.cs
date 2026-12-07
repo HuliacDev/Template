@@ -165,6 +165,24 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
+        /// 패널의 숫자 입력 칸에 글자를 적는 중인지 여부. 적는 중에는 토글 키(기본 O)가 패널을 닫지 않게 하는 데 씀.
+        /// </summary>
+        internal bool IsEditingText
+        {
+            get
+            {
+                if (!_isOpen) return false;
+
+                EventSystem eventSystem = EventSystem.current;
+                if (!eventSystem) return false;
+
+                GameObject selected = eventSystem.currentSelectedGameObject;
+                return selected && selected.transform.IsChildOf(transform)
+                    && selected.TryGetComponent(out InputField field) && field.isFocused;
+            }
+        }
+
+        /// <summary>
         /// 패널을 닫음. 저장하지 않은 Settings 탭 변경은 버리고(다음에 열 때 파일을 다시 읽음), 열 때 보이게 한 커서는 다시 숨김.
         /// </summary>
         public void Close()

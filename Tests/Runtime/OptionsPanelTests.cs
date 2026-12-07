@@ -337,6 +337,63 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 증감 항목의 숫자 칸에 직접 적으면 step의 배수가 아니어도 그 값이 되고, 범위를 넘으면 잘리며, 숫자가 아니면 바뀌지 않아야 함.
+        /// 정수 항목은 정수로 맞추고, 버튼은 입력한 값에서 이어서 동작해야 함.
+        /// </summary>
+        [Test]
+        public void 증감_항목은_숫자를_직접_입력할_수_있다()
+        {
+            float count = 10f;
+            float speed = 1f;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddStepper("count", 0f, 100f, 5f, () => count, v => count = v);
+            tab.AddStepper("speed", 0f, 2f, 0.5f, () => speed, v => speed = v);
+
+            InputField countField = FindControlInRow<InputField>("count");
+            InputField speedField = FindControlInRow<InputField>("speed");
+            Assert.IsNotNull(countField, "숫자 입력 칸이 없음");
+            Assert.AreEqual("10", countField.text);
+
+            countField.onEndEdit.Invoke("93");
+            Assert.AreEqual(93f, count, 0.001f, "입력한 값이 적용되지 않음");
+            Assert.AreEqual("93", countField.text);
+
+            countField.onEndEdit.Invoke("7.6");
+            Assert.AreEqual(8f, count, 0.001f, "정수 항목이 정수로 맞춰지지 않음");
+
+            countField.onEndEdit.Invoke("99999");
+            Assert.AreEqual(100f, count, 0.001f, "최대값을 넘음");
+
+            countField.onEndEdit.Invoke("-5");
+            Assert.AreEqual(0f, count, 0.001f, "최소값 아래로 내려감");
+
+            count = 42f;
+            countField.onEndEdit.Invoke("");
+            Assert.AreEqual(42f, count, 0.001f, "빈 입력이 값을 바꿈");
+            Assert.AreEqual("42", countField.text, "빈 입력 뒤 지금 값으로 돌아오지 않음");
+
+            countField.onEndEdit.Invoke("abc");
+            Assert.AreEqual(42f, count, 0.001f, "숫자가 아닌 입력이 값을 바꿈");
+            Assert.AreEqual("42", countField.text, "숫자가 아닌 입력 뒤 지금 값으로 돌아오지 않음");
+
+            // 7.5는 "8"로 보임. 칸을 눌렀다 그대로 나가면("8") 값이 반올림되어 바뀌면 안 됨.
+            count = 7.5f;
+            tab.Refresh();
+            Assert.AreEqual("8", countField.text);
+            countField.onEndEdit.Invoke("8");
+            Assert.AreEqual(7.5f, count, 0.001f, "보이던 글자 그대로인데 값이 바뀜");
+
+            countField.onEndEdit.Invoke("93");
+            FindButtonInRow("count", "Plus").onClick.Invoke();
+            // 93 + 5 = 98은 step(5)의 배수가 아니므로 가까운 배수 100이 됨.
+            Assert.AreEqual(100f, count, 0.001f, "입력한 값에서 버튼이 step 배수로 이어지지 않음");
+
+            speedField.onEndEdit.Invoke("1,25");
+            Assert.AreEqual(1.25f, speed, 0.001f, "소수 입력(쉼표)이 적용되지 않음");
+            Assert.AreEqual("1.25", speedField.text);
+        }
+
+        /// <summary>
         /// 열면 숨어 있던 커서를 보이고, 닫으면 다시 숨겨야 함. 원래 보이던 커서는 닫아도 그대로 보여야 함.
         /// </summary>
         [Test]
@@ -372,6 +429,25 @@ namespace HuliacDev.Tests
                 if (control) return control;
             }
 
+            return null;
+        }
+
+        /// <summary>
+        /// 항목 이름 글자가 label인 줄에서 이름이 name인 버튼을 찾음.
+        /// </summary>
+        private Button FindButtonInRow(string label, string name)
+        {
+            foreach (Text text in _panel.GetComponentsInChildren<Text>(true))
+            {
+                if (text.text != label) continue;
+
+                foreach (Button button in text.transform.parent.GetComponentsInChildren<Button>(true))
+                {
+                    if (button.name == name) return button;
+                }
+            }
+
+            Assert.Fail(label + " 줄에 " + name + " 버튼이 없음");
             return null;
         }
 
