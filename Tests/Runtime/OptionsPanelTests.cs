@@ -37,6 +37,8 @@ namespace HuliacDev.Tests
         public void SetUp()
         {
             _savedCursorVisible = Cursor.visible;
+            // 다른 테스트가 종료 요청 표시를 남겼으면 패널이 파일을 읽지 않으므로 지우고 시작함.
+            QuitReason.Clear();
             _filePath = Path.Combine(Application.persistentDataPath, TestFileName);
             DeleteTestFile();
 
@@ -229,6 +231,65 @@ namespace HuliacDev.Tests
                 Object.DestroyImmediate(eventSystem);
             }
         }
+
+        /// <summary>
+        /// 글자 값(fonts 주소, apiUrl)은 읽기 전용 줄로 보이고, 빈 값은 (empty)로 보이며, 저장해도 파일에 그대로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 글자_값은_읽기_전용으로_보이고_저장해도_남는다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"fonts\":[{\"key\":\"title\",\"address\":\"Fonts/Title.ttf\"}]}");
+
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            Assert.AreEqual(1, CountTexts("fonts[title]"), "폰트 줄이 없음");
+            Assert.AreEqual(1, CountTexts("Fonts/Title.ttf"), "폰트 주소가 보이지 않음");
+            Assert.AreEqual(1, CountTexts("apiUrl"), "apiUrl 줄이 없음");
+            Assert.AreEqual(1, CountTexts("(empty)"), "빈 apiUrl이 (empty)로 보이지 않음");
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isSaved, "저장하지 못함");
+
+            Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
+            Assert.AreEqual("Fonts/Title.ttf", saved.fonts[0].address);
+        });
+
+        /// <summary>
+        /// 앱이 끝나는 중에 열면 파일을 읽지 않고 저장을 막으며, 종료가 취소된 뒤 닫았다 다시 열면 읽고 저장할 수 있어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 종료_중에는_저장을_막고_취소되면_다시_열_때_풀린다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"resetTime\":90}");
+
+            try
+            {
+                QuitReason.Set("Test");
+                _panel.Open();
+                await UniTask.Delay(200, DelayType.Realtime);
+
+                Assert.IsNull(_panel.EditingSettings, "종료 중인데 파일을 읽음");
+                Assert.IsFalse(FindButton("Save").interactable, "종료 중인데 저장 버튼을 누를 수 있음");
+
+                QuitReason.Clear();
+                _panel.Close();
+                _panel.Open();
+
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (_panel.EditingSettings == null && Time.realtimeSinceStartup < deadline)
+                {
+                    await UniTask.Yield();
+                }
+
+                Assert.IsNotNull(_panel.EditingSettings, "종료가 취소됐는데 파일을 읽지 않음");
+                Assert.IsTrue(FindButton("Save").interactable, "종료가 취소됐는데 저장 버튼이 막혀 있음");
+            }
+            finally
+            {
+                QuitReason.Clear();
+            }
+        });
 
         /// <summary>
         /// 형식이 깨진 파일은 읽기에 실패하고, 저장 버튼이 막히며 저장해도 파일이 바뀌지 않아야 함.

@@ -29,6 +29,10 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
   - 재시작 요청 뒤 다시 열면 안내 글자가 덮임 → 둘 다 지적 → 고침: 종료 중에는 다시 읽지 않음
   - 종료가 취소되면(`QuitReason.Clear`) 저장 버튼이 영구히 막힘 → 서브에이전트만 지적 → 고침: 플래그 대신 `QuitReason.IsQuitRequested`
   - getter 예외 테스트가 같은 탭의 뒤 항목을 확인하지 않음, 클릭 차단 테스트가 작은 화면에서 어두운 배경을 확인하지 못함 → agy만 지적 → 고침
+- 서브에이전트 (머지 전, 재확인 뒤 바꾼 부분 1묶음):
+  - `QuitReason.IsQuitRequested` 로 바꾼 판정(종료 중 열기, 취소 뒤 복귀, 다른 테스트의 표시 남김), 보강한 테스트 2건 → 통과
+  - 종료 중에 열면 안내가 없음, 주석이 실제와 다름, 이 동작의 테스트 없음(낮음) → 고침: 안내 글자·주석·테스트 1건
+- 리뷰 뒤 추가(리뷰 없이 Claude만 확인): 읽기 전용 글자 항목 `OptionsTab.AddText` 와 Settings 탭의 `fonts[]`·`apiUrl` 줄. 테스트 1건과 스크린샷으로 확인, 전체 PlayMode 305건 통과.
 - agy (gemini-4-neon-high, 문서 1묶음):
   - API 이름·시그니처, USAGE 예시, CHANGELOG 버전·호환성 안내 → 통과
   - ARCHITECTURE의 패널 만드는 시점, 입력 등록을 뺀 경우 O 키 안내 → 고침

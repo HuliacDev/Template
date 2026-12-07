@@ -44,6 +44,7 @@ namespace HuliacDev.UI
         private const string SaveFailedMessage = "Could not save Settings.json. See the log.";
         private const string RestartingMessage = "Saved. Restarting the app...";
         private const string RestartManuallyMessage = "Saved. Restart the app to apply.";
+        private const string ClosingMessage = "The app is closing, so settings cannot be saved now.";
 
         private readonly List<TabEntry> _tabs = new List<TabEntry>();
         private ILogger<OptionsPanel> _logger;
@@ -152,6 +153,12 @@ namespace HuliacDev.UI
             else
             {
                 RefreshSaveButton();
+
+                // 읽은 값 없이 종료 중에 열면 왜 비어 있고 저장이 막혔는지 알림. 저장·재시작 안내가 떠 있을 때는 그대로 둠.
+                if (QuitReason.IsQuitRequested && _editingSettings == null)
+                {
+                    ShowStatus(ClosingMessage);
+                }
             }
 
             if (_logger != null) _logger.ZLogInformation($"[OptionsPanel] Options panel opened.");
@@ -406,6 +413,21 @@ namespace HuliacDev.UI
 
                 tab.AddSlider(ZString.Concat("sounds[", sound.key, "].volume"), 0f, 1f, () => sound.volume, value => sound.volume = value);
             }
+
+            // 글자 값은 패널에서 바꾸지 않고 지금 파일에 적힌 값을 확인만 하게 함.
+            FontSetting[] fonts = settings.fonts;
+            if (fonts != null)
+            {
+                for (int i = 0; i < fonts.Length; i++)
+                {
+                    FontSetting font = fonts[i];
+                    if (font == null) continue;
+
+                    tab.AddText(ZString.Concat("fonts[", font.key, "]"), () => font.address);
+                }
+            }
+
+            tab.AddText("apiUrl", () => settings.apiUrl);
         }
 
         /// <summary>
@@ -465,7 +487,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 읽은 사본이 있고 저장 중이 아니며 앱이 끝나는 중이 아닐 때만 저장 버튼을 누를 수 있게 함.
         /// 재시작을 요청한 뒤 다시 저장하면 TryRequestRestart가 거절해 잘못된 안내가 나오므로 막음. 프로젝트가 종료를 취소하면
-        /// (QuitReason.Clear) 다시 누를 수 있음.
+        /// (QuitReason.Clear) 패널을 닫았다 다시 열 때 풀림.
         /// </summary>
         private void RefreshSaveButton()
         {

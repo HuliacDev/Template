@@ -14,6 +14,11 @@ namespace HuliacDev.UI
     /// </summary>
     public sealed class OptionsTab
     {
+        private const string EmptyValueText = "(empty)";
+        private const float TextLabelWidth = 320f;
+        private const int TextValueFontSize = 20;
+        private const int TextValueMinFontSize = 12;
+
         private readonly List<OptionItem> _items = new List<OptionItem>();
         private readonly Transform _content;
         private readonly Microsoft.Extensions.Logging.ILogger _logger;
@@ -104,6 +109,32 @@ namespace HuliacDev.UI
             Button button = OptionsUi.CreateButton("Button", rowRect, label, OptionsUi.LabelFontSize, () => onClick());
             OptionsUi.AddLayout((RectTransform)button.transform, 0f, OptionsUi.RowHeight - 8f, 1f);
             AddItem(new ButtonItem(rowRect.gameObject));
+        }
+
+        /// <summary>
+        /// 값을 보여 주기만 하는 글자 항목을 더함. 패널에서 바꿀 수 없는 값(주소, 경로, 버전 등)을 확인하는 데 씀.
+        /// 긴 값은 두 줄까지 접고 그래도 넘치면 글자를 줄이며, 빈 값은 (empty)로 보임.
+        /// </summary>
+        public void AddText(string label, Func<string> getter)
+        {
+            ThrowIfNull(getter, nameof(getter));
+
+            RectTransform rowRect = OptionsUi.CreateRect("Row", _content);
+            OptionsUi.AddLayout(rowRect, 0f, OptionsUi.RowHeight);
+            OptionsUi.AddHorizontalLayout(rowRect, 12f, TextAnchor.MiddleLeft);
+
+            RectTransform labelRect = OptionsUi.CreateRect("Label", rowRect);
+            OptionsUi.AddLayout(labelRect, TextLabelWidth, OptionsUi.RowHeight);
+            OptionsUi.AddText(labelRect, label, OptionsUi.LabelFontSize, TextAnchor.MiddleLeft, OptionsUi.TextColor);
+
+            RectTransform valueRect = OptionsUi.CreateRect("Value", rowRect);
+            OptionsUi.AddLayout(valueRect, 0f, OptionsUi.RowHeight, 1f);
+            Text valueText = OptionsUi.AddText(valueRect, string.Empty, TextValueFontSize, TextAnchor.MiddleLeft, OptionsUi.MutedTextColor);
+            valueText.resizeTextForBestFit = true;
+            valueText.resizeTextMinSize = TextValueMinFontSize;
+            valueText.resizeTextMaxSize = TextValueFontSize;
+
+            AddItem(new TextItem(rowRect.gameObject, valueText, getter));
         }
 
         /// <summary>
@@ -315,6 +346,33 @@ namespace HuliacDev.UI
                 float snapped = Mathf.Round(value / _step) * _step;
                 _setter(Mathf.Clamp(snapped, _min, _max));
                 Refresh();
+            }
+        }
+
+        /// <summary>
+        /// 값을 보여 주기만 하는 글자 항목.
+        /// </summary>
+        private sealed class TextItem : OptionItem
+        {
+            private readonly Text _valueText;
+            private readonly Func<string> _getter;
+
+            /// <summary>
+            /// 줄, 값 글자, getter로 구성함.
+            /// </summary>
+            public TextItem(GameObject row, Text valueText, Func<string> getter) : base(row)
+            {
+                _valueText = valueText;
+                _getter = getter;
+            }
+
+            /// <summary>
+            /// getter 값을 글자로 보임. 비어 있으면 (empty)로 보임.
+            /// </summary>
+            public override void Refresh()
+            {
+                string value = _getter();
+                _valueText.text = string.IsNullOrEmpty(value) ? EmptyValueText : value;
             }
         }
 
