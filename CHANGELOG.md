@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.7-4] - 2026-12-07
+
+### Fixed
+
+- **FfmpegBackend**(`Runtime/Video/Backends/FfmpegBackend.cs`, `FfmpegNative.cs`): Editor를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드의 모든 영상이 30초 뒤 `Open timed out` 으로 실패하던 것을, 열자마자 `HuliacVideo.dll is loaded twice … Restart the Editor` 오류로 알리게 고침. 패키지 폴더 경로가 바뀌어 `HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가는데, 그 사본은 `UnityPluginLoad` 를 받지 못해 그래픽 장치가 없고 첫 그림을 올리지 못함(네이티브 상태는 Ready). Editor에서만 프로세스에 올라온 DLL 사본 수를 세며(도메인마다 한 번) 빌드에는 영향이 없음. 패키지를 갱신한 뒤에는 Editor를 다시 켜야 영상이 열림(README). 소비 프로젝트에서 사본 3개인 Editor는 오류가 바로 나오고 다시 켠 Editor(사본 1개)는 그대로 열리는 것을 확인했고 테스트는 추가하지 않음(DLL을 두 번 올리는 상황을 테스트로 만들 수 없음)
+
 ## [26.12.7-3] - 2026-12-07
 
 ### Fixed

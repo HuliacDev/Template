@@ -51,4 +51,5 @@ Third Party Notices.md  DLL에 정적 링크한 FFmpeg(LGPL)·libvpx·dav1d 고�
 - 앱 끄기: 숨은 종료 버튼은 없습니다. `autoRestart` 를 켠 Windows 빌드는 Alt+F4로 꺼도 5초 뒤 다시 켜지므로, 점검할 때는 `F` 로 Alt+F4 재시작을 끈 뒤 Alt+F4를 누릅니다(크래시·응답 없음 재시작은 계속 켜져 있음). 프로젝트 코드가 일부러 끌 때는 `QuitReason.Set(사유)` 를 먼저 부릅니다.
 - 서버 로그(`ApiManagerBase`): `Settings.json` 의 `apiUrl` 뒤에 상태를 붙여 보냅니다. 시작 `start`(그날 처음)·`start (user restart)`·`start (auto restart)`, 종료 `end (Alt + F4)`·`end (<QuitReason.Set 의 사유>)`, idle `move_idle`·`move_idle_timeout`, 외부 API `Call API …`·`Return OK`·`Return fail`.
 - 에디터 메뉴: `Tools > Update Stack Packages`(스택 UPM·NuGet 패키지 업데이트), `Build > Windows Build`(빌드, zip 보관, 복사 폴더에 복사. 경로는 `Edit > Preferences > HuliacDev Build`)
+- 패키지 갱신: Editor를 켠 채 이 패키지를 새 커밋으로 갱신했으면 Editor를 다시 켭니다. 네이티브 DLL(`HuliacVideo.dll`)이 새 경로에서 한 번 더 올라가 FFmpeg 백엔드 영상이 열리지 않습니다(열면 `HuliacVideo.dll is loaded twice` 오류).
 - 변경 기록: [CHANGELOG.md](CHANGELOG.md)
