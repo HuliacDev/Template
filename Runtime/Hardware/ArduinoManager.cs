@@ -749,7 +749,8 @@ namespace HuliacDev.Hardware
         }
 
         /// <summary>
-        /// DTR 핀을 제어하여 아두이노를 하드웨어 리셋함.
+        /// DTR 핀을 껐다 켜 아두이노를 하드웨어 리셋함(DTR로 리셋되는 Uno·Nano 계열). 부트로더를 기다린 뒤 수신을 다시 시작하므로
+        /// 스케치가 부팅 때 보내는 줄(핸드셰이크 등)도 OnDataReceived로 옴.
         /// 비동기 대기 중 오브젝트가 파괴되면 작업을 안전하게 취소함.
         /// </summary>
         public async UniTask RebootDeviceAsync()
@@ -782,10 +783,14 @@ namespace HuliacDev.Hardware
                 // 재부팅 전에 보내려던 메시지가 리셋·부트로더 구간에 나가지 않게 버림
                 ClearSendQueue();
 
-                port.DtrEnable = true;
+                // 보드는 DTR이 꺼졌다 켜지는 순간 리셋됨. 연결된 포트는 DTR이 이미 켜져 있으므로 먼저 끈 뒤 다시 켬
+                // (켠 채로 끝나 포트를 처음 열었을 때와 같은 상태가 됨).
+                port.DtrEnable = false;
                 await UniTask.Delay(100, DelayType.Realtime, cancellationToken: destroyToken);
                 if (IsDisconnectedDuringReboot(port)) return;
-                port.DtrEnable = false;
+                // 리셋 전에 받은 바이트(잘린 줄 조각 포함)가 부팅 뒤 첫 줄에 붙지 않게 버림
+                port.DiscardInBuffer();
+                port.DtrEnable = true;
 
                 // 부트로더 대기
                 await UniTask.Delay(2000, DelayType.Realtime, cancellationToken: destroyToken);
