@@ -1,6 +1,19 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.7-5] - 2026-12-07
+
+### Added
+
+- **OptionsPanel**(`Runtime/UI/Options/OptionsPanel.cs`, `OptionsTab.cs`, `OptionsUi.cs`): 운영자가 `O` 키로 여는 옵션 패널을 `SystemCanvas` 아래에 더함. Settings 탭은 `Settings.json` 을 열 때마다 다시 읽어 템플릿 키(`useInactivityTimer`·`resetTime`·`targetFrameRate`·`focusRestoreDelay`·`focusRestoreRetryInterval`·`alwaysOnTop`·`useHardwareDecoding`·`autoRestart`·`sounds[].volume`)를 토글·증감·슬라이더로 보여 주고, "Save and restart" 로 파일에 저장한 뒤 자동 재시작 감시가 지켜보면 앱을 다시 켬(`AutoRestartWatchdog.TryRequestRestart`, 감시가 없으면 직접 다시 켜라고 안내). 매니저들이 시작할 때 한 번만 설정을 읽으므로 씬을 다시 불러오지 않고 재시작으로 적용함. 비어 있는 값(-1·0)은 실제로 쓰이는 기본값으로 보여 주고, 읽기에 실패한 파일은 저장 버튼을 막아 덮어쓰지 않음. 열려 있는 동안 화면 전체를 60% 어둡게 덮어 뒤 UI가 눌리지 않고, 열면 커서를 보이고 닫으면 원래대로 돌림. 프로젝트 항목의 getter가 예외를 던져도 오류만 남기고 다른 항목과 파일 읽기는 계속함. 테스트 8건(`OptionsPanelTests`)
+- **GameManagerBase.ConfigureOptions**(`Runtime/Core/GameManagerBase.cs`): 프로젝트가 옵션 패널에 탭(`options.AddTab`)이나 항목(`options.SettingsTab`)을 더하는 가상 훅. `Start` 에서 한 번 불리며, 항목은 `AddToggle`·`AddSlider`·`AddStepper`·`AddButton` 에 getter·setter를 넘겨 만들고 값의 적용·저장은 setter가 맡음(Settings.json 저장에는 포함되지 않음). `SystemCanvas` 가 등록되지 않았으면 경고만 남김. 사용법은 `docs/USAGE.md` "옵션 패널 (O 키)"
+- **SystemCanvas.Options**(`Runtime/Utils/SystemCanvas.cs`)와 입력 액션 **System/ToggleOptions**(`Runtime/Input/TemplateInputActions.inputactions`, 기본 `O`): 패널은 처음 읽거나 키를 누를 때 만들며, 키는 다른 단축키처럼 `RootLifetimeScope.ConfigureInputBindings` 에서 바꾸거나 지울 수 있음. `TemplateInputActions` 가 등록되지 않았으면 키 없이 `Options` 로만 쓸 수 있고 경고를 남김. 테스트 1건(`TemplateInputBindingTests`)
+
+### Changed
+
+- **SystemCanvas.Construct**(`Runtime/Utils/SystemCanvas.cs`): 시그니처가 `Construct(ILogger<SystemCanvas>)` 에서 `Construct(ILogger<SystemCanvas>, IObjectResolver)` 로 바뀜. VContainer가 주입하므로 보통은 고칠 것이 없고, 테스트 등에서 직접 부르던 코드만 resolver를 함께 넘겨야 함
+- 바코드·RFID 스캐너처럼 키보드로 입력하는 장치가 `O` 를 보내면 옵션 패널이 열림. 그런 장치를 쓰거나 프로젝트 코드가 이미 `O` 키를 쓰는 프로젝트는 `D`·`I`·`M`·`F` 와 같이 `ConfigureInputBindings` 에서 `O` 바인딩을 바꾸거나 지울 것
+
 ## [26.12.7-4] - 2026-12-07
 
 ### Fixed

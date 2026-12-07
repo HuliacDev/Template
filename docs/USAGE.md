@@ -292,7 +292,7 @@ _tcp.Send("S2\n");   // 줄 끝 문자는 붙이지 않으므로 장치가 줄 �
 - 이미 항상 위인 다른 창(화상 키보드, '항상 위' 옵션을 켠 작업 관리자 등)과는 순서를 다투지 않으므로, 그런 창이 나중에 뜨면 앱 위에 보일 수 있습니다. 잠금 화면과 UAC 확인 창도 앱 위에 뜹니다.
 - Windows 스탠드얼론 빌드에서만 동작하며, 에디터에서는 적용하지 않습니다.
 
-> **바코드·QR 스캐너 주의:** 스캐너는 읽은 값을 키 입력으로 보내므로, 값에 대문자 `F`가 있으면 포커스 복구(항상 위를 켰으면 항상 위도 함께)와 Alt+F4 재시작이 꺼집니다(`D`·`I`·`M` 단축키도 같은 문제가 있습니다). 스캐너를 쓰는 프로젝트는 [단축키](#단축키-기본-제공)의 예시처럼 Ctrl 조합으로 바꾸세요. 스캐너는 Ctrl을 보내지 않습니다.
+> **바코드·QR 스캐너 주의:** 스캐너는 읽은 값을 키 입력으로 보내므로, 값에 대문자 `F`가 있으면 포커스 복구(항상 위를 켰으면 항상 위도 함께)와 Alt+F4 재시작이 꺼집니다(`D`·`I`·`M`·`O` 단축키도 같은 문제가 있습니다). 스캐너를 쓰는 프로젝트는 [단축키](#단축키-기본-제공)의 예시처럼 Ctrl 조합으로 바꾸세요. 스캐너는 Ctrl을 보내지 않습니다.
 
 ## 자동 재시작 (AutoRestartWatchdog, Windows 전용)
 
@@ -349,6 +349,49 @@ if (!isCanceled && isWatching && !AutoRestartWatchdog.WasRestarted)
 
 앱이 60초 안에 다시 요청하는 일이 이어지면 크래시와 같이 재시작 간격을 두 배씩 늘립니다. 프로젝트가 직접 `Application.wantsToQuit`에서 false를 돌려 종료를 취소(확인 창 등)한다면 취소할 때 `QuitReason.Clear()`를 부릅니다. 부르지 않으면 종료가 진행 중인 상태로 남아 `TryRequestRestart`가 계속 false를 돌려주고, 이후 종료의 종료 코드도 의도와 달라집니다(예: `ApiManagerBase`가 있으면 `F`로 끈 뒤 Alt+F4로 꺼도 다시 켜지고, 없으면 `F`를 켜 둔 Alt+F4도 다시 켜지지 않음).
 
+## 옵션 패널 (O 키)
+
+`O` 키를 누르면 `SystemCanvas` 위에 옵션 패널이 열리고, 다시 누르거나 **Close**를 누르면 닫힙니다. 열려 있는 동안에는 화면 전체가 어둡게 덮여 뒤의 UI 버튼이 눌리지 않습니다(SystemCanvas가 sortingOrder 30000으로 맨 위). uGUI를 거치지 않는 입력(키보드 단축키, `Mouse.current` 를 직접 읽는 코드, `OnMouseDown`)은 막지 않습니다. 마우스로 조작하도록 커서가 보이고, 닫으면 열 때 상태로 돌아갑니다. 씬에 EventSystem이 있어야 누를 수 있습니다(없으면 열 때 경고 로그).
+
+- **Settings 탭(기본)**: 열 때마다 `Settings.json`을 새로 읽어 `useInactivityTimer`·`resetTime`·`targetFrameRate`·`focusRestoreDelay`·`focusRestoreRetryInterval`·`alwaysOnTop`·`useHardwareDecoding`·`autoRestart`(켜기, 응답 없음 판정 시간, 재시작 대기 시간)·`sounds[].volume`을 보여 줍니다. `apiUrl`·`fonts` 같은 글자 값은 패널에서 바꾸지 않습니다.
+- **Save and restart**: 파일에 저장한 뒤 [자동 재시작](#자동-재시작-autorestartwatchdog-windows-전용) 감시가 지켜보고 있으면 앱을 다시 켭니다(`TryRequestRestart("options saved")`, 서버 로그 `end (options saved)`). 설정을 읽는 매니저들은 시작할 때 한 번만 읽으므로 다시 켜야 모든 값이 적용됩니다. 감시가 꺼져 있거나 에디터면 끄지 않고 "Saved. Restart the app to apply."만 보여 줍니다. 저장하지 않고 닫으면 바꾼 값은 버려집니다.
+- 저장하면 파일 전체를 다시 씁니다. `Settings` 클래스에 없는 키는 지워지고, 생략했던 키는 지금 값으로 적힙니다. 미지정 값(`hangRestartSeconds` 생략, `restartDelaySeconds`·`focusRestoreDelay` 0 등)은 실제로 쓰이던 기본값(30초, 5초, 3초)으로 적혀 동작은 같습니다.
+- 파일을 읽지 못하면(없음, 형식 오류) 항목 없이 안내만 보이고 저장 버튼이 막혀, 고칠 수 있는 파일을 기본값으로 덮어쓰지 않습니다.
+
+프로젝트 옵션은 `GameManagerBase.ConfigureOptions`를 override해 더합니다. `Start`에서 한 번 불립니다. 항목은 값을 읽는 getter와 바꾸는 setter로 연결하고, 패널을 열거나 탭을 고를 때마다 getter로 다시 그립니다. setter는 조작할 때 바로 불리므로 값을 적용하거나 저장하는 일은 setter가 맡습니다(Settings.json 저장 버튼에는 포함되지 않음).
+
+```csharp
+public class GameManager : GameManagerBase
+{
+    [SerializeField] private GameObject debugOverlay;
+    [SerializeField] private float cameraSpeed = 1f;
+    [SerializeField] private float startDelay = 2f;
+
+    protected override void ConfigureOptions(OptionsPanel options)
+    {
+        // 새 탭
+        OptionsTab camera = options.AddTab("Camera");
+        camera.AddSlider("Speed", 0.1f, 3f, () => cameraSpeed, value => cameraSpeed = value);
+        camera.AddStepper("Start delay (s)", 0f, 10f, 0.5f, () => startDelay, value => startDelay = value);
+        camera.AddButton("Reset camera", ResetCamera);
+
+        // 기본 Settings 탭의 Settings.json 항목 아래에 더하기
+        options.SettingsTab.AddToggle("Show debug overlay", () => debugOverlay.activeSelf, value => debugOverlay.SetActive(value));
+    }
+
+    private void ResetCamera()
+    {
+        // 프로젝트의 카메라 초기화
+    }
+}
+```
+
+- `AddToggle(label, getter, setter)`: 켜기·끄기
+- `AddSlider(label, min, max, getter, setter)`: 끌어서 정하는 연속 값(소수 둘째 자리까지 표시)
+- `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다.
+- `AddButton(label, onClick)`: 누르면 실행
+- 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`입니다.
+
 ## 단축키 (기본 제공)
 
 | 키 | 동작 (System 맵 액션) |
@@ -357,6 +400,7 @@ if (!isCanceled && isWatching && !AutoRestartWatchdog.WasRestarted)
 | `I` | 런타임 인스펙터 토글 (ToggleInspector) |
 | `M` | 커서 표시 토글 (ToggleMouse) |
 | `F` | 창 포커스 복구 끄기/켜기, `alwaysOnTop`을 켰으면 항상 위도, 자동 재시작 감시가 있으면 Alt+F4 재시작도 함께 (ToggleFocusRestore) |
+| `O` | [옵션 패널](#옵션-패널-o-키) 열기/닫기 (ToggleOptions) |
 
 > 기본 바인딩은 `Runtime/Input/TemplateInputActions.inputactions`에 있습니다. 패키지 파일을 고치지 말고, 프로젝트의 `RootLifetimeScope` 파생 클래스에서 `ConfigureInputBindings`를 override해 바꾸세요. 컨테이너가 `TemplateInputActions`를 만든 직후, 어떤 컴포넌트가 받아 켜기 전에 호출됩니다.
 
@@ -378,7 +422,7 @@ public class GameLifetimeScope : RootLifetimeScope
 }
 ```
 
-> `RootLifetimeScope`를 쓰지 않거나 `ConfigureCoreComponents`에서 `TemplateInputActions` 등록을 뺀 프로젝트는 `GameManagerBase`가 입력 액션을 직접 만들므로 이 override가 적용되지 않고, 포커스 복구 토글 키도 동작하지 않습니다(포커스 복구는 켜진 채로 동작). 이때 `alwaysOnTop`을 켜면 항상 위도 끌 수 없으므로 시작할 때 경고 로그가 남습니다.
+> `RootLifetimeScope`를 쓰지 않거나 `ConfigureCoreComponents`에서 `TemplateInputActions` 등록을 뺀 프로젝트는 `GameManagerBase`가 입력 액션을 직접 만들므로 이 override가 적용되지 않고, 포커스 복구 토글 키(`F`)와 옵션 패널 토글 키(`O`)도 동작하지 않습니다(포커스 복구는 켜진 채로 동작, 옵션 패널은 코드에서 `SystemCanvas.Options` 로만 열 수 있음). 이때 `alwaysOnTop`을 켜면 항상 위도 끌 수 없으므로 시작할 때 경고 로그가 남습니다.
 
 ## 에디터 메뉴
 

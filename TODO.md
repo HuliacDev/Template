@@ -9,11 +9,13 @@
 
 ## 할 일
 
+- [ ] 씬마다 `RootLifetimeScope` 를 두는 구성에서 첫 씬의 스코프가 사라지면 그 컨테이너의 `TemplateInputActions` 가 Dispose되어, DontDestroyOnLoad로 남은 원본 `GameManagerBase`(D·I·M 키)와 `SystemCanvas`(O 키)가 파괴된 입력 에셋을 들고 있게 됨. 두 번째 씬부터 이 키들이 동작하지 않을 수 있음(F 키는 컨테이너마다 새로 만들어져 남음). 코드 리뷰로 찾았고 실기 확인은 안 함 — 발견일: 2026-12-07
 - [ ] 영상 재생기 실기 확인: 4K HAP 재생, Unity 백엔드와 섞어 쓰기, 여러 PC 동기화, 하드웨어 디코딩(D3D11VA)을 전시 PC의 GPU(다른 제조사 포함)에서 오래 틀기
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] 운영자가 `O` 키로 여는 옵션 패널(`OptionsPanel`). Settings.json 템플릿 키를 고쳐 저장하면 앱을 다시 켜 적용하고, 프로젝트는 `GameManagerBase.ConfigureOptions` 로 탭·항목을 더함 — 완료: 2026-12-07(26.12.7-5)
 - [x] Editor 를 켠 채 패키지를 새 커밋으로 갱신하면 FFmpeg 백엔드 영상이 모두 `Open timed out` 으로 실패하던 것(`HuliacVideo.dll` 이 새 경로에서 한 번 더 올라가 그래픽 장치를 받지 못함). Editor에서 DLL이 두 번 올라왔으면 열자마자 "Restart the Editor" 오류로 알리고 README에 갱신 뒤 재시작을 적음 — 완료: 2026-12-07(26.12.7-4)
 - [x] Reporter 로그 뷰어의 스크롤바가 보이지 않던 것. 스크롤바 스킨(`reporterScrollerSkin.guiskin`)이 원본 에셋의 텍스처 GUID를 가리켜 텍스처 8개가 모두 비어 있었음. 지금 이미지의 GUID로 바꿈 — 완료: 2026-12-07
 - [x] `ArduinoManager.RebootDeviceAsync` 가 연결 뒤 첫 호출에서 보드를 리셋하지 못하던 것(DTR을 끈 뒤 켜는 순서로 바꿈). 실제 보드(Uno)로 확인 — 완료: 2026-12-07
