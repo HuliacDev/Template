@@ -9,12 +9,13 @@
 
 ## 할 일
 
-- [ ] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리는 것(바이트 단위로 읽어 `LineBuffer` 로 나누기), `Send` 가 메인 스레드에서 동기로 쓰는 것. 보드로 확인하면서 고쳐야 해 남김(재진입 방지·재부팅 실패 처리·경고 한 번·`Thread.Sleep(1)` 은 #102에서 고침) — 발견일: 2026-12-06
+- [ ] `ArduinoManager.RebootDeviceAsync` 가 보드를 실제로 리셋하지 못하는 것으로 보임: 연결된 포트는 DTR이 이미 켜져 있어 `DtrEnable = true` → 0.1초 → `false` 로는 리셋 펄스가 생기지 않음(Uno에서 재부팅 뒤 부팅 때 보내는 첫 줄이 오지 않음). 껐다가 켜는 순서로 바꾸고 보드로 확인 — 발견일: 2026-12-07
 - [ ] 영상 재생기 실기 확인: 4K HAP 재생, Unity 백엔드와 섞어 쓰기, 여러 PC 동기화, 하드웨어 디코딩(D3D11VA)을 전시 PC의 GPU(다른 제조사 포함)에서 오래 틀기
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
 
 ## 완료
 
+- [x] `ArduinoManager`: `ReadLine` 이 시간 초과 때 읽던 줄 앞부분을 버리던 것(받은 바이트를 `LineBuffer` 로 나눔), `Send` 가 메인 스레드에서 동기로 쓰던 것(스레드 풀에서 순서대로 씀). 실제 보드(Uno)로 고치기 전·후 확인 — 완료: 2026-12-07
 - [x] 영상 재생기: HAP 청크를 여러 스레드로 나눠 풀기, 하드웨어 디코딩(D3D11VA) 옵션 `MediaOpenOptions.HardwareDecoding` — 완료: 2026-12-06 (#103)
 - [x] 패키지 점검에서 남겼던 항목: `FadeManager` 가 취소를 삼키던 것(완료 여부를 `UniTask<bool>` 로 돌려줌), Build 메뉴 복사가 중간에 실패하면 지난 빌드도 없어지던 것(옆 폴더에 복사한 뒤 바꾸고 대화상자로 알림), 주입받지 않은 `MediaPlayer` 의 실패 로그, FFmpeg 백엔드(길이 모르는 영상·오디오 장치 변경·`CurrentFrame` 문서·스레드 풀 닫기·도메인 리로드 정리), `ArduinoManager` 재부팅 재진입·실패 처리·`Send` 경고·`Thread.Sleep(1)`, `JsonLoader.SaveAsync` 스레드 풀 쓰기, `UIManager` 폰트 종류 경고·`SetButton` 안내, `GameManagerBase.IsOriginal`, `ApiManagerBase` 종료 로그 시간 제한, `UIManagerTests` 버튼 효과음 테스트 2건 — 완료: 2026-12-06 (#102)
 - [x] Unity `VideoPlayer` 백엔드가 배속 재생 직후 멈추고 탐색하면 목표 앞 그림에서 탐색을 끝내던 것, FFmpeg 백엔드 4K H.264 반복 지점이 한 프레임쯤 늦던 것(영상 디코더를 비우지 않고 이어 씀), 끝 가까이에서 반복을 켜면 AAC 소리가 잠깐 끊기던 것 — 완료: 2026-12-06 (#100)

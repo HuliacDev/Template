@@ -6,7 +6,7 @@ using NUnit.Framework;
 namespace HuliacDev.Tests
 {
     /// <summary>
-    /// TCP로 받은 바이트를 줄로 나누는 LineBuffer 검증. TCP는 보낸 단위를 지켜 주지 않아 줄이 나뉘거나 붙어서 옴.
+    /// TCP·시리얼로 받은 바이트를 줄로 나누는 LineBuffer 검증. 둘 다 보낸 단위를 지켜 주지 않아 줄이 나뉘거나 붙어서 옴.
     /// </summary>
     public class LineBufferTests
     {

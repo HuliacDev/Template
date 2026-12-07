@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO.Ports;
 using System.Threading;
@@ -9,6 +10,7 @@ using R3;
 using Unity.Profiling;
 using UnityEngine;
 using VContainer;
+using HuliacDev.Network;
 using HuliacDev.Utils;
 using ZLogger;
 
@@ -38,8 +40,20 @@ namespace HuliacDev.Hardware
         /// <summary>핸드셰이크 중 쓰기를 기다리는 시간(ms).</summary>
         private const int HandshakeWriteTimeoutMs = 500;
 
-        /// <summary>연결된 뒤 읽기 스레드가 한 줄을 기다리는 시간(ms). 연결 해제 대기(ReadThreadJoinTimeoutMs)보다 짧아야 함.</summary>
+        /// <summary>연결된 뒤 읽기 스레드가 바이트를 기다리는 시간(ms). 연결 해제 대기(ReadThreadJoinTimeoutMs)보다 짧아야 함.</summary>
         private const int ReadLoopTimeoutMs = 500;
+
+        /// <summary>읽기 스레드가 한 번에 받는 최대 바이트 수.</summary>
+        private const int ReadBufferSize = 1024;
+
+        /// <summary>수신 줄 하나의 최대 글자 수. 넘는 줄은 버리고 다음 줄 끝부터 다시 읽음(줄바꿈 없이 계속 보내는 장치에서 메모리가 늘지 않게 함).</summary>
+        private const int MaxLineLength = 4096;
+
+        /// <summary>보내기를 기다리는 메시지의 최대 수. 장치가 받지 못해 쌓이면 새 메시지를 버림.</summary>
+        private const int MaxPendingSends = 256;
+
+        /// <summary>수동으로 끊을 때 보내기를 기다리던 메시지가 나갈 때까지 기다리는 최대 시간(ms).</summary>
+        private const int SendFlushTimeoutMs = 500;
 
         /// <summary>핸드셰이크를 기다리며 바이트 하나를 기다리는 시간(ms). 받은 바이트가 없을 때 취소를 이 간격으로 알아챔.</summary>
         private const int HandshakeReadTimeoutMs = 100;
@@ -58,6 +72,8 @@ namespace HuliacDev.Hardware
 
         private static readonly ProfilerMarker DispatchMarker = new ProfilerMarker("ArduinoManager.DispatchMessage");
         private static readonly ProfilerMarker JoinReadThreadMarker = new ProfilerMarker("ArduinoManager.JoinReadThread");
+        private static readonly ProfilerMarker FlushSendsMarker = new ProfilerMarker("ArduinoManager.FlushSends");
+        private static readonly WaitCallback DrainSendQueueCallback = state => ((ArduinoManager)state).DrainSendQueue();
 
         private readonly Subject<string> _messageSubject = new Subject<string>();
         private readonly Subject<Unit> _connectedSubject = new Subject<Unit>();
@@ -73,6 +89,9 @@ namespace HuliacDev.Hardware
         // 열기가 끝나지 않아 앞선 스캔이 남겨 둔 포트는 다음 스캔이 건너뜀(PortScan).
         private readonly SemaphoreSlim _connectGate = new SemaphoreSlim(1, 1);
 
+        // Send가 넣고 스레드 풀의 보내기 작업 하나가 차례대로 꺼내 씀. 쓰기가 막혀도(낮은 보드레이트, 흐름 제어) 메인 스레드는 멈추지 않음.
+        private readonly ConcurrentQueue<string> _sendQueue = new ConcurrentQueue<string>();
+
         private SerialPort _serialPort;
         private Thread _readThread;
         private ILogger<ArduinoManager> _logger;
@@ -87,11 +106,15 @@ namespace HuliacDev.Hardware
         // ConnectAsync를 부를 때마다 늘리는 번호. 스캔 차례를 기다리는 사이 더 새 호출이 오면 앞선 호출은 스캔하지 않음.
         private int _connectGeneration;
 
+        // 보내기 작업이 돌고 있으면 1. Send가 작업을 하나만 띄우게 함.
+        private int _isSendDraining;
+
         private bool _isOriginal;
         private volatile bool _isRunning;
         private bool _isReconnecting;
         private bool _isRebooting;
-        private bool _isSendFailWarned;
+        private volatile bool _isSendFailWarned;
+        private volatile bool _isSendDropWarned;
 
         // 수동으로 끊은 뒤에는 읽기 오류로 들어온 자동 재연결 요청도 시작하지 않도록 표시함. 다음 ConnectAsync에서 풂.
         private volatile bool _isManuallyDisconnected;
@@ -756,6 +779,8 @@ namespace HuliacDev.Hardware
                 SerialPort port = _serialPort;
                 _isRunning = false;
                 JoinReadThread(_readThread);
+                // 재부팅 전에 보내려던 메시지가 리셋·부트로더 구간에 나가지 않게 버림
+                ClearSendQueue();
 
                 port.DtrEnable = true;
                 await UniTask.Delay(100, DelayType.Realtime, cancellationToken: destroyToken);
@@ -837,6 +862,8 @@ namespace HuliacDev.Hardware
                 _isManuallyDisconnected = true;
                 StopConnect();
                 StopAutoReconnect();
+                // 끊기 직전에 보낸 메시지(끌 때 장치를 끄는 명령 등)가 나간 뒤 포트를 닫음
+                FlushSends();
             }
 
             Thread threadToJoin;
@@ -865,6 +892,9 @@ namespace HuliacDev.Hardware
             {
                 ClosePortQuietly(portToDispose);
             }
+
+            // 끊긴 연결에 보내려던 메시지가 다음 연결로 넘어가지 않게 함
+            ClearSendQueue();
 
             if (_logger != null) _logger.ZLogInformation($"[ArduinoManager] Disconnected");
 
@@ -996,12 +1026,66 @@ namespace HuliacDev.Hardware
         }
 
         /// <summary>
-        /// 아두이노로 문자열 메시지를 전송함.
+        /// 아두이노로 문자열 메시지를 전송함(끝에 줄바꿈을 붙임). 쓰기는 스레드 풀에서 보낸 순서대로 하므로 부른 스레드를 멈추지 않음.
+        /// 연결되지 않았으면 아무것도 하지 않고, 수동으로 끊을 때(Disconnect, 파괴, 앱 종료)는 기다리던 메시지를 잠깐 기다려 내보낸 뒤 닫음.
         /// </summary>
         public void Send(string msg)
         {
             // IsConnected와 같은 이유로 필드를 지역 변수에 고정한 뒤 검사·사용함.
             // 끊긴 동안 매 프레임 보내는 프로젝트가 있어, 연결되지 않은 경우는 자주 생기는 no-op으로 보고 로그를 남기지 않음.
+            SerialPort port = _serialPort;
+            if (port == null || !port.IsOpen) return;
+
+            if (_sendQueue.Count >= MaxPendingSends)
+            {
+                // 장치가 받는 것보다 빨리 보내는 동안 로그가 넘치지 않게 한 번만 남김
+                if (!_isSendDropWarned && _logger != null) _logger.ZLogWarning($"[ArduinoManager] Send queue is full ({MaxPendingSends}). Dropping new messages.");
+                _isSendDropWarned = true;
+                return;
+            }
+
+            _sendQueue.Enqueue(msg);
+            if (Interlocked.CompareExchange(ref _isSendDraining, 1, 0) == 0)
+            {
+                System.Threading.ThreadPool.UnsafeQueueUserWorkItem(DrainSendQueueCallback, this);
+            }
+        }
+
+        /// <summary>
+        /// 기다리던 메시지를 순서대로 포트에 씀. 스레드 풀에서 한 번에 하나만 돎.
+        /// </summary>
+        private void DrainSendQueue()
+        {
+            while (true)
+            {
+                try
+                {
+                    while (_sendQueue.TryDequeue(out string msg))
+                    {
+                        WriteMessage(msg);
+                    }
+
+                    // 큐가 다 비워진 뒤에야 다시 경고할 수 있게 함(가득 찬 채 조금씩 나가는 동안 경고가 되풀이되지 않게)
+                    _isSendDropWarned = false;
+                }
+                catch (Exception)
+                {
+                    // 여기서 빠져나가면 표시가 올라간 채 남아 이후 Send가 모두 쌓이기만 하므로, 표시를 내리고 끝냄
+                    Volatile.Write(ref _isSendDraining, 0);
+                    return;
+                }
+
+                Volatile.Write(ref _isSendDraining, 0);
+                // 표시를 내린 직후 Send가 넣은 메시지를 놓치지 않게 다시 확인함
+                if (_sendQueue.IsEmpty || Interlocked.CompareExchange(ref _isSendDraining, 1, 0) != 0) return;
+            }
+        }
+
+        /// <summary>
+        /// 메시지 하나를 지금 연결된 포트에 씀. 끊겼으면 버림.
+        /// </summary>
+        private void WriteMessage(string msg)
+        {
             SerialPort port = _serialPort;
             if (port == null || !port.IsOpen) return;
 
@@ -1019,18 +1103,49 @@ namespace HuliacDev.Hardware
         }
 
         /// <summary>
-        /// 시리얼 데이터 수신 메인 루프.
+        /// 기다리던 메시지가 모두 나갈 때까지 제한 시간 안에서 기다림. 메인 스레드를 멈출 수 있어 마커로 감쌈.
+        /// </summary>
+        private void FlushSends()
+        {
+            if (_sendQueue.IsEmpty && Volatile.Read(ref _isSendDraining) == 0) return;
+
+            using (FlushSendsMarker.Auto())
+            {
+                System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while ((!_sendQueue.IsEmpty || Volatile.Read(ref _isSendDraining) != 0) && elapsed.ElapsedMilliseconds < SendFlushTimeoutMs)
+                {
+                    Thread.Sleep(1);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 기다리던 메시지를 모두 버림.
+        /// </summary>
+        private void ClearSendQueue()
+        {
+            while (_sendQueue.TryDequeue(out _))
+            {
+            }
+        }
+
+        /// <summary>
+        /// 시리얼 데이터 수신 메인 루프. 받은 바이트를 직접 줄로 나누므로 줄이 들어오는 도중에 읽기 시간이 초과돼도 앞부분을 잃지 않음
+        /// (Mono의 ReadLine은 시간 초과 때 읽던 줄을 버림).
         /// </summary>
         private void ReadSerialLoop()
         {
             // DisconnectInternal()이 다른 스레드에서 _serialPort를 null로 만들 수 있으므로
             // 루프가 사용할 참조는 시작 시점에 지역 변수로 고정함.
             SerialPort port = _serialPort;
+            byte[] buffer = new byte[ReadBufferSize];
+            LineBuffer lines = new LineBuffer(MaxLineLength);
+            List<string> received = new List<string>();
 
             while (IsSerialPortReady(port))
             {
-                // ReadLine이 줄이 올 때까지 막고 기다리므로 따로 쉬지 않음
-                ProcessNextSerialMessage(port);
+                // Read가 바이트가 올 때까지 막고 기다리므로 따로 쉬지 않음
+                ProcessNextSerialData(port, buffer, lines, received);
             }
         }
 
@@ -1043,26 +1158,37 @@ namespace HuliacDev.Hardware
         }
 
         /// <summary>
-        /// 단일 메시지 수신 및 R3 스트림 발행 처리. 발행 구간만 마커로 감싸 수신 대기 시간이 섞이지 않게 함.
+        /// 받은 바이트를 줄로 나눠 R3 스트림으로 발행함('\n'과 '\r'을 모두 줄 끝으로 보고 빈 줄은 넘기지 않음).
+        /// 발행 구간만 마커로 감싸 수신 대기 시간이 섞이지 않게 함.
         /// </summary>
-        private void ProcessNextSerialMessage(SerialPort port)
+        private void ProcessNextSerialData(SerialPort port, byte[] buffer, LineBuffer lines, List<string> received)
         {
             try
             {
-                // NewLine 기본값이 "\n"이라 Serial.println("\r\n")이 보낸 줄에는 '\r'이 남음. 구독자가 문자열을 그대로 비교할 수 있게 뗌
-                string data = port.ReadLine().TrimEnd('\r');
+                int count = port.Read(buffer, 0, buffer.Length);
+                if (count <= 0) return;
 
-                if (!string.IsNullOrEmpty(data))
+                received.Clear();
+                int discardedLines = lines.Append(buffer, count, received);
+                if (discardedLines > 0 && _logger != null)
                 {
-                    using (DispatchMarker.Auto())
+                    _logger.ZLogWarning($"[ArduinoManager] Dropped {discardedLines} line(s) longer than {MaxLineLength} characters.");
+                }
+
+                if (received.Count == 0) return;
+
+                using (DispatchMarker.Auto())
+                {
+                    // 구독자가 중간에 연결을 끊으면 같이 받은 나머지 줄은 넘기지 않음
+                    for (int i = 0; i < received.Count && _isRunning; i++)
                     {
-                        _messageSubject.OnNext(data);
+                        _messageSubject.OnNext(received[i]);
                     }
                 }
             }
             catch (TimeoutException)
             {
-                // 정상적인 대기 시간 초과이므로 루프 유지를 위해 무시함.
+                // 정상적인 대기 시간 초과이므로 루프 유지를 위해 무시함. 모으던 줄 앞부분은 LineBuffer에 남아 있음.
             }
             catch (Exception e)
             {
