@@ -4,6 +4,18 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-08 11:20] Claude → 서브에이전트 · 옵션 패널 글자 입력·가린 키 입력·그림 미리보기 (feat/options-input-preview)
+- 요청: 운영자가 StreamingAssets JSON을 덜 열도록 글자 값도 패널에서 고치고, API 키는 ●로 가려 눈 버튼을 누를 때만 보이며, 값만 보고 알 수 없는 영역은 그림을 보며 맞추게.
+- 변경: `OptionsTab.AddInput`(한 줄·여러 줄)·`AddSecretInput`(●, 코드로 그린 눈 아이콘)·`AddPreview`(비율 맞춤 RawImage, 보일 때만 getter, visibleChanged), 줄 알림 `OptionsRowEvents`, 적는 중 확인 `TextInputFocus` 와 그것으로 D·I·M·F·O 단축키 막기. 버전 26.12.8-2.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 314/314(리뷰 반영 뒤 다시 실행), 마지막 테스트 수정 뒤 OptionsPanelTests 19/19. 기본 글꼴(LegacyRuntime)이 한글을 받는지(`HasCharacter`) Editor에서 확인. 실제 키보드·IME 입력은 프로젝트 Play로 확인 예정.
+- 대신 검증: 서브에이전트 2묶음, agy 할당량 초과(429, 15시까지).
+  - 런타임(입력 적용·취소·여러 줄, 가림·다시 가림, 미리보기·줄 알림, 할당, 규칙) → 높음 1건: 글자 입력 중 Template 전역 단축키 D·I·M·F가 함께 실행됨 → 고침: `TextInputFocus.IsTyping` 을 네 처리기와 O 키에서 확인
+  - 런타임 → 낮음: 숨은 탭에서도 만들 때 getter를 한 번 부름(두 리뷰어 모두) → 고침: 줄이 숨어 있으면 Refresh 건너뜀. visibleChanged 직접 호출의 예외 → 고침: 로그로 남기고 넘어감(getter보다 먼저 부르는 순서 유지). 문서 문구(적용 때·가린 동안 복사 불가) → 고침
+  - 테스트·문서 → 낮음: 가린 칸 테스트가 화면 글자를 보지 않음, 숨은 동안 getter 호출·적기 끝낸 뒤 선택만 남은 경우를 확인하지 않음 → 테스트 보강. USAGE·CHANGELOG 문구·형식(예외 조건, 서브 탭 가림 범위, 처음 false 안 불림, '\r' 나누기, Fixed 범위) → 고침
+  - 재확인(고친 부분): 런타임·테스트·문서 → 통과(●8개 단언은 칸 너비만큼만 그려져 실패해 '●만' 확인으로 바꿈)
+  - 재검증(12-08, 머지 전 전체 diff): 미리보기 준비 콜백 순서, O 키 막기, 테스트 단언, CHANGELOG·TODO·HANDOFF, 새 .meta 2개, 프로젝트 이름·개인 경로 없음 → 통과
+- 남은 것: 단축키 처리기 자체의 테스트는 없음(TextInputFocus 테스트로 갈음).
+
 ### [2026-12-08 10:40] Claude → Antigravity + 서브에이전트 · 옵션 패널 서브 탭과 넘치는 탭 줄 (feat/options-sub-tabs)
 - 요청: 탭 아래에 서브 탭을 넣을 수 있게(기본 Settings 탭은 그대로, 프로젝트 탭에서만). 프로젝트 설정이 많아 탭이 옆으로 넘칠 수 있음을 감안.
 - 변경: `OptionsTab.AddSubTab`(탭 줄 아래 서브 탭 줄, 고른 서브 탭 항목만 보임, 탭에 직접 더한 항목은 늘 위에). 탭 줄·서브 탭 줄을 가로 `ScrollRect`(새 `TabStripScrollRect`)로 바꿔 넘치면 잘려 보이고 끌기·휠·넘칠 때만 보이는 가로 스크롤바로 넘김. 버전 26.12.8-1.

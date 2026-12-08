@@ -8,7 +8,7 @@ using ZLogger;
 namespace HuliacDev.UI
 {
     /// <summary>
-    /// 옵션 패널의 탭(또는 서브 탭) 하나에 항목(토글·슬라이더·증감·버튼)을 더하는 창구.
+    /// 옵션 패널의 탭(또는 서브 탭) 하나에 항목(토글·슬라이더·증감·글자 입력·버튼·그림 미리보기)을 더하는 창구.
     /// 항목은 값을 읽는 getter와 바꾸는 setter로 프로젝트 값에 연결하며, 패널을 열거나 탭을 고를 때마다 getter로 화면을 다시 채움.
     /// setter는 조작할 때 바로 불리므로, 값을 적용하거나 저장하는 일은 setter가 맡음(Settings 탭의 기본 항목만 저장 버튼으로 Settings.json에 씀).
     /// <para>
@@ -26,6 +26,13 @@ namespace HuliacDev.UI
         private const float SubTabButtonWidth = 190f;
         private const float SubTabButtonHeight = 44f;
         private const int SubTabFontSize = 22;
+        private const float InputLineHeight = 30f;
+        private const float InputPadding = 14f;
+        private const float RevealButtonSize = 44f;
+        private const float PreviewLabelHeight = 32f;
+        private const float PreviewMinHeight = 60f;
+        private const string NoImageText = "(no image)";
+        private const char SecretChar = '●';
 
         private readonly List<OptionItem> _items = new List<OptionItem>();
         private readonly Transform _content;
@@ -192,6 +199,122 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
+        /// 글자를 적어 바꾸는 입력 칸 항목을 더함(주소·이름·목록처럼 숫자가 아닌 값). lines가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸임.
+        /// 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter를 부르며, Escape로 취소했거나 글자가 지금 값과 같으면 부르지 않음.
+        /// 적는 동안에는 패널이 항목을 다시 그려도 적던 글자를 덮지 않고, 패널 토글 키도 패널을 닫지 않음.
+        /// </summary>
+        public void AddInput(string label, Func<string> getter, Action<string> setter, int lines = 1)
+        {
+            ThrowIfNull(getter, nameof(getter));
+            ThrowIfNull(setter, nameof(setter));
+            if (lines < 1) throw new ArgumentOutOfRangeException(nameof(lines), "lines must be 1 or more.");
+
+            bool isMultiLine = lines > 1;
+            float fieldHeight = isMultiLine ? lines * InputLineHeight + InputPadding : 44f;
+            RectTransform rowRect = CreateLabeledRow(label, Mathf.Max(OptionsUi.RowHeight, fieldHeight + 12f), isMultiLine);
+            InputField field = OptionsUi.CreateTextField(rowRect, fieldHeight, isMultiLine);
+
+            InputItem item = new InputItem(rowRect.gameObject, field, getter, setter);
+            field.onEndEdit.AddListener(item.ApplyText);
+            AddItem(item);
+        }
+
+        /// <summary>
+        /// API 키·비밀번호처럼 남에게 보이면 안 되는 글자를 적는 한 줄 입력 칸 항목을 더함. 값은 ●로 가려 보이고 가린 동안은 복사할 수 없음.
+        /// 옆의 눈 버튼을 누르면 글자를 보이고 다시 누르면 가리며, 줄이 숨으면(패널 닫기, 다른 탭·서브 탭 고르기) 다시 가림.
+        /// 적용 방식은 AddInput과 같음. 값을 로그에 남기지 않는 일은 setter가 맡음.
+        /// </summary>
+        public void AddSecretInput(string label, Func<string> getter, Action<string> setter)
+        {
+            ThrowIfNull(getter, nameof(getter));
+            ThrowIfNull(setter, nameof(setter));
+
+            RectTransform rowRect = CreateLabeledRow(label, OptionsUi.RowHeight, false);
+            InputField field = OptionsUi.CreateTextField(rowRect, 44f, false);
+            field.asteriskChar = SecretChar;
+            field.contentType = InputField.ContentType.Password;
+            InputItem item = new InputItem(rowRect.gameObject, field, getter, setter);
+            field.onEndEdit.AddListener(item.ApplyText);
+
+            Button reveal = OptionsUi.CreateButton("Reveal", rowRect, string.Empty, OptionsUi.LabelFontSize, item.ToggleReveal);
+            OptionsUi.AddLayout((RectTransform)reveal.transform, RevealButtonSize, RevealButtonSize);
+            RectTransform iconRect = OptionsUi.CreateRect("Icon", reveal.transform);
+            OptionsUi.Stretch(iconRect, 6f);
+            Image icon = OptionsUi.AddImage(iconRect, OptionsUi.TextColor, false);
+            icon.preserveAspect = true;
+            item.SetRevealButton((Image)reveal.targetGraphic, icon);
+
+            OptionsRowEvents events = rowRect.gameObject.AddComponent<OptionsRowEvents>();
+            events.VisibleChanged = isVisible =>
+            {
+                if (!isVisible) item.Conceal();
+            };
+            AddItem(item);
+        }
+
+        /// <summary>
+        /// 카메라 화면처럼 계속 바뀌는 그림을 보여 주는 칸을 더하고 그 RawImage를 돌려줌. 값만 보고 알기 어려운 영역·위치를 그림을 보며 맞출 때 씀.
+        /// 줄이 보이는 동안 매 프레임(LateUpdate) getter로 그림을 받아, height 높이의 검은 칸 안에 비율을 지켜 맞춰 보임. null이면 (no image)를 보임.
+        /// getter는 매 프레임 불리므로 만들어 둔 Texture를 돌려주기만 해야 하며, 예외를 던지면 한 번만 오류를 남기고 (no image)를 보임.
+        /// 돌려준 RawImage의 uvRect로 좌우를 뒤집거나, 그 아래에 UI를 더해 그림 위에 겹쳐 그릴 수 있음(그림이 없으면 함께 숨음).
+        /// visibleChanged는 줄이 보이기 시작하면 true, 숨으면(패널 닫기, 다른 탭·서브 탭 고르기) false로 불려, 보일 때만 켤 카메라 등을 켜고 끄는 데 씀.
+        /// </summary>
+        public RawImage AddPreview(string label, Func<Texture> getter, float height, Action<bool> visibleChanged = null)
+        {
+            ThrowIfNull(getter, nameof(getter));
+            if (!(height >= PreviewMinHeight)) throw new ArgumentOutOfRangeException(nameof(height), "height must be " + PreviewMinHeight + " or more.");
+
+            bool hasLabel = !string.IsNullOrEmpty(label);
+            RectTransform rowRect = OptionsUi.CreateRect("Row", _content);
+            OptionsUi.AddLayout(rowRect, 0f, height + (hasLabel ? PreviewLabelHeight + 6f : 0f));
+            OptionsUi.AddVerticalLayout(rowRect, 0, 6f);
+
+            if (hasLabel)
+            {
+                RectTransform labelRect = OptionsUi.CreateRect("Label", rowRect);
+                OptionsUi.AddLayout(labelRect, 0f, PreviewLabelHeight);
+                OptionsUi.AddText(labelRect, label, OptionsUi.LabelFontSize, TextAnchor.MiddleLeft, OptionsUi.TextColor);
+            }
+
+            RectTransform boxRect = OptionsUi.CreateRect("Preview", rowRect);
+            OptionsUi.AddLayout(boxRect, 0f, height);
+            OptionsUi.AddImage(boxRect, Color.black, false);
+            boxRect.gameObject.AddComponent<RectMask2D>();
+
+            RectTransform noImageRect = OptionsUi.CreateRect("NoImage", boxRect);
+            OptionsUi.Stretch(noImageRect);
+            OptionsUi.AddText(noImageRect, NoImageText, OptionsUi.LabelFontSize, TextAnchor.MiddleCenter, OptionsUi.MutedTextColor);
+
+            RectTransform imageRect = OptionsUi.CreateRect("Image", boxRect);
+            RawImage image = imageRect.gameObject.AddComponent<RawImage>();
+            image.raycastTarget = false;
+            AspectRatioFitter fitter = imageRect.gameObject.AddComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            imageRect.gameObject.SetActive(false);
+
+            PreviewItem item = new PreviewItem(rowRect.gameObject, image, fitter, noImageRect.gameObject, getter, this);
+            OptionsRowEvents events = rowRect.gameObject.AddComponent<OptionsRowEvents>();
+            events.Updated = item.Refresh;
+            events.VisibleChanged = visibleChanged;
+            // 보이는 탭에 더했으면 OnEnable이 콜백을 넣기 전에 지나갔으므로 직접 알림. getter가 준비된 값을 쓰도록 AddItem(첫 Refresh)보다 먼저 부르고,
+            // OnEnable 경로처럼 예외는 남기고 넘어감.
+            if (visibleChanged != null && rowRect.gameObject.activeInHierarchy)
+            {
+                try
+                {
+                    visibleChanged(true);
+                }
+                catch (Exception exception)
+                {
+                    LogItemError(exception, $"Visibility callback of preview in tab '{Title}' threw.");
+                }
+            }
+
+            AddItem(item);
+            return image;
+        }
+
+        /// <summary>
         /// 모든 항목을 getter로 읽은 값으로 다시 그림. 이때 setter는 부르지 않음.
         /// 프로젝트 getter 하나가 예외를 던져도 나머지 항목과 패널 열기(Settings.json 읽기)가 멈추지 않도록 항목마다 오류를 남기고 넘어감.
         /// 서브 탭이 있으면 지금 보이는 서브 탭의 항목도 다시 그림.
@@ -305,6 +428,37 @@ namespace HuliacDev.UI
             RefreshItems();
             _subTabs[index].Tab.Refresh();
             _pageScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        /// <summary>
+        /// 왼쪽에 고정 너비 항목 이름을 두고 오른쪽을 남은 너비로 쓰는 줄을 만듦(입력 칸이 넓게 보이도록). isTall이면 이름을 위쪽에 붙임.
+        /// </summary>
+        private RectTransform CreateLabeledRow(string label, float height, bool isTall)
+        {
+            TextAnchor alignment = isTall ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
+            RectTransform rowRect = OptionsUi.CreateRect("Row", _content);
+            OptionsUi.AddLayout(rowRect, 0f, height);
+            OptionsUi.AddHorizontalLayout(rowRect, 12f, alignment);
+
+            RectTransform labelRect = OptionsUi.CreateRect("Label", rowRect);
+            OptionsUi.AddLayout(labelRect, TextLabelWidth, isTall ? OptionsUi.RowHeight : height);
+            OptionsUi.AddText(labelRect, label, OptionsUi.LabelFontSize, TextAnchor.MiddleLeft, OptionsUi.TextColor);
+            return rowRect;
+        }
+
+        /// <summary>
+        /// 항목 getter·콜백이 던진 예외를 로거(없으면 콘솔)에 남김.
+        /// </summary>
+        private void LogItemError(Exception exception, string message)
+        {
+            if (_logger != null)
+            {
+                _logger.ZLogError(exception, $"[OptionsTab] {message}");
+            }
+            else
+            {
+                Debug.LogException(exception);
+            }
         }
 
         /// <summary>
@@ -546,6 +700,162 @@ namespace HuliacDev.UI
             {
                 string value = _getter();
                 _valueText.text = string.IsNullOrEmpty(value) ? EmptyValueText : value;
+            }
+        }
+
+        /// <summary>
+        /// 글자 입력 칸 항목. 비밀 값 칸이면 눈 버튼으로 보이고 가림.
+        /// </summary>
+        private sealed class InputItem : OptionItem
+        {
+            private readonly InputField _field;
+            private readonly Func<string> _getter;
+            private readonly Action<string> _setter;
+            private Image _revealBackground;
+            private Image _revealIcon;
+            private bool _isRevealed;
+
+            /// <summary>
+            /// 줄, 입력 칸, getter·setter로 구성함.
+            /// </summary>
+            public InputItem(GameObject row, InputField field, Func<string> getter, Action<string> setter) : base(row)
+            {
+                _field = field;
+                _getter = getter;
+                _setter = setter;
+            }
+
+            /// <summary>
+            /// 비밀 값 칸의 눈 버튼 배경과 아이콘을 정하고 가린 모양으로 그림.
+            /// </summary>
+            public void SetRevealButton(Image background, Image icon)
+            {
+                _revealBackground = background;
+                _revealIcon = icon;
+                ShowRevealState();
+            }
+
+            /// <summary>
+            /// 칸에 적은 글자를 적용함. Escape로 취소했거나 지금 값과 같으면 setter를 부르지 않고 지금 값으로 다시 그림.
+            /// </summary>
+            public void ApplyText(string text)
+            {
+                // 취소하면 InputField가 입력 시작 때의 글자로 알림. 그 사이 값이 밖에서 바뀌었어도 예전 값으로 되돌리지 않게 함.
+                if (!_field.wasCanceled)
+                {
+                    string value = text ?? string.Empty;
+                    if (value != (_getter() ?? string.Empty)) _setter(value);
+                }
+
+                Show();
+            }
+
+            /// <summary>
+            /// getter 값을 칸에 보임. 적는 중에는 적던 글자를 덮지 않도록 그대로 둠.
+            /// </summary>
+            public override void Refresh()
+            {
+                if (_field.isFocused) return;
+
+                Show();
+            }
+
+            /// <summary>
+            /// 비밀 값을 보이거나 다시 가림.
+            /// </summary>
+            public void ToggleReveal()
+            {
+                SetRevealed(!_isRevealed);
+            }
+
+            /// <summary>
+            /// 보이던 비밀 값을 다시 가림.
+            /// </summary>
+            public void Conceal()
+            {
+                if (_isRevealed) SetRevealed(false);
+            }
+
+            private void SetRevealed(bool isRevealed)
+            {
+                _isRevealed = isRevealed;
+                _field.contentType = isRevealed ? InputField.ContentType.Standard : InputField.ContentType.Password;
+                // 적는 중이 아니어도 보이는 글자(● 또는 원래 글자)를 바로 바꿈.
+                _field.ForceLabelUpdate();
+                ShowRevealState();
+            }
+
+            private void ShowRevealState()
+            {
+                if (!_revealIcon) return;
+
+                _revealIcon.sprite = OptionsUi.GetEyeSprite(_isRevealed);
+                _revealBackground.color = _isRevealed ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
+            }
+
+            private void Show()
+            {
+                _field.SetTextWithoutNotify(_getter() ?? string.Empty);
+            }
+        }
+
+        /// <summary>
+        /// 그림 미리보기 항목. 줄이 보이는 동안 매 프레임 getter로 그림을 받음.
+        /// </summary>
+        private sealed class PreviewItem : OptionItem
+        {
+            private readonly RawImage _image;
+            private readonly AspectRatioFitter _fitter;
+            private readonly GameObject _noImage;
+            private readonly Func<Texture> _getter;
+            private readonly OptionsTab _tab;
+            private bool _hasLoggedError;
+
+            /// <summary>
+            /// 줄, RawImage와 비율 맞춤, (no image) 글자, getter, 오류를 남길 탭으로 구성함.
+            /// </summary>
+            public PreviewItem(GameObject row, RawImage image, AspectRatioFitter fitter, GameObject noImage, Func<Texture> getter, OptionsTab tab) : base(row)
+            {
+                _image = image;
+                _fitter = fitter;
+                _noImage = noImage;
+                _getter = getter;
+                _tab = tab;
+            }
+
+            /// <summary>
+            /// getter의 그림을 비율대로 보이고, 없으면 그림(과 그 위에 겹친 UI)을 숨기고 (no image)를 보임.
+            /// 매 프레임 불리므로 바뀐 값만 고침. getter 예외는 처음 한 번만 남김.
+            /// 줄이 숨어 있으면(만들 때, 닫힌 패널·다른 탭) getter를 부르지 않음. visibleChanged(true)에서 준비하는 값을 getter가 쓰기 때문임.
+            /// </summary>
+            public override void Refresh()
+            {
+                if (!Row.activeInHierarchy) return;
+
+                Texture texture;
+                try
+                {
+                    texture = _getter();
+                }
+                catch (Exception exception)
+                {
+                    if (!_hasLoggedError)
+                    {
+                        _hasLoggedError = true;
+                        _tab.LogItemError(exception, $"Getter of preview in tab '{_tab.Title}' threw, so no image is shown.");
+                    }
+
+                    texture = null;
+                }
+
+                bool hasImage = texture && texture.width > 0 && texture.height > 0;
+                if (_image.texture != texture) _image.texture = texture;
+                if (_image.gameObject.activeSelf != hasImage) _image.gameObject.SetActive(hasImage);
+                if (_noImage.activeSelf == hasImage) _noImage.SetActive(!hasImage);
+                if (!hasImage) return;
+
+                float aspect = (float)texture.width / texture.height;
+                if (!Mathf.Approximately(_fitter.aspectRatio, aspect)) _fitter.aspectRatio = aspect;
             }
         }
 

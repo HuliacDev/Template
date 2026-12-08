@@ -553,6 +553,214 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 글자 입력 칸은 getter 값을 보이고, 입력을 끝낼 때 글자가 바뀌었을 때만 setter를 불러야 함(빈 글자도 값임).
+        /// 여러 줄 칸은 Enter로 줄을 바꾸고 한 줄 칸보다 높아야 함.
+        /// </summary>
+        [Test]
+        public void 글자_입력_항목은_끝낼_때_바뀐_글자만_적용한다()
+        {
+            string name = "front";
+            string list = "a\nb";
+            int setCount = 0;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddInput("name", () => name, value =>
+            {
+                name = value;
+                setCount++;
+            });
+            tab.AddInput("list", () => list, value => list = value, 3);
+
+            InputField nameField = FindControlInRow<InputField>("name");
+            InputField listField = FindControlInRow<InputField>("list");
+            Assert.IsNotNull(nameField, "글자 입력 칸이 없음");
+            Assert.AreEqual("front", nameField.text);
+            Assert.AreEqual(InputField.LineType.SingleLine, nameField.lineType);
+            Assert.AreEqual(InputField.ContentType.Standard, nameField.contentType);
+
+            nameField.onEndEdit.Invoke("rear camera");
+            Assert.AreEqual("rear camera", name, "적은 글자가 적용되지 않음");
+            Assert.AreEqual(1, setCount);
+
+            nameField.onEndEdit.Invoke("rear camera");
+            Assert.AreEqual(1, setCount, "글자가 그대로인데 setter를 부름");
+
+            nameField.onEndEdit.Invoke(string.Empty);
+            Assert.AreEqual(string.Empty, name, "빈 글자를 적용하지 않음");
+
+            name = "changed outside";
+            tab.Refresh();
+            Assert.AreEqual("changed outside", nameField.text, "다시 그릴 때 getter 값을 보이지 않음");
+
+            Assert.AreEqual(InputField.LineType.MultiLineNewline, listField.lineType, "여러 줄 칸이 Enter로 줄을 바꾸지 않음");
+            Assert.AreEqual("a\nb", listField.text);
+            listField.onEndEdit.Invoke("a\nb\nc");
+            Assert.AreEqual("a\nb\nc", list);
+            Assert.Greater(listField.GetComponent<LayoutElement>().preferredHeight, nameField.GetComponent<LayoutElement>().preferredHeight * 2f,
+                "세 줄 칸이 한 줄 칸보다 충분히 높지 않음");
+
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => tab.AddInput("bad", () => string.Empty, _ => { }, 0));
+        }
+
+        /// <summary>
+        /// 비밀 값 칸은 처음부터 ●로 가려 보이고, 눈 버튼을 누를 때만 보이며, 다른 탭을 고르거나 패널을 닫으면 다시 가려야 함.
+        /// </summary>
+        [Test]
+        public void 비밀_입력_항목은_눈_버튼을_누를_때만_보이고_숨으면_다시_가린다()
+        {
+            string key = "test-key";
+            OptionsTab tab = _panel.AddTab("Keys");
+            tab.AddSecretInput("api key", () => key, value => key = value);
+
+            InputField field = FindControlInRow<InputField>("api key");
+            Button reveal = FindButtonInRow("api key", "Reveal");
+            Assert.AreEqual(InputField.ContentType.Password, field.contentType, "처음부터 가려 보이지 않음");
+            Assert.AreEqual('●', field.asteriskChar);
+            Assert.AreEqual("test-key", field.text);
+            // 화면에는 칸 너비에 들어가는 만큼만 그리므로 보이는 글자가 모두 ●인지만 봄
+            StringAssert.IsMatch("^●+$", field.textComponent.text, "화면에 글자가 가려 보이지 않음");
+
+            reveal.onClick.Invoke();
+            Assert.AreEqual(InputField.ContentType.Standard, field.contentType, "눈 버튼을 눌렀는데 보이지 않음");
+            StringAssert.StartsWith(field.textComponent.text, "test-key", "눈 버튼을 눌렀는데 화면 글자가 그대로 가려 있음");
+            Assert.IsNotEmpty(field.textComponent.text);
+            reveal.onClick.Invoke();
+            Assert.AreEqual(InputField.ContentType.Password, field.contentType, "눈 버튼을 다시 눌렀는데 가리지 않음");
+            StringAssert.IsMatch("^●+$", field.textComponent.text, "눈 버튼을 다시 눌렀는데 화면 글자가 보임");
+
+            field.onEndEdit.Invoke("new-key");
+            Assert.AreEqual("new-key", key, "적은 값이 적용되지 않음");
+
+            _panel.Open();
+            FindTabButton("Tab", "Keys").onClick.Invoke();
+            reveal.onClick.Invoke();
+            Assert.AreEqual(InputField.ContentType.Standard, field.contentType, "눈 버튼을 눌렀는데 보이지 않음");
+            FindTabButton("Tab", OptionsPanel.SettingsTabTitle).onClick.Invoke();
+            Assert.AreEqual(InputField.ContentType.Password, field.contentType, "다른 탭을 골랐는데 다시 가리지 않음");
+
+            FindTabButton("Tab", "Keys").onClick.Invoke();
+            reveal.onClick.Invoke();
+            Assert.AreEqual(InputField.ContentType.Standard, field.contentType, "눈 버튼을 눌렀는데 보이지 않음");
+            _panel.Close();
+            Assert.AreEqual(InputField.ContentType.Password, field.contentType, "패널을 닫았는데 다시 가리지 않음");
+        }
+
+        /// <summary>
+        /// 미리보기는 줄이 보이는 동안 매 프레임 그림을 받아 비율대로 보이고, 그림이 없으면 (no image)를 보이며,
+        /// 보이기 시작할 때와 숨을 때 알리고 숨은 뒤에는 그림을 받지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 미리보기는_보이는_동안만_그림을_받아_비율대로_보인다()
+        {
+            Texture2D texture = new Texture2D(200, 100);
+            try
+            {
+                Texture current = texture;
+                int getCount = 0;
+                List<bool> visibility = new List<bool>();
+                OptionsTab tab = _panel.AddTab("Camera");
+                RawImage image = tab.AddPreview("camera view", () =>
+                {
+                    getCount++;
+                    return current;
+                }, 300f, visibility.Add);
+                Assert.AreSame(image, FindControlInRow<RawImage>("camera view"), "돌려준 RawImage가 미리보기 줄의 것이 아님");
+                GameObject noImage = FindChild("NoImage");
+                yield return null;
+                Assert.AreEqual(0, getCount, "패널이 닫혀 숨어 있는데 그림을 받음");
+                CollectionAssert.IsEmpty(visibility, "숨어 있는데 보인다고 알림");
+
+                _panel.Open();
+                FindTabButton("Tab", "Camera").onClick.Invoke();
+                yield return null;
+                CollectionAssert.AreEqual(new[] { true }, visibility, "보이기 시작할 때 알리지 않음");
+                Assert.AreSame(texture, image.texture);
+                Assert.IsTrue(image.gameObject.activeInHierarchy, "그림이 보이지 않음");
+                Assert.IsFalse(noImage.activeSelf);
+                Assert.AreEqual(2f, image.GetComponent<AspectRatioFitter>().aspectRatio, 0.001f, "그림 비율을 맞추지 않음");
+
+                int countBefore = getCount;
+                yield return null;
+                Assert.Greater(getCount, countBefore, "보이는 동안 매 프레임 그림을 받지 않음");
+
+                current = null;
+                yield return null;
+                Assert.IsFalse(image.gameObject.activeSelf, "그림이 없는데 RawImage가 보임");
+                Assert.IsTrue(noImage.activeSelf, "그림이 없는데 (no image)가 보이지 않음");
+
+                _panel.Close();
+                CollectionAssert.AreEqual(new[] { true, false }, visibility, "숨을 때 알리지 않음");
+                countBefore = getCount;
+                yield return null;
+                Assert.AreEqual(countBefore, getCount, "숨었는데 그림을 계속 받음");
+
+                Assert.Throws<System.ArgumentOutOfRangeException>(() => tab.AddPreview("too small", () => null, 10f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        /// <summary>
+        /// 미리보기 getter가 예외를 던지면 매 프레임 쌓지 않고 한 번만 오류를 남기며 (no image)를 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 미리보기_getter가_예외를_던지면_한_번만_남긴다()
+        {
+            LogAssert.Expect(LogType.Exception, new Regex("no camera"));
+            OptionsTab tab = _panel.AddTab("Camera");
+            RawImage image = tab.AddPreview(string.Empty, () => throw new System.InvalidOperationException("no camera"), 200f);
+
+            _panel.Open();
+            FindTabButton("Tab", "Camera").onClick.Invoke();
+            yield return null;
+            yield return null;
+
+            Assert.IsFalse(image.gameObject.activeSelf, "그림을 받지 못했는데 RawImage가 보임");
+            Assert.IsTrue(FindChild("NoImage").activeSelf, "그림을 받지 못했는데 (no image)가 보이지 않음");
+            // 두 번째 예외 로그는 Expect하지 않았으므로 남으면 테스트가 실패함(파일 없음 경고는 상관없음).
+        }
+
+        /// <summary>
+        /// 글자 입력 칸에 포커스가 있는 동안만 TextInputFocus.IsTyping이 true여야 함(한 글자 단축키를 막는 데 씀).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 글자_입력_칸에_적는_동안만_적는_중으로_본다()
+        {
+            GameObject eventSystem = new GameObject("TestEventSystem");
+            try
+            {
+                EventSystem system = eventSystem.AddComponent<EventSystem>();
+                string name = "front";
+                OptionsTab tab = _panel.AddTab("Project");
+                tab.AddInput("name", () => name, value => name = value);
+                InputField field = FindControlInRow<InputField>("name");
+
+                _panel.Open();
+                FindTabButton("Tab", "Project").onClick.Invoke();
+                Assert.IsFalse(TextInputFocus.IsTyping, "고른 칸이 없는데 적는 중으로 봄");
+
+                system.SetSelectedGameObject(field.gameObject);
+                yield return null;
+                Assert.IsTrue(field.isFocused, "칸을 골랐는데 포커스가 없음");
+                Assert.IsTrue(TextInputFocus.IsTyping, "칸에 적는 중인데 적는 중으로 보지 않음");
+
+                // Enter로 끝낸 직후처럼 칸이 선택된 채 남아도 적는 중이 아니면 단축키를 막지 않아야 함
+                field.DeactivateInputField();
+                Assert.AreSame(field.gameObject, system.currentSelectedGameObject);
+                Assert.IsFalse(TextInputFocus.IsTyping, "적기를 끝냈는데 적는 중으로 봄");
+
+                system.SetSelectedGameObject(null);
+                yield return null;
+                Assert.IsFalse(TextInputFocus.IsTyping, "칸에서 나왔는데 적는 중으로 봄");
+            }
+            finally
+            {
+                Object.DestroyImmediate(eventSystem);
+            }
+        }
+
+        /// <summary>
         /// 항목 이름 글자가 label인 줄에서 T 컴포넌트를 찾음. 꺼진 탭 페이지도 찾도록 비활성 오브젝트를 포함함.
         /// </summary>
         private T FindControlInRow<T>(string label) where T : Component

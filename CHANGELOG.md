@@ -1,6 +1,20 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.8-2] - 2026-12-08
+
+### Added
+
+- **OptionsTab.AddInput**(`Runtime/UI/Options/OptionsTab.cs`, `OptionsUi.cs`): 글자를 적어 바꾸는 입력 칸 항목(주소·이름·목록처럼 숫자가 아닌 값). `lines` 가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸. 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함) setter를 부르고, Escape로 취소했거나 글자가 그대로면 부르지 않음. 적는 동안에는 패널을 다시 그려도 적던 글자를 덮지 않음. 운영자가 StreamingAssets JSON을 직접 열지 않고 글자 값까지 패널에서 고치게 하려는 것. 테스트 1건(`OptionsPanelTests`)
+- **OptionsTab.AddSecretInput**(`Runtime/UI/Options/OptionsTab.cs`, `OptionsUi.cs`): API 키처럼 가려야 하는 한 줄 입력 칸. 값은 `●` 로 가려 보이고(가린 동안 복사 불가), 옆의 눈 버튼을 누를 때만 보이며 줄이 숨으면(패널 닫기, 다른 탭·서브 탭 고르기) 다시 가림. 눈 아이콘은 패키지에 그림 파일을 넣지 않도록 코드로 그림. 테스트 1건(`OptionsPanelTests`)
+- **OptionsTab.AddPreview**(`Runtime/UI/Options/OptionsTab.cs`): 카메라 화면처럼 바뀌는 그림을 보여 주는 칸을 더하고 그 `RawImage` 를 돌려줌. 줄이 보이는 동안 매 프레임 getter로 그림을 받아 정한 높이의 칸에 비율대로 맞추고, 그림이 없으면 `(no image)` 를 보임. 돌려준 `RawImage` 로 좌우 반전(`uvRect`)이나 그림 위 겹쳐 그리기를 하고, `visibleChanged` 로 보일 때만 카메라 등을 켬. 값만 보고 알기 어려운 영역·위치를 그림을 보며 맞추려는 것. 줄이 숨어 있으면 getter를 부르지 않고, getter 예외는 한 번만 남김. 테스트 2건(`OptionsPanelTests`)
+- **OptionsRowEvents**(`Runtime/UI/Options/OptionsRowEvents.cs`, internal): 항목 줄이 보이는 동안의 프레임과 보이고 숨는 때를 항목에 알리는 컴포넌트
+- **TextInputFocus**(`Runtime/UI/TextInputFocus.cs`): 글자 입력 칸(uGUI·TMP)에 적는 중인지 알려 주는 `IsTyping`. 프로젝트 단축키도 같은 확인에 씀. 테스트 1건(`OptionsPanelTests`)
+
+### Fixed
+
+- **GameManagerBase**·**WindowFocusRestorer**·**SystemCanvas** 단축키(`Runtime/Core/GameManagerBase.cs`, `WindowFocusRestorer.cs`, `Runtime/Utils/SystemCanvas.cs`): 글자 입력 칸(uGUI·TMP, 옵션 패널과 프로젝트 화면 모두)에 적는 중에는 D(Reporter)·I(인스펙터)·M(커서)·F(포커스 복원)·O(옵션 패널) 키를 단축키로 쓰지 않음. 주소·키·이름을 적을 때 그 글자가 단축키로도 실행되던 것을 막음
+
 ## [26.12.8-1] - 2026-12-08
 
 ### Added
