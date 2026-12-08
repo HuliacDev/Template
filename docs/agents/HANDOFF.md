@@ -4,6 +4,16 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-08 11:54] Claude → 서브에이전트 · 옵션 패널 Settings 탭 apiUrl 글자 칸 (feat/options-apiurl-input)
+- 요청: 서버 로그 주소(`apiUrl`)도 앱 안 옵션 패널에서 고치게.
+- 변경: Settings 탭의 `apiUrl` 을 읽기 전용 글자에서 `AddInput` 글자 칸으로(앞뒤 공백 지움), 글꼴 주소는 그대로 읽기 전용. 버전 26.12.8-3.
+- Claude 확인: 검증 프로젝트 batchmode PlayMode 전체 315/315(그래픽 켬. `-nographics` 로는 영상·UIManager 7건이 그래픽 장치가 없어 실패해 그래픽을 켜고 다시 실행), 리뷰 반영 뒤 OptionsPanelTests 20/20.
+- 대신 검증: 서브에이전트 1묶음, agy 할당량 초과(429, 15시까지).
+  - null·공백만·Esc 취소·저장 순서, ApiManagerBase 의 빈 주소 처리 → 통과
+  - 테스트 → 낮음: 기존 '글자 값은 읽기 전용' 테스트가 입력 칸의 자리표시 "(empty)" 만 세어 아무것도 확인하지 못함 → 고침: 글꼴 주소 테스트로 이름을 바꾸고 apiUrl 칸이 빈 글자인지 확인
+  - CHANGELOG 형식, 프로젝트 이름·개인 경로 없음 → 통과
+  - 재확인(고친 테스트) → 통과
+
 ### [2026-12-08 11:20] Claude → 서브에이전트 · 옵션 패널 글자 입력·가린 키 입력·그림 미리보기 (feat/options-input-preview)
 - 요청: 운영자가 StreamingAssets JSON을 덜 열도록 글자 값도 패널에서 고치고, API 키는 ●로 가려 눈 버튼을 누를 때만 보이며, 값만 보고 알 수 없는 영역은 그림을 보며 맞추게.
 - 변경: `OptionsTab.AddInput`(한 줄·여러 줄)·`AddSecretInput`(●, 코드로 그린 눈 아이콘)·`AddPreview`(비율 맞춤 RawImage, 보일 때만 getter, visibleChanged), 줄 알림 `OptionsRowEvents`, 적는 중 확인 `TextInputFocus` 와 그것으로 D·I·M·F·O 단축키 막기. 버전 26.12.8-2.

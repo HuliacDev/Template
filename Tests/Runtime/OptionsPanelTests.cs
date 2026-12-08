@@ -115,6 +115,32 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// apiUrl은 글자 칸으로 파일 값을 보이고, 적은 주소는 앞뒤 공백을 지워 저장한 파일에 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator apiUrl을_글자_칸으로_고쳐_저장한다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"resetTime\":90,\"apiUrl\":\"http://old.example/log?msg=\"}");
+
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            InputField apiUrl = FindControlInRow<InputField>("apiUrl");
+            Assert.IsNotNull(apiUrl, "apiUrl 글자 칸이 없음");
+            Assert.AreEqual("http://old.example/log?msg=", apiUrl.text, "파일 값이 칸에 보이지 않음");
+
+            apiUrl.onEndEdit.Invoke("  http://new.example/log?msg=  ");
+            Assert.AreEqual("http://new.example/log?msg=", _panel.EditingSettings.apiUrl, "적은 주소가 앞뒤 공백을 지워 적용되지 않음");
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isSaved, "저장하지 못함");
+
+            Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
+            Assert.AreEqual("http://new.example/log?msg=", saved.apiUrl);
+            Assert.AreEqual(90f, saved.resetTime, 0.001f, "바꾸지 않은 값이 그대로 남지 않음");
+        });
+
+        /// <summary>
         /// 읽는 중에 닫았다 다시 열면 앞의 읽기는 멈추고, 다시 연 읽기만 항목을 한 벌 만들어야 함.
         /// </summary>
         [UnityTest]
@@ -233,10 +259,10 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// 글자 값(fonts 주소, apiUrl)은 읽기 전용 줄로 보이고, 빈 값은 (empty)로 보이며, 저장해도 파일에 그대로 남아야 함.
+        /// 글꼴 주소는 읽기 전용 줄로 보이고, 빈 apiUrl은 빈 글자 칸으로 보이며, 저장해도 파일에 그대로 남아야 함.
         /// </summary>
         [UnityTest]
-        public IEnumerator 글자_값은_읽기_전용으로_보이고_저장해도_남는다() => UniTask.ToCoroutine(async () =>
+        public IEnumerator 글꼴_주소는_읽기_전용으로_보이고_저장해도_남는다() => UniTask.ToCoroutine(async () =>
         {
             File.WriteAllText(_filePath, "{\"fonts\":[{\"key\":\"title\",\"address\":\"Fonts/Title.ttf\"}]}");
 
@@ -245,8 +271,9 @@ namespace HuliacDev.Tests
 
             Assert.AreEqual(1, CountTexts("fonts[title]"), "폰트 줄이 없음");
             Assert.AreEqual(1, CountTexts("Fonts/Title.ttf"), "폰트 주소가 보이지 않음");
-            Assert.AreEqual(1, CountTexts("apiUrl"), "apiUrl 줄이 없음");
-            Assert.AreEqual(1, CountTexts("(empty)"), "빈 apiUrl이 (empty)로 보이지 않음");
+            InputField apiUrl = FindControlInRow<InputField>("apiUrl");
+            Assert.IsNotNull(apiUrl, "apiUrl 칸이 없음");
+            Assert.AreEqual(string.Empty, apiUrl.text, "빈 apiUrl이 빈 칸으로 보이지 않음");
 
             bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
             Assert.IsTrue(isSaved, "저장하지 못함");

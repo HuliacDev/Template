@@ -405,7 +405,7 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// Settings.json 값을 조절하는 기본 항목을 만듦. 항목은 읽은 사본(settings)을 바꾸고, 저장 버튼을 눌러야 파일에 쓰임.
-        /// Settings에 키를 더하면 여기에도 항목을 더함(글꼴 주소·apiUrl 같은 글자 값은 패널에서 바꾸지 않음).
+        /// Settings에 키를 더하면 여기에도 항목을 더함(글꼴 주소는 패널에서 바꾸지 않음).
         /// </summary>
         private void BuildSettingsFileItems(Settings settings)
         {
@@ -438,7 +438,7 @@ namespace HuliacDev.UI
                 tab.AddSlider(ZString.Concat("sounds[", sound.key, "].volume"), 0f, 1f, () => sound.volume, value => sound.volume = value);
             }
 
-            // 글자 값은 패널에서 바꾸지 않고 지금 파일에 적힌 값을 확인만 하게 함.
+            // 글꼴 주소는 패널에서 바꾸지 않고 지금 파일에 적힌 값을 확인만 하게 함.
             FontSetting[] fonts = settings.fonts;
             if (fonts != null)
             {
@@ -451,7 +451,8 @@ namespace HuliacDev.UI
                 }
             }
 
-            tab.AddText("apiUrl", () => settings.apiUrl);
+            // 서버 로그 주소는 StreamingAssets를 열지 않고 고치게 글자 칸으로 둠. 뒤에 상태 글자를 바로 붙여 보내므로 앞뒤 공백은 지움.
+            tab.AddInput("apiUrl", () => settings.apiUrl ?? string.Empty, value => settings.apiUrl = value.Trim());
         }
 
         /// <summary>
