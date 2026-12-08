@@ -8,9 +8,13 @@ using ZLogger;
 namespace HuliacDev.UI
 {
     /// <summary>
-    /// 옵션 패널의 탭 하나에 항목(토글·슬라이더·증감·버튼)을 더하는 창구.
+    /// 옵션 패널의 탭(또는 서브 탭) 하나에 항목(토글·슬라이더·증감·버튼)을 더하는 창구.
     /// 항목은 값을 읽는 getter와 바꾸는 setter로 프로젝트 값에 연결하며, 패널을 열거나 탭을 고를 때마다 getter로 화면을 다시 채움.
     /// setter는 조작할 때 바로 불리므로, 값을 적용하거나 저장하는 일은 setter가 맡음(Settings 탭의 기본 항목만 저장 버튼으로 Settings.json에 씀).
+    /// <para>
+    /// 항목이 많은 탭은 AddSubTab으로 서브 탭을 나눔. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보임.
+    /// 탭에 직접 더한 항목은 어느 서브 탭을 고르든 그 위에 늘 보임.
+    /// </para>
     /// </summary>
     public sealed class OptionsTab
     {
@@ -18,22 +22,70 @@ namespace HuliacDev.UI
         private const float TextLabelWidth = 320f;
         private const int TextValueFontSize = 20;
         private const int TextValueMinFontSize = 12;
+        private const float SubTabStripHeight = 48f;
+        private const float SubTabButtonWidth = 190f;
+        private const float SubTabButtonHeight = 44f;
+        private const int SubTabFontSize = 22;
 
         private readonly List<OptionItem> _items = new List<OptionItem>();
         private readonly Transform _content;
         private readonly Microsoft.Extensions.Logging.ILogger _logger;
+        private readonly ScrollRect _pageScrollRect;
+        private List<SubTabEntry> _subTabs;
+        private RectTransform _subTabBar;
+        private RectTransform _subPages;
+        private GameObject _subTabStrip;
+        private int _activeSubTabIndex;
+        private bool _isSelected;
 
         /// <summary>탭 이름.</summary>
         public string Title { get; }
 
         /// <summary>
         /// 이름, 항목을 넣을 부모, 항목 오류를 남길 로거로 탭을 구성함. 패널이 만들며 프로젝트는 OptionsPanel.AddTab으로 받음.
+        /// pageScrollRect는 이 탭의 페이지를 담은 세로 스크롤 영역으로, 서브 탭 줄을 그 바로 위에 만들고 서브 탭을 고르면 맨 위로 올리는 데 씀.
+        /// null이면 서브 탭을 만들 수 없는 탭임(Settings 탭, 서브 탭).
         /// </summary>
-        internal OptionsTab(string title, Transform content, Microsoft.Extensions.Logging.ILogger logger)
+        internal OptionsTab(string title, Transform content, Microsoft.Extensions.Logging.ILogger logger, ScrollRect pageScrollRect = null)
         {
             Title = title;
             _content = content;
             _logger = logger;
+            _pageScrollRect = pageScrollRect;
+        }
+
+        /// <summary>
+        /// 이 탭 아래에 서브 탭을 더하고 돌려줌. 서브 탭 버튼은 탭 줄 아래 줄에 더한 순서대로 붙고, 처음 더한 서브 탭이 먼저 보임.
+        /// OptionsPanel.AddTab으로 만든 탭에서만 쓸 수 있으며, Settings 탭과 서브 탭에서 부르면 InvalidOperationException을 던짐.
+        /// </summary>
+        public OptionsTab AddSubTab(string title)
+        {
+            if (string.IsNullOrEmpty(title)) throw new ArgumentException("title must not be empty.", nameof(title));
+            if (!_pageScrollRect)
+            {
+                throw new InvalidOperationException("Sub tabs can be added only to a tab made with OptionsPanel.AddTab (not to the Settings tab or another sub tab).");
+            }
+
+            if (_subTabs == null)
+            {
+                CreateSubTabStrip();
+            }
+
+            int index = _subTabs.Count;
+            Button button = OptionsUi.CreateButton("SubTab", _subTabBar, title, SubTabFontSize, () => SelectSubTab(index));
+            OptionsUi.AddLayout((RectTransform)button.transform, SubTabButtonWidth, SubTabButtonHeight);
+
+            RectTransform page = OptionsUi.CreateRect(title, _subPages);
+            OptionsUi.AddVerticalLayout(page, 0, 8f);
+
+            bool isActive = index == _activeSubTabIndex;
+            page.gameObject.SetActive(isActive);
+            Image buttonImage = (Image)button.targetGraphic;
+            buttonImage.color = isActive ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
+
+            OptionsTab subTab = new OptionsTab(title, page, _logger);
+            _subTabs.Add(new SubTabEntry(subTab, page.gameObject, buttonImage));
+            return subTab;
         }
 
         /// <summary>
@@ -142,8 +194,35 @@ namespace HuliacDev.UI
         /// <summary>
         /// 모든 항목을 getter로 읽은 값으로 다시 그림. 이때 setter는 부르지 않음.
         /// 프로젝트 getter 하나가 예외를 던져도 나머지 항목과 패널 열기(Settings.json 읽기)가 멈추지 않도록 항목마다 오류를 남기고 넘어감.
+        /// 서브 탭이 있으면 지금 보이는 서브 탭의 항목도 다시 그림.
         /// </summary>
         internal void Refresh()
+        {
+            RefreshItems();
+
+            if (_subTabs != null && _subTabs.Count > 0)
+            {
+                _subTabs[_activeSubTabIndex].Tab.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// 패널이 이 탭을 골랐는지 알림. 고른 탭의 서브 탭 줄만 보이게 함.
+        /// </summary>
+        internal void SetSelected(bool isSelected)
+        {
+            _isSelected = isSelected;
+
+            if (_subTabStrip)
+            {
+                _subTabStrip.SetActive(isSelected);
+            }
+        }
+
+        /// <summary>
+        /// 이 탭에 직접 더한 항목을 getter로 읽은 값으로 다시 그림.
+        /// </summary>
+        private void RefreshItems()
         {
             for (int i = 0; i < _items.Count; i++)
             {
@@ -179,12 +258,53 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 만든 항목을 목록에 넣고 지금 값으로 한 번 그림.
+        /// 만든 항목을 목록에 넣고 지금 값으로 한 번 그림. 서브 탭을 만든 뒤에 더한 항목도 서브 탭 내용 위에 오도록 서브 탭 내용을 맨 아래로 내림.
         /// </summary>
         private void AddItem(OptionItem item)
         {
             _items.Add(item);
+
+            if (_subPages)
+            {
+                _subPages.SetAsLastSibling();
+            }
+
             item.Refresh();
+        }
+
+        /// <summary>
+        /// 서브 탭 줄(세로 스크롤 영역 바로 위)과 서브 탭 페이지를 담을 칸(이 탭 페이지의 맨 아래)을 만듦. 첫 서브 탭을 더할 때 한 번 불림.
+        /// </summary>
+        private void CreateSubTabStrip()
+        {
+            Transform scrollView = _pageScrollRect.transform;
+            _subTabBar = OptionsUi.CreateTabStrip("SubTabs", scrollView.parent, SubTabStripHeight, out _subTabStrip, out ScrollRect _);
+            _subTabStrip.transform.SetSiblingIndex(scrollView.GetSiblingIndex());
+            _subTabStrip.SetActive(_isSelected);
+
+            _subPages = OptionsUi.CreateRect("SubPages", _content);
+            OptionsUi.AddVerticalLayout(_subPages, 0, 8f);
+
+            _subTabs = new List<SubTabEntry>();
+        }
+
+        /// <summary>
+        /// 고른 서브 탭의 페이지만 보이고, 그 위에 늘 보이는 탭 항목과 고른 서브 탭 항목을 다시 그린 뒤 스크롤을 맨 위로 올림.
+        /// </summary>
+        private void SelectSubTab(int index)
+        {
+            _activeSubTabIndex = index;
+
+            for (int i = 0; i < _subTabs.Count; i++)
+            {
+                bool isActive = i == index;
+                _subTabs[i].Page.SetActive(isActive);
+                _subTabs[i].ButtonImage.color = isActive ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
+            }
+
+            RefreshItems();
+            _subTabs[index].Tab.Refresh();
+            _pageScrollRect.verticalNormalizedPosition = 1f;
         }
 
         /// <summary>
@@ -193,6 +313,26 @@ namespace HuliacDev.UI
         private static void ThrowIfNull(object value, string name)
         {
             if (value == null) throw new ArgumentNullException(name);
+        }
+
+        /// <summary>
+        /// 서브 탭 하나의 OptionsTab, 페이지, 버튼 배경.
+        /// </summary>
+        private sealed class SubTabEntry
+        {
+            public readonly OptionsTab Tab;
+            public readonly GameObject Page;
+            public readonly Image ButtonImage;
+
+            /// <summary>
+            /// 서브 탭, 페이지, 버튼 배경으로 구성함.
+            /// </summary>
+            public SubTabEntry(OptionsTab tab, GameObject page, Image buttonImage)
+            {
+                Tab = tab;
+                Page = page;
+                ButtonImage = buttonImage;
+            }
         }
 
         /// <summary>

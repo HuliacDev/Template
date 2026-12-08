@@ -1,6 +1,16 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.8-1] - 2026-12-08
+
+### Added
+
+- **OptionsTab.AddSubTab**(`Runtime/UI/Options/OptionsTab.cs`): 프로젝트가 `OptionsPanel.AddTab` 으로 만든 탭 아래에 서브 탭을 더함. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고 고른 서브 탭의 항목만 보이며, 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보임. 항목이 많은 탭(카메라 여러 대 등)을 나누는 용도이며, Settings 탭과 서브 탭에서 부르면 `InvalidOperationException` 을 던짐. 테스트 2건(`OptionsPanelTests`)
+
+### Changed
+
+- **OptionsPanel 탭 줄**(`Runtime/UI/Options/OptionsPanel.cs`, `OptionsUi.cs`): 탭이 많아 줄 너비를 넘으면 창 밖으로 튀어나가지 않고 줄 안에서 잘려 보이며, 줄을 좌우로 끌거나 마우스 휠(아래로 굴리면 오른쪽)·가로 스크롤바로 넘김(서브 탭 줄도 같음). 가로 전용 기본 `ScrollRect` 는 휠 방향이 반대라 새 `TabStripScrollRect` 로 뒤집음. 스크롤바는 넘칠 때만 보이고, 탭 줄 높이는 스크롤바 자리만큼(8) 늘어남. 테스트 1건(`OptionsPanelTests`)
+
 ## [26.12.7-6] - 2026-12-07
 
 ### Changed

@@ -23,6 +23,9 @@ namespace HuliacDev.UI
         /// <summary>항목 이름 글자 크기.</summary>
         public const int LabelFontSize = 24;
 
+        /// <summary>탭 줄 아래 가로 스크롤바 자리의 높이(바와 위 여백).</summary>
+        private const float TabStripScrollbarHeight = 8f;
+
         public static readonly Color DimColor = new Color(0f, 0f, 0f, 0.6f);
         public static readonly Color WindowColor = new Color(0.12f, 0.12f, 0.14f, 1f);
         public static readonly Color ViewportColor = new Color(0.09f, 0.09f, 0.1f, 1f);
@@ -280,6 +283,67 @@ namespace HuliacDev.UI
             RectTransform rect = CreateRect("Value", parent);
             AddLayout(rect, width, 44f);
             return AddText(rect, string.Empty, LabelFontSize, TextAnchor.MiddleCenter, TextColor);
+        }
+
+        /// <summary>
+        /// 탭 버튼을 가로로 늘어놓는 줄을 만들고 버튼을 넣을 Content를 돌려줌. root는 줄 전체를 켜고 끌 때 쓰는 오브젝트임.
+        /// 버튼이 줄 너비를 넘으면 창 밖으로 나가지 않고 잘려 보이며, 줄을 좌우로 끌거나 마우스 휠을 굴려 넘김.
+        /// 넘칠 때만 줄 아래에 얇은 가로 스크롤바가 보여 넘길 수 있음을 알림(바를 끌어도 넘어감).
+        /// </summary>
+        public static RectTransform CreateTabStrip(string name, Transform parent, float height, out GameObject root, out ScrollRect scrollRect)
+        {
+            RectTransform rootRect = CreateRect(name, parent);
+            AddLayout(rootRect, 0f, height + TabStripScrollbarHeight);
+            root = rootRect.gameObject;
+
+            RectTransform viewport = CreateRect("Viewport", rootRect);
+            Stretch(viewport);
+            viewport.offsetMin = new Vector2(0f, TabStripScrollbarHeight);
+            // 버튼 사이 틈과 빈 곳에서도 끌기·휠이 줄로 가도록 창과 같은 색 배경이 입력을 받음(없으면 뒤의 어두운 배경이 받아 넘기지 못함).
+            AddImage(viewport, WindowColor, true);
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            RectTransform content = CreateRect("Content", viewport);
+            content.anchorMin = new Vector2(0f, 0f);
+            content.anchorMax = new Vector2(0f, 1f);
+            content.pivot = new Vector2(0f, 0.5f);
+            content.offsetMin = Vector2.zero;
+            content.offsetMax = Vector2.zero;
+            AddHorizontalLayout(content, 8f, TextAnchor.MiddleLeft);
+            ContentSizeFitter fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            RectTransform bar = CreateRect("Scrollbar", rootRect);
+            bar.anchorMin = new Vector2(0f, 0f);
+            bar.anchorMax = new Vector2(1f, 0f);
+            bar.pivot = new Vector2(0.5f, 0f);
+            bar.sizeDelta = new Vector2(0f, TabStripScrollbarHeight - 2f);
+            AddImage(bar, ViewportColor, true);
+
+            RectTransform slidingArea = CreateRect("Sliding Area", bar);
+            Stretch(slidingArea);
+
+            RectTransform handle = CreateRect("Handle", slidingArea);
+            handle.sizeDelta = Vector2.zero;
+            Image handleImage = AddImage(handle, MutedTextColor, true);
+
+            Scrollbar scrollbar = bar.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.LeftToRight;
+
+            // 끌기와 휠은 버튼이 받지 않아 줄까지 올라오므로 버튼 위에서도 넘길 수 있음.
+            scrollRect = root.AddComponent<TabStripScrollRect>();
+            scrollRect.content = content;
+            scrollRect.viewport = viewport;
+            scrollRect.horizontal = true;
+            scrollRect.vertical = false;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 40f;
+            scrollRect.horizontalScrollbar = scrollbar;
+            // 넘치지 않으면 바를 숨김. 바 자리는 그대로 비워 두어 탭이 늘거나 줄어도 아래 내용이 위아래로 움직이지 않게 함.
+            scrollRect.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            return content;
         }
 
         /// <summary>

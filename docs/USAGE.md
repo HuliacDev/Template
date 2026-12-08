@@ -391,6 +391,21 @@ public class GameManager : GameManagerBase
 - `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다. 가운데 숫자를 누르면 키보드로 직접 적을 수 있고, 이때는 `step`의 배수가 아니어도 범위 안이면 그대로 적용됩니다(간격이 정수면 정수로)
 - `AddText(label, getter)`: 값을 보여 주기만 하는 글자(주소·경로·버전 등). 빈 값은 `(empty)`
 - `AddButton(label, onClick)`: 누르면 실행
+- `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, Settings 탭이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
+- 탭이나 서브 탭이 줄 너비를 넘으면 줄이 창 밖으로 나가지 않고 잘려 보이며, 줄 아래에 얇은 가로 스크롤바가 나타납니다. 줄을 좌우로 끌거나 마우스 휠을 굴리거나 스크롤바를 끌어 넘깁니다
+
+```csharp
+// 카메라가 여럿이라 항목이 많을 때 서브 탭으로 나누기
+OptionsTab cameras = options.AddTab("Cameras");
+cameras.AddToggle("Use cameras", () => useCameras, value => useCameras = value); // 모든 서브 탭 위에 보임
+
+OptionsTab front = cameras.AddSubTab("Front");
+front.AddSlider("Exposure", 0f, 2f, () => frontExposure, value => frontExposure = value);
+
+OptionsTab rear = cameras.AddSubTab("Rear");
+rear.AddSlider("Exposure", 0f, 2f, () => rearExposure, value => rearExposure = value);
+```
+
 - 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`입니다.
 
 ## 단축키 (기본 제공)
