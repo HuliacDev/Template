@@ -23,6 +23,7 @@ namespace HuliacDev.UI
     /// </para>
     /// <para>
     /// 프로젝트는 GameManagerBase.ConfigureOptions를 override해 AddTab으로 탭을 더하거나 SettingsTab에 항목을 더함.
+    /// 항목이 많은 탭은 OptionsTab.AddSubTab으로 서브 탭을 나누고, 탭이 많아 탭 줄을 넘으면 줄을 좌우로 끌거나 휠을 굴려 넘김.
     /// 프로젝트 항목은 setter가 바로 적용·저장을 맡으며 Settings.json 저장에 포함되지 않음.
     /// </para>
     /// </summary>
@@ -94,15 +95,17 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 탭을 더하고 돌려줌. 탭 버튼은 더한 순서대로 Settings 탭 오른쪽에 붙음.
+        /// 탭을 더하고 돌려줌. 탭 버튼은 더한 순서대로 Settings 탭 오른쪽에 붙고, 줄 너비를 넘으면 줄을 좌우로 넘겨 고름.
         /// </summary>
         public OptionsTab AddTab(string title)
         {
             if (string.IsNullOrEmpty(title)) throw new ArgumentException("title must not be empty.", nameof(title));
 
             RectTransform page = CreatePage(title);
-            OptionsTab tab = new OptionsTab(title, page, _logger);
-            _tabs[_tabs.Count - 1].Tab = tab;
+            OptionsTab tab = new OptionsTab(title, page, _logger, _scrollRect);
+            TabEntry entry = _tabs[_tabs.Count - 1];
+            entry.Tab = tab;
+            tab.SetSelected(_tabs.Count - 1 == _activeTabIndex);
             return tab;
         }
 
@@ -296,9 +299,7 @@ namespace HuliacDev.UI
             OptionsUi.AddImage(window, OptionsUi.WindowColor, false);
             OptionsUi.AddVerticalLayout(window, 24, 16f);
 
-            _tabBar = OptionsUi.CreateRect("Tabs", window);
-            OptionsUi.AddLayout(_tabBar, 0f, 56f);
-            OptionsUi.AddHorizontalLayout(_tabBar, 8f, TextAnchor.MiddleLeft);
+            _tabBar = OptionsUi.CreateTabStrip("Tabs", window, 56f, out GameObject _, out ScrollRect _);
 
             _content = OptionsUi.CreateScrollView(window, out _scrollRect);
 
@@ -376,6 +377,11 @@ namespace HuliacDev.UI
                 bool isActive = i == index;
                 _tabs[i].Page.SetActive(isActive);
                 _tabs[i].ButtonImage.color = isActive ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
+
+                if (_tabs[i].Tab != null)
+                {
+                    _tabs[i].Tab.SetSelected(isActive);
+                }
             }
 
             bool isSettingsTab = index == 0;

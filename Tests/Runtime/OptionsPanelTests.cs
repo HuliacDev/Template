@@ -394,6 +394,141 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 서브 탭 줄은 그 탭을 골랐을 때만 보이고, 고른 서브 탭의 페이지만 켜지며 그 항목을 getter로 다시 그려야 함.
+        /// 탭에 직접 더한 항목은 서브 탭을 만든 뒤에 더해도 서브 탭 내용 위에 있어야 함.
+        /// </summary>
+        [Test]
+        public void 서브_탭을_고르면_그_서브_탭_항목만_보인다()
+        {
+            bool isWide = false;
+            bool isCommon = false;
+            OptionsTab camera = _panel.AddTab("Camera");
+            OptionsTab front = camera.AddSubTab("Front");
+            OptionsTab rear = camera.AddSubTab("Rear");
+            front.AddToggle("front flip", () => false, _ => { });
+            rear.AddToggle("rear wide", () => isWide, _ => { });
+            camera.AddToggle("common", () => isCommon, _ => { });
+
+            GameObject strip = FindChild("SubTabs");
+            Toggle frontFlip = FindControlInRow<Toggle>("front flip");
+            Toggle rearWide = FindControlInRow<Toggle>("rear wide");
+            Toggle common = FindControlInRow<Toggle>("common");
+
+            _panel.Open();
+            Assert.IsFalse(strip.activeSelf, "Settings 탭인데 다른 탭의 서브 탭 줄이 보임");
+
+            FindTabButton("Tab", "Camera").onClick.Invoke();
+            Assert.IsTrue(strip.activeInHierarchy, "탭을 골랐는데 서브 탭 줄이 보이지 않음");
+            Assert.IsTrue(frontFlip.gameObject.activeInHierarchy, "첫 서브 탭이 먼저 보이지 않음");
+            Assert.IsFalse(rearWide.gameObject.activeInHierarchy, "고르지 않은 서브 탭 항목이 보임");
+            Assert.IsTrue(common.gameObject.activeInHierarchy, "탭에 직접 더한 항목이 보이지 않음");
+            Assert.Less(common.transform.parent.parent.GetSiblingIndex(), FindChild("SubPages").transform.GetSiblingIndex(),
+                "탭에 직접 더한 항목이 서브 탭 내용 아래에 있음");
+
+            isWide = true;
+            isCommon = true;
+            FindTabButton("SubTab", "Rear").onClick.Invoke();
+            Assert.IsFalse(frontFlip.gameObject.activeInHierarchy, "다른 서브 탭을 골랐는데 앞 서브 탭 항목이 남음");
+            Assert.IsTrue(rearWide.gameObject.activeInHierarchy, "고른 서브 탭 항목이 보이지 않음");
+            Assert.IsTrue(rearWide.isOn, "서브 탭을 고를 때 항목을 다시 그리지 않음");
+            Assert.IsTrue(common.isOn, "서브 탭을 고를 때 그 위의 탭 항목을 다시 그리지 않음");
+
+            // 닫았다 열면 마지막에 보던 탭과 서브 탭이 그대로 보이고, 탭에 직접 더한 항목과 보던 서브 탭 항목을 다시 그려야 함.
+            _panel.Close();
+            isWide = false;
+            isCommon = false;
+            _panel.Open();
+            Assert.IsTrue(rearWide.gameObject.activeInHierarchy, "다시 열었을 때 보던 서브 탭이 아님");
+            Assert.IsFalse(common.isOn, "다시 열 때 탭에 직접 더한 항목을 다시 그리지 않음");
+            Assert.IsFalse(rearWide.isOn, "다시 열 때 보던 서브 탭 항목을 다시 그리지 않음");
+
+            // 이미 고른 탭에 나중에 서브 탭을 만들어도 서브 탭 줄이 바로 보여야 함.
+            OptionsTab lights = _panel.AddTab("Lights");
+            FindTabButton("Tab", "Lights").onClick.Invoke();
+            lights.AddSubTab("Stage");
+            GameObject lightsStrip = null;
+            foreach (Transform child in _panel.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name == "SubTabs" && child.gameObject != strip) lightsStrip = child.gameObject;
+            }
+
+            Assert.IsNotNull(lightsStrip, "나중에 만든 서브 탭 줄이 없음");
+            Assert.IsTrue(lightsStrip.activeInHierarchy, "고른 탭에 나중에 만든 서브 탭 줄이 보이지 않음");
+            Assert.IsFalse(strip.activeInHierarchy, "다른 탭을 골랐는데 앞 탭의 서브 탭 줄이 남음");
+
+            FindTabButton("Tab", OptionsPanel.SettingsTabTitle).onClick.Invoke();
+            Assert.IsFalse(strip.activeSelf, "다른 탭으로 갔는데 서브 탭 줄이 남음");
+        }
+
+        /// <summary>
+        /// Settings 탭과 서브 탭에는 서브 탭을 만들 수 없고, 이유를 알리는 예외를 던져야 함.
+        /// </summary>
+        [Test]
+        public void Settings_탭과_서브_탭에는_서브_탭을_만들_수_없다()
+        {
+            OptionsTab sub = _panel.AddTab("Camera").AddSubTab("Front");
+
+            Assert.Throws<System.InvalidOperationException>(() => _panel.SettingsTab.AddSubTab("Extra"));
+            Assert.Throws<System.InvalidOperationException>(() => sub.AddSubTab("Nested"));
+            Assert.Throws<System.ArgumentException>(() => _panel.AddTab("Other").AddSubTab(""));
+        }
+
+        /// <summary>
+        /// 탭이 줄 너비보다 많아도 탭 줄은 창 너비 그대로이고, 넘친 탭은 줄을 끝까지 넘기면 줄 안에 들어와야 함.
+        /// 가로 스크롤바는 넘칠 때만 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 탭이_많아도_탭_줄은_창을_넘지_않고_좌우로_넘긴다()
+        {
+            Assert.IsTrue(FindChild("Tabs").TryGetComponent(out ScrollRect strip), "탭 줄이 좌우로 넘기는 영역이 아님");
+
+            _panel.Open();
+            yield return null;
+            yield return null;
+            Assert.IsFalse(strip.horizontalScrollbar.gameObject.activeSelf, "탭이 넘치지 않는데 스크롤바가 보임");
+
+            for (int i = 0; i < 8; i++)
+            {
+                _panel.AddTab("Tab " + i);
+            }
+
+            yield return null;
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            Assert.IsTrue(strip.horizontalScrollbar.gameObject.activeSelf, "탭이 넘치는데 스크롤바가 보이지 않음");
+
+            RectTransform viewport = strip.viewport;
+            Assert.AreEqual(1100f - 48f, viewport.rect.width, 1f, "탭 줄 너비가 창 안쪽 너비와 다름");
+            Assert.Greater(strip.content.rect.width, viewport.rect.width, "탭이 넘치는데 내용 너비가 줄 너비 이하임");
+
+            RectTransform last = (RectTransform)FindTabButton("Tab", "Tab 7").transform;
+            Assert.IsFalse(IsInsideHorizontally(viewport, last), "넘친 탭이 처음부터 줄 안에 있음");
+
+            strip.horizontalNormalizedPosition = 1f;
+            Canvas.ForceUpdateCanvases();
+            Assert.IsTrue(IsInsideHorizontally(viewport, last), "끝까지 넘겨도 마지막 탭이 줄 안에 들어오지 않음");
+
+            // 탭 버튼 위에서 휠을 아래로(scrollDelta.y 음수) 굴리면 이벤트가 줄까지 올라와 오른쪽(뒤쪽 탭)으로 넘어가야 함.
+            strip.horizontalNormalizedPosition = 0f;
+            Canvas.ForceUpdateCanvases();
+            GameObject eventSystem = new GameObject("TestEventSystem");
+            try
+            {
+                EventSystem system = eventSystem.AddComponent<EventSystem>();
+                PointerEventData wheelDown = new PointerEventData(system) { scrollDelta = new Vector2(0f, -1f) };
+                ExecuteEvents.ExecuteHierarchy(FindTabButton("Tab", "Tab 0").gameObject, wheelDown, ExecuteEvents.scrollHandler);
+                Assert.Greater(strip.horizontalNormalizedPosition, 0f, "휠을 아래로 굴렸는데 오른쪽으로 넘어가지 않음");
+            }
+            finally
+            {
+                Object.DestroyImmediate(eventSystem);
+            }
+
+            Assert.IsTrue(viewport.TryGetComponent(out Image viewportImage) && viewportImage.raycastTarget,
+                "버튼 사이 틈에서 끌기·휠을 받을 배경이 없음");
+        }
+
+        /// <summary>
         /// 열면 숨어 있던 커서를 보이고, 닫으면 다시 숨겨야 함. 원래 보이던 커서는 닫아도 그대로 보여야 함.
         /// </summary>
         [Test]
@@ -477,6 +612,49 @@ namespace HuliacDev.Tests
 
             Assert.Fail(name + " 버튼이 없음");
             return null;
+        }
+
+        /// <summary>
+        /// 이름이 name이고 글자가 label인 탭(서브 탭) 버튼을 찾음. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private Button FindTabButton(string name, string label)
+        {
+            foreach (Button button in _panel.GetComponentsInChildren<Button>(true))
+            {
+                if (button.name != name) continue;
+
+                Text text = button.GetComponentInChildren<Text>(true);
+                if (text && text.text == label) return button;
+            }
+
+            Assert.Fail(label + " 글자의 " + name + " 버튼이 없음");
+            return null;
+        }
+
+        /// <summary>
+        /// 이름이 name인 패널 아래 오브젝트를 찾음. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private GameObject FindChild(string name)
+        {
+            foreach (Transform child in _panel.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name == name) return child.gameObject;
+            }
+
+            Assert.Fail(name + " 오브젝트가 없음");
+            return null;
+        }
+
+        /// <summary>
+        /// target의 좌우 끝이 area의 좌우 끝 안에 있는지 월드 좌표로 확인함.
+        /// </summary>
+        private static bool IsInsideHorizontally(RectTransform area, RectTransform target)
+        {
+            Vector3[] areaCorners = new Vector3[4];
+            Vector3[] targetCorners = new Vector3[4];
+            area.GetWorldCorners(areaCorners);
+            target.GetWorldCorners(targetCorners);
+            return targetCorners[0].x >= areaCorners[0].x - 0.5f && targetCorners[2].x <= areaCorners[2].x + 0.5f;
         }
 
         /// <summary>
