@@ -33,7 +33,7 @@
 - `alwaysOnTop`이 `true`면 Windows 스탠드얼론 빌드에서 앱 창을 항상 위로 둡니다. 생략하면 `false`(끔)이며, 점검할 때는 `F` 키로 포커스 복구와 함께 끕니다([항상 위](USAGE.md#항상-위-alwaysontop-선택) 참고).
 - `useHardwareDecoding`이 `true`면 `UIManager`가 여는 영상(`VideoSetting`)을 그래픽카드의 영상 디코더(Direct3D 11)로 풀어 CPU 사용을 줄입니다. 생략하면 `false`(끔)입니다. mp4(H.264·HEVC) 같은 압축 영상을 여러 개 틀 때 쓰고, 그래픽카드가 풀 수 없는 영상(알파, 홀수 크기, 지원하지 않는 코덱)과 HAP은 켜도 지금처럼 풉니다. 그래픽 API가 Direct3D 11이 아니면 켜도 쓰이지 않으며, 실제로 쓰였는지는 `MediaPlayer.IsHardwareDecoding`으로 봅니다. 코드에서 `MediaPlayer`를 직접 여는 영상은 `MediaOpenOptions.HardwareDecoding`으로 따로 정합니다.
 - `autoRestart.enabled`가 `true`면 Windows 스탠드얼론 빌드에서 크래시·강제 종료·응답 없음·Alt+F4 뒤 앱을 다시 켭니다(Alt+F4 재시작은 `F` 키로 끔). 생략하면 꺼짐입니다. `hangRestartSeconds`(응답 없음 판정 시간)는 생략하면 30초, 0이면 응답 없음 감지를 끄고, 10초 미만은 10초로 올립니다. `restartDelaySeconds`는 0 이하(또는 생략)면 5초, 1초 미만은 1초로 올리고 600초보다 크면 600초로 줄입니다([자동 재시작](USAGE.md#자동-재시작-autorestartwatchdog-windows-전용) 참고).
-- `apiUrl`은 `ApiManagerBase`가 로그를 보낼 서버 주소입니다. `message=`까지 포함한 전체 주소를 적으면 로그 내용을 뒤에 이어 붙여 GET으로 보냅니다. 생략하면 보내지 않습니다.
+- `apiUrl`은 `ApiManagerBase`가 로그를 보낼 서버 주소입니다. `message=`까지 포함한 전체 주소를 적으면 로그 내용을 뒤에 이어 붙여 GET으로 보냅니다. 생략하면 보내지 않습니다. 옵션 패널 Settings 탭의 글자 칸으로도 바꿀 수 있습니다.
 - `fonts`·`sounds`를 생략하면 등록되는 폰트·사운드가 없습니다. `sounds[].volume`을 생략하면 1.0입니다.
 - `fonts[].address`는 **Addressables 주소**이고, `sounds[].clipPath`는 **StreamingAssets 기준 상대 경로**입니다.
 - `fonts[].key`는 자유롭게 명명할 수 있으며 `TextSetting.fontName`에서 이 키로 참조합니다.

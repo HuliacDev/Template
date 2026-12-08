@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.8-3] - 2026-12-08
+
+### Changed
+
+- **OptionsPanel Settings 탭의 apiUrl**(`Runtime/UI/Options/OptionsPanel.cs`): 읽기 전용 글자 대신 `AddInput` 글자 칸으로 보여 패널에서 주소를 고치고 [Save and restart]로 저장함. 운영자가 서버 로그 주소를 바꾸려고 StreamingAssets의 `Settings.json` 을 직접 열지 않게 하려는 것. 상태 글자를 주소 뒤에 바로 붙여 보내므로 앞뒤 공백은 지워 적용함. `fonts[key]` 주소는 그대로 읽기 전용. 테스트 1건(`OptionsPanelTests`)
+
 ## [26.12.8-2] - 2026-12-08
 
 ### Added
