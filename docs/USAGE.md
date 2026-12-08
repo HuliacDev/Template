@@ -390,7 +390,11 @@ public class GameManager : GameManagerBase
 - `AddSlider(label, min, max, getter, setter)`: 끌어서 정하는 연속 값(소수 둘째 자리까지 표시)
 - `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다. 가운데 숫자를 누르면 키보드로 직접 적을 수 있고, 이때는 `step`의 배수가 아니어도 범위 안이면 그대로 적용됩니다(간격이 정수면 정수로)
 - `AddText(label, getter)`: 값을 보여 주기만 하는 글자(주소·경로·버전 등). 빈 값은 `(empty)`
+- `AddInput(label, getter, setter, lines = 1)`: 글자를 적어 바꾸는 입력 칸(주소·이름·목록 등). `lines` 가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸입니다. 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter가 불리고, Escape로 취소했거나 글자가 그대로면 불리지 않습니다. 적는 동안에는 `O` 키가 패널을 닫지 않고 D·I·M·F 단축키도 실행되지 않습니다. `lines` 가 1보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
+- `AddSecretInput(label, getter, setter)`: API 키·비밀번호처럼 가려야 하는 한 줄 입력 칸. 값은 `●` 로 가려 보이고 가려 있는 동안은 복사할 수 없으며, 옆의 눈 버튼을 누를 때만 보입니다. 패널을 닫거나 다른 탭을 고르거나, 서브 탭 안의 칸이면 다른 서브 탭을 고를 때 다시 가립니다. 값을 로그에 남기지 않는 일은 setter가 맡습니다
+- `AddPreview(label, getter, height, visibleChanged = null)`: 카메라 화면처럼 바뀌는 그림(`Texture`)을 `height` 높이의 칸에 비율대로 보여 주고 그 `RawImage` 를 돌려줍니다. 줄이 보이는 동안 매 프레임 getter를 부르므로 만들어 둔 텍스처를 돌려주기만 하고, null이면 `(no image)` 를 보입니다. 돌려준 `RawImage` 의 `uvRect` 로 좌우를 뒤집거나 그 자식으로 UI를 더해 그림 위에 겹쳐 그립니다(그림이 없으면 함께 숨음). 줄이 숨어 있는 동안에는 getter를 부르지 않습니다. `visibleChanged` 는 줄이 보이기 시작하면 true, 숨으면 false로 불려 보일 때만 카메라를 켜는 데 씁니다. 처음에는 false로 불리지 않으므로 카메라는 꺼 둔 채 시작합니다. `height` 가 60보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
 - `AddButton(label, onClick)`: 누르면 실행
+- 글자 입력 칸에 적는 중인지는 `TextInputFocus.IsTyping` 으로 압니다. 프로젝트의 한 글자 단축키도 이 값이 true면 무시하면 적는 글자와 함께 실행되지 않습니다
 - `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, Settings 탭이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
 - 탭이나 서브 탭이 줄 너비를 넘으면 줄이 창 밖으로 나가지 않고 잘려 보이며, 줄 아래에 얇은 가로 스크롤바가 나타납니다. 줄을 좌우로 끌거나 마우스 휠을 굴리거나 스크롤바를 끌어 넘깁니다
 
@@ -404,6 +408,14 @@ front.AddSlider("Exposure", 0f, 2f, () => frontExposure, value => frontExposure 
 
 OptionsTab rear = cameras.AddSubTab("Rear");
 rear.AddSlider("Exposure", 0f, 2f, () => rearExposure, value => rearExposure = value);
+
+// 글자 값, 가릴 키, 보면서 맞추는 미리보기
+OptionsTab server = options.AddTab("Server");
+server.AddInput("Server URL", () => serverUrl, value => serverUrl = value);
+server.AddInput("Places (one per line)", () => string.Join("\n", places), value => places = value.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries), 4);
+server.AddSecretInput("API key", () => apiKey, value => apiKey = value);
+RawImage view = rear.AddPreview("Rear camera", () => rearCameraTexture, 300f, isVisible => rearCamera.enabled = isVisible);
+view.uvRect = new Rect(1f, 0f, -1f, 1f); // 좌우 반전
 ```
 
 - 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`입니다.

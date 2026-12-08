@@ -8,6 +8,7 @@ using UnityEngine.InputSystem;
 using VContainer;
 using VContainer.Unity;
 using HuliacDev.Data;
+using HuliacDev.UI;
 using ZLogger;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
 using System.Runtime.InteropServices;
@@ -135,9 +136,12 @@ namespace HuliacDev.Core
 
         /// <summary>
         /// 운영자 키 입력으로 포커스 복구(항상 위를 켰으면 항상 위도 함께)와 Alt+F4 재시작을 끄거나 켜고, 바뀐 상태를 화면에 잠깐 보여 줌.
+        /// 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
         private void OnToggleFocusRestore(InputAction.CallbackContext _)
         {
+            if (TextInputFocus.IsTyping) return;
+
             _isRestoreOn = !_isRestoreOn;
             AutoRestartWatchdog.SetAltF4Restart(this, _isRestoreOn);
 

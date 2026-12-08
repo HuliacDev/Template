@@ -133,19 +133,31 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 디버그 토글 입력을 Reporter UI 토글로 전달함.
+        /// 디버그 토글 입력을 Reporter UI 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleDebug(UnityEngine.InputSystem.InputAction.CallbackContext _) => ToggleReporterControl();
+        private void OnToggleDebug(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        {
+            if (TextInputFocus.IsTyping) return;
+            ToggleReporterControl();
+        }
 
         /// <summary>
-        /// 인스펙터 토글 입력을 런타임 인스펙터 UI 토글로 전달함.
+        /// 인스펙터 토글 입력을 런타임 인스펙터 UI 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleInspector(UnityEngine.InputSystem.InputAction.CallbackContext _) => ToggleInspectorUI();
+        private void OnToggleInspector(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        {
+            if (TextInputFocus.IsTyping) return;
+            ToggleInspectorUI();
+        }
 
         /// <summary>
-        /// 마우스 토글 입력을 커서 표시 토글로 전달함.
+        /// 마우스 토글 입력을 커서 표시 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleMouse(UnityEngine.InputSystem.InputAction.CallbackContext _) => ToggleCursorVisibility();
+        private void OnToggleMouse(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        {
+            if (TextInputFocus.IsTyping) return;
+            ToggleCursorVisibility();
+        }
 
         /// <summary>
         /// 런타임 시작 시 디버그 UI 및 커서를 초기화하고 비동기로 설정을 로드함.

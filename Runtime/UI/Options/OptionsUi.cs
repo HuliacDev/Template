@@ -23,8 +23,17 @@ namespace HuliacDev.UI
         /// <summary>항목 이름 글자 크기.</summary>
         public const int LabelFontSize = 24;
 
+        /// <summary>빈 값을 나타내는 글자.</summary>
+        public const string EmptyText = "(empty)";
+
         /// <summary>탭 줄 아래 가로 스크롤바 자리의 높이(바와 위 여백).</summary>
         private const float TabStripScrollbarHeight = 8f;
+
+        /// <summary>글자 입력 칸의 글자 크기.</summary>
+        private const int TextFieldFontSize = 22;
+
+        /// <summary>글자 입력 칸 안쪽 여백.</summary>
+        private const float TextFieldInset = 8f;
 
         public static readonly Color DimColor = new Color(0f, 0f, 0f, 0.6f);
         public static readonly Color WindowColor = new Color(0.12f, 0.12f, 0.14f, 1f);
@@ -37,6 +46,8 @@ namespace HuliacDev.UI
         public static readonly Color MutedTextColor = new Color(0.7f, 0.7f, 0.72f, 1f);
 
         private static Font s_font;
+        private static Sprite s_eyeSprite;
+        private static Sprite s_slashedEyeSprite;
 
         /// <summary>
         /// 엔진 기본 글꼴을 돌려줌. 처음 한 번만 불러오고 이후에는 같은 객체를 씀.
@@ -273,6 +284,111 @@ namespace HuliacDev.UI
             field.contentType = isInteger ? InputField.ContentType.IntegerNumber : InputField.ContentType.DecimalNumber;
             field.characterLimit = 12;
             return field;
+        }
+
+        /// <summary>
+        /// 글자를 적는 입력 칸을 만듦. 남은 너비를 모두 쓰며, isMultiLine이면 Enter로 줄을 바꾸는 여러 줄 칸임.
+        /// 비어 있으면 흐린 (empty)를 보이고, 어두운 칸에서도 보이도록 커서를 밝은 색으로 그림.
+        /// </summary>
+        public static InputField CreateTextField(Transform parent, float height, bool isMultiLine)
+        {
+            RectTransform rect = CreateRect("Input", parent);
+            AddLayout(rect, 0f, height, 1f);
+            Image background = AddImage(rect, FieldColor, true);
+            TextAnchor alignment = isMultiLine ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
+
+            RectTransform textRect = CreateRect("Text", rect);
+            Stretch(textRect, TextFieldInset);
+            Text text = AddText(textRect, string.Empty, TextFieldFontSize, alignment, TextColor);
+            // 한 줄 칸은 InputField가 넘치는 글자를 스스로 잘라 보이므로 줄바꿈을 끔.
+            text.horizontalOverflow = isMultiLine ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+            text.supportRichText = false;
+
+            RectTransform placeholderRect = CreateRect("Placeholder", rect);
+            Stretch(placeholderRect, TextFieldInset);
+            Text placeholder = AddText(placeholderRect, EmptyText, TextFieldFontSize, alignment, MutedTextColor);
+            placeholder.fontStyle = FontStyle.Italic;
+
+            InputField field = rect.gameObject.AddComponent<InputField>();
+            field.targetGraphic = background;
+            field.textComponent = text;
+            field.placeholder = placeholder;
+            // contentType을 정하면 줄 방식이 바뀔 수 있어 먼저 정함.
+            field.contentType = InputField.ContentType.Standard;
+            field.lineType = isMultiLine ? InputField.LineType.MultiLineNewline : InputField.LineType.SingleLine;
+            field.characterLimit = 0;
+            field.customCaretColor = true;
+            field.caretColor = TextColor;
+            return field;
+        }
+
+        /// <summary>
+        /// 눈 모양 아이콘을 돌려줌. isSlashed면 사선을 그은 눈(누르면 다시 가림), 아니면 뜬 눈(누르면 보임).
+        /// 흰색으로 그리므로 Image.color로 색을 정함. 처음 한 번만 만들고 이후에는 같은 객체를 씀.
+        /// </summary>
+        public static Sprite GetEyeSprite(bool isSlashed)
+        {
+            if (isSlashed)
+            {
+                if (!s_slashedEyeSprite) s_slashedEyeSprite = CreateEyeSprite(true);
+                return s_slashedEyeSprite;
+            }
+
+            if (!s_eyeSprite) s_eyeSprite = CreateEyeSprite(false);
+            return s_eyeSprite;
+        }
+
+        /// <summary>
+        /// 눈 모양(타원 테두리와 눈동자, 필요하면 사선)을 거리 기준으로 가장자리를 부드럽게 그린 텍스처로 스프라이트를 만듦.
+        /// </summary>
+        private static Sprite CreateEyeSprite(bool isSlashed)
+        {
+            const int size = 64;
+            const float halfWidth = 28f;
+            const float halfHeight = 17f;
+            const float stroke = 4.5f;
+            const float pupilRadius = 8f;
+            const float slashHalfThickness = 2.5f;
+
+            Color32[] pixels = new Color32[size * size];
+            float center = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x - center;
+                    float py = y - center;
+
+                    // 타원까지의 대략적인 거리(바깥 양수). 테두리는 그 절댓값이 두께의 절반 안인 곳임.
+                    float ellipse = (Mathf.Sqrt(px * px / (halfWidth * halfWidth) + py * py / (halfHeight * halfHeight)) - 1f) * halfHeight;
+                    float coverage = Mathf.Clamp01(stroke * 0.5f + 0.5f - Mathf.Abs(ellipse));
+
+                    float pupil = Mathf.Sqrt(px * px + py * py) - pupilRadius;
+                    coverage = Mathf.Max(coverage, Mathf.Clamp01(0.5f - pupil));
+
+                    if (isSlashed)
+                    {
+                        // 왼쪽 아래에서 오른쪽 위로 긋는 선분까지의 거리
+                        float along = Mathf.Clamp((px + py) * 0.5f, -halfWidth * 0.8f, halfWidth * 0.8f);
+                        float dx = px - along;
+                        float dy = py - along;
+                        float slash = Mathf.Sqrt(dx * dx + dy * dy) - slashHalfThickness;
+                        coverage = Mathf.Max(coverage, Mathf.Clamp01(0.5f - slash));
+                    }
+
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(coverage * 255f));
+                }
+            }
+
+            Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = isSlashed ? "OptionsEyeSlashed" : "OptionsEye",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
         }
 
         /// <summary>
