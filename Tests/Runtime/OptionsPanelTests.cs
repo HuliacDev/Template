@@ -517,7 +517,8 @@ namespace HuliacDev.Tests
                 EventSystem system = eventSystem.AddComponent<EventSystem>();
                 PointerEventData wheelDown = new PointerEventData(system) { scrollDelta = new Vector2(0f, -1f) };
                 ExecuteEvents.ExecuteHierarchy(FindTabButton("Tab", "Tab 0").gameObject, wheelDown, ExecuteEvents.scrollHandler);
-                Assert.Greater(strip.horizontalNormalizedPosition, 0f, "휠을 아래로 굴렸는데 오른쪽으로 넘어가지 않음");
+                // 좌표 변환 오차로 남는 아주 작은 값과 구분하도록 0보다 넉넉히 큰 기준을 씀.
+                Assert.Greater(strip.horizontalNormalizedPosition, 0.01f, "휠을 아래로 굴렸는데 오른쪽으로 넘어가지 않음");
             }
             finally
             {
