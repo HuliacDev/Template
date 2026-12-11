@@ -10,6 +10,7 @@ using UnityEngine.UI;
 using HuliacDev.Core;
 using HuliacDev.Data;
 using HuliacDev.Utils;
+using R3;
 using ZLogger;
 
 namespace HuliacDev.UI
@@ -48,6 +49,7 @@ namespace HuliacDev.UI
         private const string ClosingMessage = "The app is closing, so settings cannot be saved now.";
 
         private readonly List<TabEntry> _tabs = new List<TabEntry>();
+        private readonly Subject<bool> _openChanged = new Subject<bool>();
         private ILogger<OptionsPanel> _logger;
         private string _settingsFileName;
         private GameObject _root;
@@ -72,6 +74,15 @@ namespace HuliacDev.UI
 
         /// <summary>패널이 열려 있는지.</summary>
         public bool IsOpen => _isOpen;
+
+        /// <summary>
+        /// 패널이 열리면 true, 닫히면 false를 알림. 프로젝트 탭이 열 때 값을 새로 읽거나 닫을 때 저장 안 한 값을 버리는 데 씀.
+        /// true는 항목을 그리기 전에 알리므로 이때 바꾼 값이 바로 화면에 보임. false는 적던 입력 칸의 setter까지 불린 뒤에 알리므로
+        /// 이때 버린 값이 다시 적용되지 않음. true 알림 안에서 Close를 부르면 패널이 열리지 않음(권한 확인 등).
+        /// 이때 뒤에 구독한 쪽은 false를 true보다 먼저 받으므로, 구독이 여럿이면 열려 있는지는 알림 값 대신 IsOpen으로 확인할 것.
+        /// 열린 채로 패널이 파괴되면 false 없이 스트림이 끝남.
+        /// </summary>
+        public Observable<bool> OpenChanged => _openChanged;
 
         /// <summary>테스트가 읽은 값을 고치거나 확인할 때 쓰는, 편집 중인 Settings.json 사본. 읽기 전이나 읽기에 실패하면 null.</summary>
         internal Settings EditingSettings => _editingSettings;
@@ -132,6 +143,11 @@ namespace HuliacDev.UI
             if (_isOpen) return;
 
             _isOpen = true;
+            // 항목이 보이기(미리보기 getter, SelectTab의 다시 그리기) 전에 알려, 구독한 쪽이 새로 읽은 값으로 처음부터 그려지게 함.
+            _openChanged.OnNext(true);
+            // 구독한 쪽이 알림 안에서 Close를 불렀으면 열지 않음. 이어서 켜면 화면은 보이는데 닫힌 상태라 닫기 버튼이 듣지 않음.
+            if (!_isOpen) return;
+
             _root.SetActive(true);
 
             if (!Cursor.visible)
@@ -194,8 +210,10 @@ namespace HuliacDev.UI
 
             _isOpen = false;
             CancelLoading();
+            // 화면을 끌 때 적던 입력 칸이 적용(setter)되므로, 닫힘은 그 뒤에 알림.
             _root.SetActive(false);
             RestoreCursor();
+            _openChanged.OnNext(false);
 
             if (_logger != null) _logger.ZLogInformation($"[OptionsPanel] Options panel closed.");
         }
@@ -269,11 +287,12 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 파괴될 때 진행 중인 읽기를 멈추고, 열려 있었으면 커서를 원래대로 돌림.
+        /// 파괴될 때 진행 중인 읽기를 멈추고 열림 알림을 끝내며, 열려 있었으면 커서를 원래대로 돌림.
         /// </summary>
         private void OnDestroy()
         {
             CancelLoading();
+            _openChanged.Dispose();
 
             if (_isOpen)
             {
