@@ -10,7 +10,7 @@
 ## 할 일
 
 - [ ] `JsonLoader.Save`/`SaveAsync` 가 `JsonUtility.ToJson(data, true)` 결과를 그대로 써서, 사람이 2칸 들여쓰기로 적어 둔 설정 JSON 을 한 번 저장하면 4칸으로 바뀌어 파일 전체가 diff 로 잡히고, `float` 값이 `1.3` → `1.2999999523162842` 처럼 double 자릿수로 쓰임(읽으면 같은 값이지만 손으로 고치는 운영자가 헷갈림). 옵션 패널 등에서 설정 파일을 자주 저장하는 프로젝트라면 소수는 float 최단 표기로, 들여쓰기는 기존 파일에 맞추는 저장이 필요함 — 발견일: 2026-12-08
-- [ ] 옵션 패널: 프로젝트 탭의 버튼·토글 콜백이 같은 탭의 다른 항목(`AddText` 상태 글 등) 값을 바꿔도, 항목은 패널을 열거나 탭을 고를 때만 getter를 다시 읽어 화면이 그대로임. 프로젝트가 부를 수 있는 공개 새로 고침(`OptionsTab.Refresh` 공개 또는 `OptionsPanel.RefreshActiveTab`)이나 콜백 뒤 자동 새로 고침이 필요함. 지금은 패널을 껐다 켜야 하는데 그러면 Settings 탭의 저장 안 한 값이 파일 값으로 돌아감 — 발견일: 2026-12-07
+- [ ] 옵션 패널: 프로젝트 탭의 버튼·토글 콜백이 같은 탭의 다른 항목(`AddText` 상태 글 등) 값을 바꿔도, 항목은 패널을 열거나 탭을 고를 때만 getter를 다시 읽어 화면이 그대로임. 프로젝트가 부를 수 있는 공개 새로 고침(`OptionsTab.Refresh` 공개 또는 `OptionsPanel.RefreshActiveTab`)이나 콜백 뒤 자동 새로 고침이 필요함. 지금은 패널을 껐다 켜야 하는데 그러면 Settings 탭의 저장 안 한 값이 파일 값으로 돌아감. 프로젝트 탭이 Settings 탭처럼 닫을 때 저장 안 한 값을 버리려면 패널 열림·닫힘 알림도 필요함(지금은 프레임마다 `IsOpen` 을 확인해야 함, 2026-12-11 추가) — 발견일: 2026-12-07
 - [ ] 씬마다 `RootLifetimeScope` 를 두는 구성에서 첫 씬의 스코프가 사라지면 그 컨테이너의 `TemplateInputActions` 가 Dispose되어, DontDestroyOnLoad로 남은 원본 `GameManagerBase`(D·I·M 키)와 `SystemCanvas`(O 키)가 파괴된 입력 에셋을 들고 있게 됨. 두 번째 씬부터 이 키들이 동작하지 않을 수 있음(F 키는 컨테이너마다 새로 만들어져 남음). 코드 리뷰로 찾았고 실기 확인은 안 함 — 발견일: 2026-12-07
 - [ ] 영상 재생기 실기 확인: 4K HAP 재생, Unity 백엔드와 섞어 쓰기, 여러 PC 동기화, 하드웨어 디코딩(D3D11VA)을 전시 PC의 GPU(다른 제조사 포함)에서 오래 틀기
 - [ ] `RootLifetimeScope` 가 자동으로 뜨는 프로젝트(VContainerSettings)에서 전체 PlayMode 테스트가 길어지면(영상 코드 없이 기다리기만 하는 36초짜리 테스트를 더해도 재현) `UIManagerTests.의존성_주입_누락시_안내_오류를_출력한다` 등 로그를 기대하는 기존 테스트가 "Unhandled log"·"Expected log did not appear" 로 실패함. VContainerSettings 를 빼면 통과. 원인은 아직 모름 — 발견일: 2026-11-24
