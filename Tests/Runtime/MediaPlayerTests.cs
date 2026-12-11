@@ -193,6 +193,184 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 재생 중에 오브젝트를 껐다 켜면 Play를 부르지 않아도 보던 곳부터 이어 재생하고, 다시 연 것처럼 알리지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 재생_중에_껐다_켜면_보던_곳부터_이어_재생한다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _player.PlaybackRate = 0.5f;
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 20).AwaitWithRealtimeTimeout(WaitSeconds, "재생해도 프레임이 넘어가지 않음");
+
+            long before = _player.CurrentFrame;
+            await ToggleAsync();
+            Assert.AreEqual(MediaState.Playing, _player.State.CurrentValue);
+            long first = await WaitForFrameAsync();
+            float start = Time.realtimeSinceStartup;
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= first + 15).AwaitWithRealtimeTimeout(WaitSeconds, "켠 뒤 그림이 넘어가지 않음");
+
+            Assert.That(first, Is.InRange(before - FrameTolerance, before + 3), $"보던 곳({before})이 아닌 {first}부터 재생함");
+            // 0.5배속이면 15프레임에 1초가 걸림. 원래 배속으로 돌아갔으면 0.5초.
+            Assert.Greater(Time.realtimeSinceStartup - start, 0.75f, "켠 뒤 배속이 풀림");
+            Assert.AreEqual(MediaState.Playing, _player.State.CurrentValue);
+            Assert.AreEqual(1, _received.FindAll(type => type == MediaEventType.ReadyToPlay).Count, "준비 알림을 다시 보냄");
+        });
+
+        /// <summary>
+        /// 껐다 켠 프레임에 바로 Play해도 처음이나 멈춤으로 돌아가지 않고 보던 곳부터 재생해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 껐다_켜자마자_Play하면_보던_곳부터_재생한다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            Assert.IsTrue(await _player.SeekToFrameAsync(30, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            long before = _player.CurrentFrame;
+
+            await ToggleAsync();
+            _player.Play();
+            Assert.IsTrue(_player.IsPlaying, "돌아가는 동안 IsPlaying이 false임");
+            long first = await WaitForFrameAsync();
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= first + 10).AwaitWithRealtimeTimeout(WaitSeconds, "켠 뒤 Play해도 그림이 넘어가지 않음");
+
+            Assert.That(first, Is.InRange(before - FrameTolerance, before + 10), $"보던 곳({before})이 아닌 {first}부터 재생함");
+            Assert.AreEqual(MediaState.Playing, _player.State.CurrentValue);
+        });
+
+        /// <summary>
+        /// 멈춘 영상은 껐다 켜도(다시 켜지는 도중에 또 꺼도) 같은 그림에서 멈춰 있어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 멈춘_영상은_껐다_켜도_같은_그림이_보인다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            // 탐색하지 않고 재생으로 옮겨, 예전 탐색 목표로 돌아가도 드러나게 함.
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 20).AwaitWithRealtimeTimeout(WaitSeconds, "재생해도 프레임이 넘어가지 않음");
+            _player.Pause();
+            await UniTask.DelayFrame(5);
+            long before = _player.CurrentFrame;
+
+            // 같은 프레임 안에서 껐다 켜도 그림이 돌아와야 함.
+            _go.SetActive(false);
+            _go.SetActive(true);
+            await UniTask.DelayFrame(2);
+            await WaitForFrameAsync();
+
+            // 준비 중에 또 끄고, 보던 프레임으로 돌아가는 탐색 중에 또 끔. 부하로 탐색 중인 때를 놓쳤으면 돌아온 뒤에 끔.
+            await ToggleAsync();
+            await UniTask.DelayFrame(2);
+            await ToggleAsync();
+            await UniTask.WaitUntil(() => _player.IsSeeking || _player.CurrentFrame >= 0).AwaitWithRealtimeTimeout(WaitSeconds, "보던 프레임으로 돌아가지 않음");
+            await ToggleAsync();
+
+            await WaitForFrameAsync();
+            await UniTask.DelayFrame(10);
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - before)), FrameTolerance, $"보던 그림 {before}, 켠 뒤 {shown}");
+            Assert.AreEqual(MediaState.Paused, _player.State.CurrentValue);
+            Assert.IsFalse(_player.IsPlaying, "멈춘 영상을 재생함");
+            Assert.IsFalse(_player.IsSeeking, "돌아온 뒤에도 탐색 중임");
+        });
+
+        /// <summary>
+        /// 꺼져 있는 동안 요청한 탐색은 시간이 초과돼도, 켜면 그 프레임이 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 꺼진_동안_시간_초과된_탐색도_켜면_그_프레임이_보인다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _go.SetActive(false);
+            Assert.IsFalse(await _player.SeekToFrameAsync(50, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), "꺼져 있는데 탐색이 끝남");
+
+            _go.SetActive(true);
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 50 - FrameTolerance).AwaitWithRealtimeTimeout(WaitSeconds, "켠 뒤 탐색한 프레임이 보이지 않음");
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - 50)), FrameTolerance, $"요청 50, 보이는 그림 {shown}");
+        });
+
+        /// <summary>
+        /// 끝난 영상은 껐다 켜도 끝난 채 마지막 그림이 보이고, 그 뒤 Play하면 처음부터 재생해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 끝난_영상은_껐다_켜도_끝난_채다() => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            _player.PlaybackRate = 4f;
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.State.CurrentValue == MediaState.Finished)
+                .AwaitWithRealtimeTimeout(WaitSeconds, "끝까지 재생해도 Finished가 되지 않음");
+            _player.PlaybackRate = 1f;
+            // 마지막 그림은 끝남 알림보다 늦게 올라올 수 있음.
+            await UniTask.DelayFrame(10);
+            long last = _player.CurrentFrame;
+
+            await ToggleAsync();
+            await WaitForFrameAsync();
+            await UniTask.DelayFrame(10);
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => _player.Texture);
+            Assert.LessOrEqual(Mathf.Abs((int)(shown - last)), FrameTolerance, $"끝난 그림 {last}, 켠 뒤 {shown}");
+            Assert.AreEqual(MediaState.Finished, _player.State.CurrentValue);
+            Assert.AreEqual(1, _received.FindAll(type => type == MediaEventType.FinishedPlaying).Count, "끝남을 다시 알림");
+
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 5 && _player.CurrentFrame < 60).AwaitWithRealtimeTimeout(WaitSeconds, "Play해도 처음부터 재생하지 않음");
+        });
+
+        /// <summary>
+        /// 여는 중이나 탐색 중에 껐다 켜도 열기와 탐색이 끝나고, 준비 알림은 한 번만 나가야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 여는_중과_탐색_중에_껐다_켜도_끝까지_한다() => UniTask.ToCoroutine(async () =>
+        {
+            UniTask<bool> opening = OpenTestVideoAsync(false);
+            // 컴포넌트만 껐다 켜면 준비 중인 VideoPlayer에 준비를 한 번 더 요청하게 됨(Unity는 알림을 한 번만 보냄).
+            _player.enabled = false;
+            _player.enabled = true;
+            await UniTask.DelayFrame(1);
+            await ToggleAsync();
+            Assert.IsTrue(await opening, "여는 중에 껐다 켜면 열지 못함");
+            await UniTask.DelayFrame(10);
+            Assert.AreEqual(1, _received.FindAll(type => type == MediaEventType.ReadyToPlay).Count, "준비 알림을 다시 보냄");
+
+            UniTask<bool> seeking = _player.SeekToFrameAsync(60, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            await ToggleAsync();
+            Assert.IsTrue(await seeking, "탐색 중에 껐다 켜면 탐색이 끝나지 않음");
+            Assert.LessOrEqual(Mathf.Abs((int)(_player.CurrentFrame - 60)), FrameTolerance, $"요청 60, 보이는 그림 {_player.CurrentFrame}");
+        });
+
+        /// <summary>
+        /// 꺼져 있는 동안 파일이 사라져 오류가 났으면, 다시 껐다 켜도 열지 않고 오류를 또 알리지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 다시_켤_때_오류가_난_영상은_또_껐다_켜도_오류를_다시_알리지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            if (_backend != MediaBackendKind.UnityVideo) Assert.Ignore("FFmpeg 백엔드는 파일을 연 채로 두어 켤 때 다시 열지 않음");
+
+            string path = Path.Combine(Application.temporaryCachePath, "MediaPlayerTests_removed.mp4");
+            File.Copy(GetTestVideoPath(), path, true);
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Assert.IsTrue(await _player.OpenAsync(path, NewOptions(false), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+                _go.SetActive(false);
+                await UniTask.WaitUntil(() => TryDelete(path)).AwaitWithRealtimeTimeout(WaitSeconds, "꺼진 재생기가 파일을 놓지 않음");
+                _go.SetActive(true);
+                await UniTask.WaitUntil(() => _player.State.CurrentValue == MediaState.Error).AwaitWithRealtimeTimeout(WaitSeconds, "파일이 없는데 오류가 되지 않음");
+
+                await ToggleAsync();
+                await UniTask.Delay(500, DelayType.UnscaledDeltaTime);
+                Assert.AreEqual(1, _received.FindAll(type => type == MediaEventType.Error).Count, "오류를 다시 알림");
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = false;
+                _player.Close();
+                TryDelete(path);
+            }
+        });
+
+        /// <summary>
         /// 멈춘 상태에서 프레임을 탐색하면 그 근처 그림이 올라오고, CurrentFrame이 보이는 그림과 같아야 함.
         /// Unity VideoPlayer 백엔드는 근사 탐색이므로 한 프레임 차이까지 허용함.
         /// </summary>
@@ -561,6 +739,41 @@ namespace HuliacDev.Tests
         private static string GetTestVideoPath()
         {
             return Path.Combine(GetMediaFolder(), H264File);
+        }
+
+        /// <summary>
+        /// 파일을 지움. 재생기가 아직 쥐고 있으면 지우지 못하고 false.
+        /// </summary>
+        private static bool TryDelete(string path)
+        {
+            try
+            {
+                File.Delete(path);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 재생기 오브젝트를 끄고 몇 프레임 뒤 다시 켬.
+        /// </summary>
+        private async UniTask ToggleAsync()
+        {
+            _go.SetActive(false);
+            await UniTask.DelayFrame(5);
+            _go.SetActive(true);
+        }
+
+        /// <summary>
+        /// 텍스처가 있는 첫 그림이 보일 때까지 기다려 그 번호를 돌려줌.
+        /// </summary>
+        private async UniTask<long> WaitForFrameAsync()
+        {
+            await UniTask.WaitUntil(() => _player.CurrentFrame >= 0 && _player.Texture).AwaitWithRealtimeTimeout(WaitSeconds, "그림이 다시 올라오지 않음");
+            return _player.CurrentFrame;
         }
 
         /// <summary>

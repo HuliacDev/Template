@@ -1,6 +1,13 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-3] - 2026-12-12
+
+### Fixed
+
+- **MediaPlayer 껐다 켜기(Unity VideoPlayer 백엔드)**(`Runtime/Video/Backends/UnityVideoBackend.cs`, `Runtime/Video/MediaPlayer.cs`): 열려 있는 `MediaPlayer` 의 GameObject(부모 포함)를 껐다 켜면 그림이 사라지고, 재생 중이던 영상은 상태만 `Playing` 인 채 멈추던 것을 고침. 켠 뒤 `Play` 를 불러도 준비 알림(`MetaDataReady`·`ReadyToPlay`)이 다시 나가며 첫 프레임에서 멈췄음. 이제 FFmpeg 백엔드처럼 켜기만 하면 보던 프레임으로 돌아가, 재생 중이던 영상은 이어 재생하고 멈춘 영상·끝난 영상은 그 그림과 상태를 유지하며 준비 알림을 다시 보내지 않음. Unity `VideoPlayer` 는 꺼지면 준비가 풀려 다시 열어야 하므로 그림이 돌아올 때까지 시간이 걸리고(개발 PC에서 1080p30 H.264 0.1~0.4초, 4K60 H.264 0.1~2.3초, 프레임 위치에 따라 다름), 그동안 `Texture` 는 null, `CurrentFrame` 은 -1, `CurrentTime` 은 0임. 그림이 돌아와도 `FirstFrameReady` 는 다시 보내지 않으므로, `Texture` 를 직접 쓰는 코드는 매 프레임 다시 읽을 것(출력 컴포넌트는 알아서 다시 넣음). 켠 뒤 `Play` 나 탐색을 직접 부르던 코드는 그대로 둬도 되지만, 다시 오는 `ReadyToPlay` 를 기다리던 코드는 기다림을 뺄 것. 꺼져 있는 동안 요청한 탐색은 켠 뒤 그 프레임으로 감(시간이 초과돼 `SeekToFrameAsync` 가 false를 돌려줬어도). 꺼져 있는 동안 파일이 없어졌으면 켤 때 `Error` 가 됨(`OpenAsync` 로 다시 열 것). 알려진 문제: 4K60 H.264에서 드물게(약 190번 중 2~3번) `VideoPlayer` 가 끝에 닿았다고 잘못 알려 반복 영상이 처음부터 재생되므로, 자주 껐다 켜는 화면은 FFmpeg 백엔드(기본)를 쓸 것. FFmpeg 백엔드의 동작은 바뀌지 않음. 테스트 7건(`MediaPlayerTests`, 6건은 두 백엔드에서 실행)
+- **FfmpegBackend Editor 비정상 종료**(`Runtime/Video/Backends/FfmpegBackend.cs`): Unity 백엔드로 튼 영상을 닫은 직후(약 0.1초 안) FFmpeg 백엔드로 처음 영상을 열면 Editor가 로그 없이 꺼지던 것(힙 손상 `0xc0000374`)을 고침. DLL이 두 번 올라왔는지 세려고 읽던 `Process.Modules` 가, 그사이 Media Foundation DLL이 내려가면 Mono의 힙을 깨뜨렸음. Windows API로 모듈 이름을 직접 읽게 바꿈. Editor에서만 도는 검사라 빌드에는 없던 문제임. 꺼지던 조합을 다시 실행해 모두 정상으로 끝나는 것과, DLL을 일부러 두 번 올리면 "Restart the Editor" 오류가 그대로 나오는 것을 확인함(테스트는 추가하지 않음. 실패하면 테스트 실행기까지 꺼짐)
+
 ## [26.12.12-2] - 2026-12-12
 
 ### Fixed
