@@ -4,6 +4,19 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-12 02:29] Claude → 서브에이전트 · Unity 백엔드 영상의 검은 첫 그림 (fix/video-first-frame)
+- 요청: `MediaPlaylist` 를 Unity 백엔드로 시작하면 첫 한 프레임이 검게 나오는 것을 고치기.
+- 변경: 원인은 재생 목록이 아니라 `UnityVideoBackend.Texture` 가 첫 그림 전에 빈 텍스처를 내준 것. 첫 `frameReady` 전에는 null을 돌려줌. 버전 26.12.12-2.
+- Claude 확인(검증 프로젝트 batchmode PlayMode, 그래픽 켬):
+  - 새 테스트 2건이 고치기 전 코드에서 실패(Unity 백엔드만), 고친 뒤 통과. 전체 332/332
+  - 실제 크기 영상 목록을 조합마다 20초씩 매 프레임 읽어 검은 그림 0(고치기 전에는 Unity 백엔드에서 시작할 때마다 1)
+  - Unity 백엔드로 연 직후 `ExtractFrameAsync(0)`·`SeekToFrameAsync(0)`·`Stop` 을 영상 두 개로 5번씩 → 모두 첫 그림이 올라옴
+- 대신 검증: 서브에이전트 1묶음, agy 할당량 초과(429, 12-14 오전까지).
+  - 첫 그림 전 null이 되면서 나빠지는 곳(열기·탐색·크로스페이드·바로 넘어가기·추출·UIManager) → 통과
+  - 새 테스트 → 낮음: 부하가 크면 텍스처 내용이 늦게 바뀌어 실패할 수 있음 → 고침: 순서를 먼저 확인하고 그림은 기다려 확인. 클래스 요약이 Unity 백엔드 시험과 맞지 않음 → 고침
+  - 문서 → 낮음: CHANGELOG의 MediaToMaterial 설명이 틀림, `OpenAsync` 직후 `Texture` 를 직접 읽는 코드의 영향과 USAGE의 null 조건이 빠짐 → 고침
+- 남은 것: 재생 중인 오브젝트를 껐다 켠 뒤 바로 `Play` 하면 멈추는 문제를 시험 중에 찾음(이번 변경과 무관) → TODO.
+
 ### [2026-12-12 02:15] Claude → 서브에이전트 · TODO 5건: 옵션 패널 새로 고침, JSON 저장 모양, 루트 스코프, 긴 테스트 실패, 영상 실기 (feat/options-refresh-json-style)
 - 요청: TODO "할 일" 5건을 모두 처리. 영상 연속 재생은 전시 PC의 다른 세션에 맡기기로 함.
 - 변경: `OptionsTab.Refresh` 공개와 `OptionsPanel.OpenChanged`, `JsonLoader` 저장이 기존 파일의 들여쓰기·줄바꿈을 따르고 float을 짧게 적음(`JsonTextStyle`), 루트 스코프가 씬과 함께 파괴되면 `GameManagerBase` 가 오류를 한 번 남김, 패키지 테스트 전에 무입력 타이머를 멈춤(`TestRunSetup`). 버전 26.12.12-1.

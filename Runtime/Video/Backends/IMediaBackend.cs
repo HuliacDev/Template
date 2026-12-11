@@ -53,7 +53,7 @@ namespace HuliacDev.Video
         MediaInfo Info { get; }
 
         /// <summary>
-        /// 지금 보이는 그림의 텍스처. 첫 그림이 올라오기 전에는 null일 수 있음.
+        /// 지금 보이는 그림의 텍스처. 첫 그림이 올라오기 전에는 null이어야 함(빈 텍스처를 내주면 출력 컴포넌트가 검은 그림을 보임).
         /// </summary>
         Texture Texture { get; }
 

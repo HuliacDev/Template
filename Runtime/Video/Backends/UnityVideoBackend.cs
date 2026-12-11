@@ -93,7 +93,8 @@ namespace HuliacDev.Video
 
         public MediaInfo Info => _info;
 
-        public Texture Texture => _isPrepared && _player ? _player.texture : null;
+        // VideoPlayer.texture는 준비가 끝나면 첫 그림이 올라오기 전에도 빈(검은) 텍스처로 있으므로, 그때까지는 내보내지 않음.
+        public Texture Texture => _isPrepared && _player && _readyFrame >= 0 ? _player.texture : null;
 
         // APIOnly 텍스처도 Unity 텍스처 좌표 기준으로 바로 서 있음(D3D11에서 확인).
         public MediaTextureLayout TextureLayout => new MediaTextureLayout(MediaPixelFormat.Rgba, false, false);
