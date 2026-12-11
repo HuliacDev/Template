@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -159,38 +160,60 @@ namespace HuliacDev.Video
         // 에디터에서 열려 있는 네이티브 영상 번호. Play 중 스크립트 컴파일처럼 OnDestroy 없이 도메인이 다시 올라오면 닫을 기회가 없어
         // 작업 스레드·디코더가 Editor를 끌 때까지 남으므로, 리로드 직전에 모두 닫음
         private static readonly System.Collections.Generic.HashSet<int> OpenIds = new System.Collections.Generic.HashSet<int>();
-        // 이 프로세스에 올라온 네이티브 DLL 사본 수(0이면 아직 세지 않음, -1이면 세지 못함). 도메인이 다시 올라오면 다시 셈
+        // 한 번에 읽을 모듈 수. Editor에는 보통 수백 개가 올라와 있음
+        private const int MaxModules = 4096;
+        private const int MaxModuleNameLength = 260;
+
+        // 이 프로세스에 올라온 네이티브 DLL 사본 수(0이면 아직 세지 못함). 도메인이 다시 올라오면 다시 셈
         private static int _pluginCopies;
         private static bool _isReloadHooked;
 
         /// <summary>
         /// 네이티브 DLL이 이 프로세스에 두 번 올라왔으면 true. Editor를 켠 채 패키지를 갱신하면 패키지 폴더 경로가 바뀌어
         /// 새 경로의 DLL이 한 번 더 올라가는데, 그 사본은 UnityPluginLoad를 받지 못해 그래픽 장치가 없고 렌더 이벤트가 아무것도 올리지 않음.
+        /// 모듈 목록을 읽지 못하면 false(중복이면 열기 시간 제한으로 실패함).
+        /// <para>
+        /// Process.Modules는 쓰지 않음. 목록을 읽는 사이 다른 DLL이 내려가면(VideoPlayer를 지운 직후의 Media Foundation) Mono가 힙을 깨뜨려 Editor가 꺼짐.
+        /// </para>
         /// </summary>
         private static bool IsPluginLoadedTwice()
         {
             if (_pluginCopies != 0) return _pluginCopies > 1;
 
-            int copies = 0;
-            try
+            IntPtr process = GetCurrentProcess();
+            IntPtr[] modules = new IntPtr[MaxModules];
+            if (!K32EnumProcessModules(process, modules, modules.Length * IntPtr.Size, out int neededBytes)) return false;
+
+            int count = Mathf.Min(neededBytes / IntPtr.Size, modules.Length);
+            System.Text.StringBuilder name = new System.Text.StringBuilder(MaxModuleNameLength);
+            for (int i = 0; i < count; i++)
             {
-                using (System.Diagnostics.Process process = System.Diagnostics.Process.GetCurrentProcess())
-                {
-                    foreach (System.Diagnostics.ProcessModule module in process.Modules)
-                    {
-                        if (string.Equals(module.ModuleName, FfmpegNative.DllFileName, StringComparison.OrdinalIgnoreCase)) copies++;
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // 모듈 목록을 읽지 못하면 검사하지 않음(중복이면 예전처럼 열기 시간 제한으로 실패함)
-                copies = -1;
+                // 그사이 내려간 모듈은 이름을 읽지 못하므로 건너뜀
+                if (K32GetModuleBaseNameW(process, modules[i], name, name.Capacity) == 0) continue;
+                if (string.Equals(name.ToString(), FfmpegNative.DllFileName, StringComparison.OrdinalIgnoreCase)) _pluginCopies++;
             }
 
-            _pluginCopies = copies == 0 ? -1 : copies;
             return _pluginCopies > 1;
         }
+
+        /// <summary>
+        /// 이 프로세스를 가리키는 가짜 핸들. 닫지 않아도 됨.
+        /// </summary>
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        /// <summary>
+        /// 프로세스에 올라온 모듈의 핸들을 배열에 채움. neededBytes는 모두 담는 데 필요한 크기.
+        /// </summary>
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool K32EnumProcessModules(IntPtr process, [Out] IntPtr[] modules, int sizeBytes, out int neededBytes);
+
+        /// <summary>
+        /// 모듈의 파일 이름을 읽어 그 길이를 돌려줌. 이미 내려간 모듈이면 0.
+        /// </summary>
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int K32GetModuleBaseNameW(IntPtr process, IntPtr module, System.Text.StringBuilder name, int size);
 
         private static void RegisterOpenId(int id)
         {
@@ -298,6 +321,13 @@ namespace HuliacDev.Video
         {
             _isMuted = muted;
             ApplyGain();
+        }
+
+        /// <summary>
+        /// 할 일 없음. 재생 시계가 Update에서만 흘러, 꺼져 있던 동안 멈췄다가 그대로 이어짐.
+        /// </summary>
+        public void OnEnabled()
+        {
         }
 
         /// <summary>

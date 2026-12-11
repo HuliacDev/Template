@@ -605,6 +605,14 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
+        /// 오브젝트가 다시 켜졌음을 백엔드에 알려, 꺼지기 전 프레임과 재생 여부로 이어지게 함.
+        /// </summary>
+        private void OnEnable()
+        {
+            if (_backend != null) _backend.OnEnabled();
+        }
+
+        /// <summary>
         /// 백엔드를 돌리고 새 그림이 올라왔는지 확인함.
         /// </summary>
         private void Update()

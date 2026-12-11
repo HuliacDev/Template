@@ -148,6 +148,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
   - `targetTexture` 를 비우면 `Output` 은 첫 그림이 올라온 뒤에 생기고, 크기가 다른 영상으로 넘어가면 새로 만들어집니다. 이때는 RawImage에 매 프레임 `Output` 을 다시 넣으세요.
   - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MediaOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
   - 크로스페이드 동안 두 영상을 함께 디코딩하므로, 4K 두 개를 동시에 풀 수 있는지 확인하세요. `CurrentPlayer` 로 지금 영상의 `CurrentFrame`·통계를 볼 수 있습니다.
+- 열려 있는 `MediaPlayer` 의 GameObject를 껐다 켜면 `Play` 를 부르지 않아도 보던 프레임에서 이어집니다(재생 중이었으면 재생, 멈췄거나 끝났으면 그 그림 그대로). Unity 백엔드는 켤 때 영상을 다시 준비하므로 그림이 돌아올 때까지 0.1~2초쯤 걸립니다(해상도와 프레임 위치에 따라 다름). 그동안 `Texture` 가 null이라 `MediaRawImage` 는 `DefaultTexture`(비었으면 RawImage를 끔), `MediaToMaterial` 은 Inspector의 `defaultTexture`(없으면 머티리얼의 원래 텍스처)를 보이고, `MediaToRenderTexture` 와 `MediaPlaylist` 의 `Output` 에는 마지막 그림이 남습니다. `FirstFrameReady` 는 다시 보내지 않습니다.
 - 배경 영상을 반복 지점의 멈칫 없이 계속 틀려면 FFmpeg 백엔드(기본)에서는 `MediaPlayer` 를 `MediaOpenOptions.Loop = true` 로 열면 됩니다(네이티브가 처음 부분을 미리 디코딩함). Unity 백엔드로 열어야 하거나 재생기 두 개를 번갈아 쓰고 싶으면 `MediaPlaylist` 에 영상 하나를 넣고 `loop` 를 켭니다(`CrossfadeSeconds = 0`).
 
   ```csharp

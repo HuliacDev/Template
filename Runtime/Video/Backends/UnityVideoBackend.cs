@@ -9,6 +9,9 @@ namespace HuliacDev.Video
     /// <para>
     /// VideoPlayer는 재생기 아래 자식 오브젝트에 만들고 APIOnly로 써서 RenderTexture 복사 없이 VideoPlayer.texture를 그대로 내보냄.
     /// </para>
+    /// <para>
+    /// VideoPlayer는 오브젝트가 꺼지면 준비가 풀려 텍스처와 위치를 잃으므로, 다시 켜지면 준비부터 다시 해 보던 프레임과 재생 여부로 되돌림.
+    /// </para>
     /// </summary>
     internal sealed class UnityVideoBackend : IMediaBackend
     {
@@ -32,6 +35,8 @@ namespace HuliacDev.Video
         private MediaInfo _info;
         // 텍스처에 실제로 올라온 마지막 프레임 번호(frameReady). VideoPlayer.frame은 탐색 목표로 먼저 바뀌므로 쓰지 않음.
         private long _readyFrame = -1;
+        // 다시 준비한 뒤 돌아갈 프레임. 그림이 올라온 적이 없으면 -1.
+        private long _restoreFrame = -1;
         // 마지막으로 요청받은 탐색 목표
         private long _seekTarget = -1;
         // VideoPlayer에 실제로 보낸 탐색 목표. 탐색은 한 번에 하나만 보냄.
@@ -48,6 +53,14 @@ namespace HuliacDev.Video
         private bool _isSeekPending;
         // VideoPlayer가 아직 seekCompleted를 보내지 않은 탐색이 있는지(재생기 쪽 탐색을 끝내도 VideoPlayer는 계속 처리함)
         private bool _isPlayerSeeking;
+        // 재생을 요청받았고 멈추거나 끝나지 않았는지
+        private bool _isPlayRequested;
+        // 오브젝트가 켜졌음을 알림받았고 아직 준비가 풀렸는지 확인하지 않음
+        private bool _isEnableReported;
+        // 준비가 풀려 다시 준비하고 보던 프레임으로 돌아가는 중인지. 그동안 텍스처를 내보내지 않음.
+        private bool _isRestoring;
+        // 오류가 났는지. 다시 켜져도 준비를 다시 하지 않음.
+        private bool _hasFailed;
         private bool _isMuted;
         private bool _isDisposed;
 
@@ -87,19 +100,21 @@ namespace HuliacDev.Video
 
         public bool IsPrepared => _isPrepared;
 
-        public bool IsPlaying => _isPrepared && _player && _player.isPlaying;
+        // 꺼져 있거나 보던 프레임으로 돌아가는 동안에는 VideoPlayer가 멈춰 있으므로, 돌아간 뒤 재생할지를 돌려줌.
+        public bool IsPlaying => _isPrepared && _player && (_player.isPrepared && !_isRestoring ? _player.isPlaying : _isPlayRequested);
 
         public bool IsSeeking => _isSeeking;
 
         public MediaInfo Info => _info;
 
         // VideoPlayer.texture는 준비가 끝나면 첫 그림이 올라오기 전에도 빈(검은) 텍스처로 있으므로, 그때까지는 내보내지 않음.
-        public Texture Texture => _isPrepared && _player && _readyFrame >= 0 ? _player.texture : null;
+        // 되돌아가는 동안 올라오는 처음 그림도 내보내지 않음.
+        public Texture Texture => _isPrepared && !_isRestoring && _player && _readyFrame >= 0 ? _player.texture : null;
 
         // APIOnly 텍스처도 Unity 텍스처 좌표 기준으로 바로 서 있음(D3D11에서 확인).
         public MediaTextureLayout TextureLayout => new MediaTextureLayout(MediaPixelFormat.Rgba, false, false);
 
-        public long TextureFrame => _isPrepared && _player && _player.texture ? _readyFrame : -1;
+        public long TextureFrame => _isPrepared && !_isRestoring && _player && _player.texture ? _readyFrame : -1;
 
         /// <summary>
         /// 파일 경로를 file URI로 바꿔 VideoPlayer 준비를 시작함.
@@ -117,11 +132,15 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 재생을 시작하거나 이어 감.
+        /// 재생을 시작하거나 이어 감. 보던 프레임으로 돌아가는 중이면 돌아간 뒤 재생함.
         /// </summary>
         public void Play()
         {
-            if (_isPrepared) _player.Play();
+            if (!_isPrepared) return;
+
+            _isPlayRequested = true;
+            // 준비가 풀린 VideoPlayer에 Play를 부르면 처음부터 재생하므로 부르지 않음.
+            if (!_isRestoring && _player.isPrepared) _player.Play();
         }
 
         /// <summary>
@@ -129,7 +148,10 @@ namespace HuliacDev.Video
         /// </summary>
         public void Pause()
         {
-            if (_isPrepared) _player.Pause();
+            if (!_isPrepared) return;
+
+            _isPlayRequested = false;
+            _player.Pause();
         }
 
         /// <summary>
@@ -144,6 +166,13 @@ namespace HuliacDev.Video
             if (!_isPrepared) return;
 
             _seekTarget = frame;
+            if (!_player.isPrepared)
+            {
+                // 오브젝트가 꺼져 준비가 풀렸음. 다시 준비한 뒤 이 목표로 탐색함.
+                _isSeeking = true;
+                return;
+            }
+
             if (_isSeeking)
             {
                 if (_isPlayerSeeking) _isSeekPending = frame != _issuedTarget;
@@ -166,14 +195,30 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 탐색 완료를 더 기다리지 않음.
+        /// 탐색 완료를 더 기다리지 않음. 보던 프레임으로 돌아가는 탐색이었으면 돌아가기를 끝냄.
+        /// 준비가 풀려 있어 보내지 못한 탐색이었으면 그 목표를, 다시 준비한 뒤 돌아갈 프레임으로 남김.
         /// </summary>
         public void CancelSeek()
         {
+            if (_isSeeking && _player && !_player.isPrepared)
+            {
+                _restoreFrame = _seekTarget;
+                _isRestoring = true;
+            }
+
             _isSeeking = false;
             _isSeekCompleted = false;
             _isSeekPending = false;
             _seekSettleSeconds = 0f;
+            if (_isRestoring && _player && _player.isPrepared) EndRestore();
+        }
+
+        /// <summary>
+        /// 재생기 오브젝트가 켜졌음. 이때는 자식 VideoPlayer가 아직 켜지지 않았을 수 있어 다음 Update에서 준비가 풀렸는지 확인함.
+        /// </summary>
+        public void OnEnabled()
+        {
+            _isEnableReported = true;
         }
 
         /// <summary>
@@ -211,10 +256,16 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// seekCompleted가 오지 않거나, 온 뒤 새 그림 알림이 오지 않으면 정한 시간 뒤 다음으로 넘어감.
+        /// 오브젝트가 다시 켜졌으면 준비가 풀렸는지 확인함. seekCompleted가 오지 않거나, 온 뒤 새 그림 알림이 오지 않으면 정한 시간 뒤 다음으로 넘어감.
         /// </summary>
         public void Update()
         {
+            if (_isEnableReported)
+            {
+                _isEnableReported = false;
+                if (!_hasFailed && _player && !_player.isPrepared) PrepareAgain();
+            }
+
             if (_isPlayerSeeking)
             {
                 _playerSeekSeconds += Time.unscaledDeltaTime;
@@ -246,6 +297,35 @@ namespace HuliacDev.Video
             _player.frameReady -= _onFrameReady;
             _player.Stop();
             if (_host) UnityEngine.Object.Destroy(_host);
+        }
+
+        /// <summary>
+        /// 오브젝트가 꺼져 풀린 준비를 다시 시작함. 열려 있던 영상이면 보던 프레임을 기억해 두고, 준비가 끝나면 그리로 돌아감(HandlePrepared).
+        /// </summary>
+        private void PrepareAgain()
+        {
+            if (_isPrepared)
+            {
+                // 돌아가는 중에 또 꺼졌거나 꺼진 동안 탐색이 취소됐으면, 이미 기억한 프레임을 그대로 씀.
+                if (!_isRestoring) _restoreFrame = _readyFrame;
+                _isRestoring = true;
+                _readyFrame = -1;
+                // 꺼지기 전에 보낸 탐색은 끝났다는 알림이 오지 않음. 기다리던 목표(_seekTarget)는 준비가 끝난 뒤 다시 보냄.
+                _isPlayerSeeking = false;
+                _isSeekPending = false;
+                _isSeekCompleted = false;
+            }
+
+            _player.Prepare();
+        }
+
+        /// <summary>
+        /// 보던 프레임으로 돌아왔음. 텍스처를 다시 내보내고, 재생 중이던 영상이면 이어 재생함.
+        /// </summary>
+        private void EndRestore()
+        {
+            _isRestoring = false;
+            if (_isPlayRequested) _player.Play();
         }
 
         /// <summary>
@@ -322,7 +402,7 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 준비가 끝나면 영상 정보를 읽어 재생기에 알림.
+        /// 준비가 끝나면 영상 정보를 읽어 재생기에 알림. 다시 준비한 것이면 알리지 않고 기다리던 탐색 목표나 보던 프레임으로 돌아감.
         /// </summary>
         private void HandlePrepared(VideoPlayer source)
         {
@@ -337,7 +417,16 @@ namespace HuliacDev.Video
             ApplyVolume();
             // 한 번도 재생하지 않은 VideoPlayer는 탐색해도 그림을 디코딩하지 않으므로, 멈춘 채 시작해 첫 그림과 탐색 그림이 올라오게 함.
             source.Pause();
-            _listener.OnBackendPrepared(this);
+            if (!_isRestoring)
+            {
+                _listener.OnBackendPrepared(this);
+                return;
+            }
+
+            // 돌아가는 탐색도 _seekTarget에 적어, 끝나기 전에 또 꺼지면 같은 프레임으로 다시 돌아가게 함.
+            if (!_isSeeking) _seekTarget = _restoreFrame;
+            if (_seekTarget >= 0) IssueSeek(_seekTarget);
+            else EndRestore();
         }
 
         /// <summary>
@@ -351,6 +440,7 @@ namespace HuliacDev.Video
             }
             else
             {
+                _isPlayRequested = false;
                 _listener.OnBackendFinished(this);
             }
         }
@@ -395,6 +485,9 @@ namespace HuliacDev.Video
         /// </summary>
         private void HandleError(VideoPlayer source, string message)
         {
+            _hasFailed = true;
+            // CancelSeek이 돌아가기를 끝내며 재생을 시작하지 않게 함.
+            _isPlayRequested = false;
             CancelSeek();
             _isPlayerSeeking = false;
             _listener.OnBackendError(this, message);
