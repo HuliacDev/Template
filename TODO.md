@@ -10,10 +10,11 @@
 ## 할 일
 
 - [ ] 영상 재생기 실기 확인(남은 것): 하드웨어 디코딩(D3D11VA)을 전시 PC에서 오래 틀기, 다른 제조사 GPU(AMD·Intel)에서 하드웨어 디코딩, 여러 PC 동기화(`SyncToTime`). 4K60 HAP·HAP Q, 4K60 HAP 두 개 동시, HAP·Unity 백엔드·하드웨어 디코딩 4K60 H.264를 함께 트는 것은 NVIDIA GPU 개발 PC에서 30초씩 확인함(건너뛴 프레임 0, 2026-12-12)
-- [ ] `MediaPlaylist` 를 Unity 백엔드(`MediaBackendKind.UnityVideo`)로 시작하면 첫 그림이 올라오기 전 한 프레임 동안 `Output` 이 검게 그려짐(`TextureUpdateCount` 가 0인데 `LateUpdate` 가 복사함). 항목이 바뀔 때와 FFmpeg 백엔드에서는 생기지 않음 — 발견일: 2026-12-12
+- [ ] 영상 재생기: Unity 백엔드로 재생 중인 `MediaPlayer` 의 GameObject를 껐다 켠 뒤 바로 `Play` 하면 그림이 한두 장만 올라오고 멈춤(상태는 `Ready`). `VideoPlayer` 가 다시 준비되면서 `UnityVideoBackend.HandlePrepared` 가 멈춘 상태로 되돌리는 것으로 보임. 매번 재현됨 — 발견일: 2026-12-12
 
 ## 완료
 
+- [x] Unity 백엔드로 연 영상이 첫 그림 전에 빈 텍스처를 내주어 `MediaPlaylist` 가 시작할 때 한 프레임 검게 그려지던 것 — 완료: 2026-12-12 (#116, 26.12.12-2)
 - [x] 옵션 패널: 콜백이 바꾼 같은 탭의 값을 다시 그리는 공개 `OptionsTab.Refresh` 와, 열림·닫힘 알림 `OptionsPanel.OpenChanged` 를 더함 — 완료: 2026-12-12 (#115, 26.12.12-1)
 - [x] `JsonLoader.Save`/`SaveAsync` 가 들여쓰기와 줄바꿈 문자를 기존 파일에 맞추고 `float` 을 `1.3` 처럼 짧게 적게 함 — 완료: 2026-12-12 (#115, 26.12.12-1)
 - [x] 씬마다 `RootLifetimeScope` 를 두는 구성에서 씬이 바뀌면 D·I·M·O 키가 죽던 것. 실행해서 확인했고, 키뿐 아니라 이벤트(무입력 복귀)도 끊김. 컨테이너가 통째로 정리돼 되살릴 수 없으므로 지원하지 않는 구성으로 정하고, 원인과 고칠 곳을 오류 로그로 알리며 `docs/INSTALL.md` 7번에 VContainerSettings 루트 스코프 구성을 적음 — 완료: 2026-12-12 (#115, 26.12.12-1)

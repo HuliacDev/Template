@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-2] - 2026-12-12
+
+### Fixed
+
+- **MediaPlayer.Texture(Unity VideoPlayer 백엔드)**(`Runtime/Video/Backends/UnityVideoBackend.cs`): 영상을 연 뒤 첫 그림이 올라오기 전에 빈 텍스처를 내주어, `MediaPlaylist` 를 시작할 때 `Output` 이 한 프레임 검게 그려지던 것을 고침. 이제 문서대로 첫 그림 전에는 null임. 그동안 `MediaRawImage` 는 `DefaultTexture`(없으면 RawImage를 끔), `MediaToMaterial` 은 Inspector의 `defaultTexture`(없으면 머티리얼의 원래 텍스처)를 보이고, `MediaToRenderTexture` 는 첫 그림부터 복사함. Unity 백엔드는 `OpenAsync` 가 끝난 직후에도 `Texture` 가 null일 수 있으므로, `Texture` 를 직접 쓰는 코드는 `FirstFrameReady` 알림을 기다릴 것. FFmpeg 백엔드는 바뀌지 않음. 테스트 2건(`MediaPlayerTests`, `MediaPlaylistTests`)
+
 ## [26.12.12-1] - 2026-12-12
 
 ### Added

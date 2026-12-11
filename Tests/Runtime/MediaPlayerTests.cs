@@ -120,6 +120,19 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 첫 그림이 올라오기 전에는 텍스처가 없고, 생긴 때부터 영상 그림이 들어 있어야 함. 빈 텍스처를 내주면 출력 컴포넌트가 검은 그림을 보임.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 첫_그림이_올라온_뒤에_텍스처를_내준다() => UniTask.ToCoroutine(async () =>
+        {
+            OpenTestVideoAsync(false).Forget();
+            await UniTask.WaitUntil(() => _player.Texture, PlayerLoopTiming.PostLateUpdate).AwaitWithRealtimeTimeout(WaitSeconds, "텍스처가 생기지 않음");
+
+            Assert.GreaterOrEqual(_player.CurrentFrame, 0, "첫 그림 전에 텍스처를 내줌");
+            await WaitForPictureAsync(() => _player.Texture);
+        });
+
+        /// <summary>
         /// 재생하지 않고 열기만 해도 첫 그림(0번) 알림이 와야 함.
         /// </summary>
         [UnityTest]
@@ -586,6 +599,28 @@ namespace HuliacDev.Tests
             {
                 Object.DestroyImmediate(pixels);
             }
+        }
+
+        /// <summary>
+        /// 텍스처에 시험 영상 그림이 보일 때까지 기다림. 부하가 크면 내용이 첫 그림 알림보다 몇 프레임 늦게 바뀔 수 있어 바로 판단하지 않음.
+        /// </summary>
+        internal static UniTask WaitForPictureAsync(System.Func<Texture> getTexture)
+        {
+            return UniTask.WaitUntil(() => HasPicture(getTexture())).AwaitWithRealtimeTimeout(TextureCatchUpSeconds, "텍스처가 비어 있음");
+        }
+
+        /// <summary>
+        /// 텍스처에 시험 영상 그림이 들어 있는지. 모든 프레임에 있는 흰 띠가 위나 아래 끝에 보이는지로 판단함(방향은 상관없음).
+        /// </summary>
+        private static bool HasPicture(Texture texture)
+        {
+            RenderTexture rt = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(texture, rt);
+            Texture2D pixels = ReadPixels(rt);
+            RenderTexture.ReleaseTemporary(rt);
+            bool hasBand = pixels.GetPixel(AlwaysBlackColumnX, pixels.height - 4).grayscale > 0.5f || pixels.GetPixel(AlwaysBlackColumnX, 4).grayscale > 0.5f;
+            Object.DestroyImmediate(pixels);
+            return hasBand;
         }
 
         /// <summary>

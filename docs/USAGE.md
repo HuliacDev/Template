@@ -131,7 +131,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
   - HAP 밖의 코덱은 CPU로 디코딩합니다. 16스레드 CPU에서 4K30 영상을 2배속까지 끊김 없이 재생했지만, 4K 영상 여러 개를 동시에 틀면 부하를 확인하세요.
   - Windows x64·Direct3D 11에서만 씁니다. DLL을 불러오지 못하면 경고를 남기고 Unity 백엔드로 엽니다. 패키지를 새 버전으로 바꾼 뒤에는 Editor를 다시 켜세요.
   - DLL은 이 백엔드를 쓰지 않아도 모든 Windows 빌드에 들어갑니다. 앱을 배포할 때 패키지의 `Third Party Notices.md` 와 `Native~/licenses/` 를 함께 넣으세요(FFmpeg LGPL 고지).
-- 프레임 추출: `ExtractFrameAsync(frame, cancellationToken)` 은 그 프레임으로 탐색한 뒤 그 그림을, `CaptureFrameAsync(cancellationToken)` 은 지금 보이는 그림을 새 `Texture2D`(RGBA32, 위아래가 바로 섬)로 GPU에서 비동기로 읽어 옵니다. 썸네일·저장·분석용이며, 돌려받은 텍스처는 쓰고 나서 `Destroy` 하세요. 탐색·읽기에 실패하거나 취소되면 `null` 이고, Unity 백엔드는 탐색처럼 가까운 프레임일 수 있습니다.
+- 프레임 추출: `ExtractFrameAsync(frame, cancellationToken)` 은 그 프레임으로 탐색한 뒤 그 그림을, `CaptureFrameAsync(cancellationToken)` 은 지금 보이는 그림을 새 `Texture2D`(RGBA32, 위아래가 바로 섬)로 GPU에서 비동기로 읽어 옵니다. 썸네일·저장·분석용이며, 돌려받은 텍스처는 쓰고 나서 `Destroy` 하세요. 아직 첫 그림이 없거나, 탐색·읽기에 실패하거나 취소되면 `null` 이고, Unity 백엔드는 탐색처럼 가까운 프레임일 수 있습니다.
 - 재생 통계: `Statistics` 에 재생 중 올라온 그림 수(`PresentedFrames`), 앞으로 넘어가며 건너뛴 프레임 수(`SkippedFrames`, 탐색·반복은 빼고 셈), 최근 1초의 초당 그림 수(`MeasuredFrameRate`)가 있습니다. `ResetStatistics()` 로 0으로 돌립니다. 현장 PC에서 영상이 끊기는지 볼 때 로그로 남기세요.
 - 외부 시계 동기화: 여러 PC·여러 화면의 영상을 맞출 때, 따라가는 쪽에서 재생 중 매 프레임 `SyncToTime(기준 시각)` 을 부릅니다(기준 시각은 네트워크로 받은 마스터의 `CurrentTime` 에 전송 지연과 받은 뒤 흐른 시간을 더한 값 등). 0.5초 이상 어긋나면 탐색하고, 그보다 작으면 배속을 최대 10% 바꿔 천천히 맞춥니다. 반복 영상은 길이로 나눈 나머지로 맞추고, 부르지 않는 프레임이 생기면 `PlaybackRate` 로 돌아갑니다. FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않으므로 소리는 마스터에서만 내세요.
 - 재생 목록(`MediaPlaylist`): 영상 여러 개를 차례로 틀고 바뀔 때 크로스페이드합니다(`CrossfadeSeconds`, 0이면 바로 바꿈). 영상 하나를 넣고 `loop` 를 켜면 반복 지점에서 멈칫 없이 이어집니다(재생기 두 개를 번갈아 씀). 그림은 `Output` RenderTexture에 그리므로 RawImage·머티리얼에 직접 넣습니다.

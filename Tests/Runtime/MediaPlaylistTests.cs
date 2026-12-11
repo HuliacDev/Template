@@ -14,7 +14,7 @@ using Object = UnityEngine.Object;
 namespace HuliacDev.Tests
 {
     /// <summary>
-    /// MediaPlaylist가 영상을 차례로·반복 재생하고 크로스페이드하는지 FFmpeg 백엔드로 검증.
+    /// MediaPlaylist가 영상을 차례로·반복 재생하고 크로스페이드하는지 FFmpeg 백엔드로 검증(첫 그림을 그리는 때는 Unity 백엔드로도 검증).
     /// <para>
     /// 시험 영상은 Tests/Runtime/Media~/make-test-media.sh 로 만든 프레임 번호 그림(128×64, 30fps, 3초)이다.
     /// </para>
@@ -80,6 +80,21 @@ namespace HuliacDev.Tests
             CollectionAssert.AreEqual(new[] { 0, 1 }, _started);
             Assert.IsFalse(_playlist.IsPlaying);
             Assert.IsTrue(_playlist.Output, "그림을 그리지 않음");
+        });
+
+        /// <summary>
+        /// Unity 백엔드로 시작해도 Output은 첫 그림이 올라온 뒤에 생겨야 함. 먼저 생기면 시작할 때 검은 그림이 한 번 보임.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Unity_백엔드로_시작해도_검은_그림을_그리지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            string[] paths = { Path.Combine(MediaPlayerTests.GetMediaFolder(), FirstFile) };
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.UnityVideo, Muted = true };
+            _playlist.PlayAsync(paths, options, false, CancellationToken.None).Forget();
+
+            await UniTask.WaitUntil(() => _playlist.Output, PlayerLoopTiming.PostLateUpdate).AwaitWithRealtimeTimeout(WaitSeconds, "그림을 그리지 않음");
+            Assert.Greater(_playlist.CurrentPlayer.TextureUpdateCount, 0, "첫 그림 전에 빈 텍스처를 그림");
+            await MediaPlayerTests.WaitForPictureAsync(() => _playlist.Output);
         });
 
         /// <summary>
