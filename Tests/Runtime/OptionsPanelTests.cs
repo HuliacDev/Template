@@ -11,6 +11,7 @@ using UnityEngine.UI;
 using HuliacDev.Data;
 using HuliacDev.UI;
 using HuliacDev.Utils;
+using R3;
 
 namespace HuliacDev.Tests
 {
@@ -780,6 +781,213 @@ namespace HuliacDev.Tests
                 system.SetSelectedGameObject(null);
                 yield return null;
                 Assert.IsFalse(TextInputFocus.IsTyping, "칸에서 나왔는데 적는 중으로 봄");
+            }
+            finally
+            {
+                Object.DestroyImmediate(eventSystem);
+            }
+        }
+
+        /// <summary>
+        /// 버튼 콜백이 같은 탭의 다른 값을 바꾼 뒤 Refresh를 부르면 패널을 닫지 않고도 바뀐 값이 보이고,
+        /// Settings 탭에서 고치고 저장하지 않은 값은 그대로 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 콜백이_바꾼_값을_Refresh로_다시_그린다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"alwaysOnTop\":true}");
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            string status = "waiting";
+            bool isEnabled = false;
+            int statusReadCount = 0;
+            OptionsTab tab = _panel.AddTab("Project");
+            OptionsTab sub = tab.AddSubTab("Sub");
+            tab.AddText("status", () =>
+            {
+                statusReadCount++;
+                return status;
+            });
+            _panel.SettingsTab.AddText("status in settings", () => status + " in settings");
+            sub.AddToggle("enabled", () => isEnabled, value => isEnabled = value);
+            tab.AddButton("Run", () =>
+            {
+                status = "done";
+                isEnabled = true;
+                tab.Refresh();
+            });
+
+            FindControlInRow<Toggle>("alwaysOnTop").isOn = false;
+            FindButton("Button").onClick.Invoke();
+
+            Assert.AreEqual(1, CountTexts("done"), "콜백이 바꾼 글자가 다시 그려지지 않음");
+            Assert.IsTrue(FindControlInRow<Toggle>("enabled").isOn, "보이는 서브 탭의 항목이 다시 그려지지 않음");
+
+            _panel.SettingsTab.Refresh();
+            Assert.AreEqual(1, CountTexts("done in settings"), "Settings 탭에 더한 프로젝트 항목이 다시 그려지지 않음");
+            Assert.IsFalse(_panel.EditingSettings.alwaysOnTop, "저장 안 한 Settings 값이 사라짐");
+            Assert.IsFalse(FindControlInRow<Toggle>("alwaysOnTop").isOn, "저장 안 한 Settings 값이 화면에서 되돌아감");
+
+            Object.DestroyImmediate(_canvas);
+            statusReadCount = 0;
+            tab.Refresh();
+            Assert.AreEqual(0, statusReadCount, "패널이 파괴됐는데 항목을 다시 그림");
+        });
+
+        /// <summary>
+        /// 슬라이더 setter가 값을 다듬고 Refresh를 부르면 끌던 값이 아니라 다듬은 값이 글자로 보여야 함.
+        /// </summary>
+        [Test]
+        public void 슬라이더_setter가_다듬은_값을_글자로_보인다()
+        {
+            float volume = 0f;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddSlider("volume", 0f, 1f, () => volume, value =>
+            {
+                volume = Mathf.Round(value * 10f) / 10f;
+                tab.Refresh();
+            });
+
+            Slider slider = FindControlInRow<Slider>("volume");
+            slider.value = 0.53f;
+
+            Assert.AreEqual(0.5f, slider.value, 0.001f);
+            Assert.AreEqual(1, CountTexts("0.50"), "글자가 다듬은 값이 아님");
+        }
+
+        /// <summary>
+        /// 열림 알림 안에서 Close를 부르면 패널이 열리지 않고, 다음에 정상으로 열고 닫을 수 있어야 함.
+        /// 예전 순서로는 화면은 켜지고 닫힌 상태로 남아 닫기 버튼이 듣지 않았음.
+        /// </summary>
+        [Test]
+        public void 열림_알림에서_닫으면_패널이_열리지_않는다()
+        {
+            bool isAllowed = false;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddText("status", () => "shown");
+            GameObject strip = FindChild("Tabs");
+            using System.IDisposable subscription = _panel.OpenChanged.Subscribe(isOpen =>
+            {
+                if (isOpen && !isAllowed) _panel.Close();
+            });
+
+            Cursor.visible = false;
+            _panel.Open();
+            Assert.IsFalse(_panel.IsOpen);
+            Assert.IsFalse(strip.activeInHierarchy, "닫았는데 화면이 보임");
+            Assert.IsFalse(Cursor.visible, "열리지 않았는데 커서가 보임");
+
+            isAllowed = true;
+            _panel.Open();
+            Assert.IsTrue(strip.activeInHierarchy, "다음에 열리지 않음");
+            _panel.Close();
+            Assert.IsFalse(strip.activeInHierarchy, "다음에 닫히지 않음");
+        }
+
+        /// <summary>
+        /// 칸을 누르기만 하고 적지 않은 사이 값이 밖에서 바뀌면, 칸에서 나올 때 보이던 옛 값으로 되돌리지 않고 새 값을 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 누르기만_한_칸은_밖에서_바뀐_값을_되돌리지_않는다()
+        {
+            GameObject eventSystem = new GameObject("TestEventSystem");
+            try
+            {
+                EventSystem system = eventSystem.AddComponent<EventSystem>();
+                string name = "old";
+                float count = 5f;
+                OptionsTab tab = _panel.AddTab("Project");
+                tab.AddInput("name", () => name, value => name = value);
+                tab.AddStepper("count", 0f, 100f, 1f, () => count, value => count = value);
+                InputField nameField = FindControlInRow<InputField>("name");
+                InputField countField = FindControlInRow<InputField>("count");
+                _panel.Open();
+                FindTabButton("Tab", "Project").onClick.Invoke();
+
+                system.SetSelectedGameObject(countField.gameObject);
+                yield return null;
+                Assert.IsTrue(countField.isFocused, "숫자 칸에 포커스가 없음");
+                count = 10f;
+                tab.Refresh();
+
+                system.SetSelectedGameObject(nameField.gameObject);
+                yield return null;
+                Assert.AreEqual(10f, count, 0.001f, "누르기만 한 숫자 칸이 값을 되돌림");
+                Assert.AreEqual("10", countField.text, "칸에서 나온 뒤 새 값을 보이지 않음");
+                Assert.IsTrue(nameField.isFocused, "글자 칸에 포커스가 없음");
+                name = "new";
+                tab.Refresh();
+
+                system.SetSelectedGameObject(null);
+                yield return null;
+                Assert.AreEqual("new", name, "누르기만 한 글자 칸이 값을 되돌림");
+                Assert.AreEqual("new", nameField.text, "칸에서 나온 뒤 새 값을 보이지 않음");
+            }
+            finally
+            {
+                Object.DestroyImmediate(eventSystem);
+            }
+        }
+
+        /// <summary>
+        /// 열림은 항목을 그리기 전에, 닫힘은 적던 글자가 적용된 뒤에 알려야 함. 그래야 열 때 새로 읽은 값이 바로 보이고,
+        /// 닫을 때 버린 값이 적던 글자로 다시 덮이지 않음. 적는 동안의 Refresh는 숫자 칸과 글자 칸을 덮지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 열림은_그리기_전에_닫힘은_적던_글자를_적용한_뒤에_알린다()
+        {
+            GameObject eventSystem = new GameObject("TestEventSystem");
+            try
+            {
+                EventSystem system = eventSystem.AddComponent<EventSystem>();
+                string name = "old";
+                float count = 1f;
+                List<string> events = new List<string>();
+                OptionsTab tab = _panel.AddTab("Project");
+                tab.AddInput("name", () => name, value =>
+                {
+                    name = value;
+                    events.Add("set " + value);
+                });
+                tab.AddStepper("count", 0f, 100f, 1f, () => count, value => count = value);
+                tab.AddPreview("view", () => null, 100f, isVisible => events.Add(isVisible ? "shown" : "hidden"));
+                InputField nameField = FindControlInRow<InputField>("name");
+                InputField countField = FindControlInRow<InputField>("count");
+
+                _panel.Open();
+                FindTabButton("Tab", "Project").onClick.Invoke();
+                _panel.Close();
+                events.Clear();
+
+                // 프로젝트 탭이 열 때 저장된 값을 읽고 닫을 때 저장 안 한 값을 버리는 사용법
+                using System.IDisposable subscription = _panel.OpenChanged.Subscribe(isOpen =>
+                {
+                    name = "saved";
+                    events.Add(isOpen ? "open" : "close");
+                });
+
+                _panel.Open();
+                Assert.AreEqual("saved", nameField.text, "열림 알림에서 바꾼 값이 처음부터 보이지 않음");
+
+                system.SetSelectedGameObject(countField.gameObject);
+                yield return null;
+                Assert.IsTrue(countField.isFocused, "숫자 칸에 포커스가 없음");
+                countField.text = "42";
+                tab.Refresh();
+                Assert.AreEqual("42", countField.text, "적던 숫자를 덮음");
+
+                system.SetSelectedGameObject(nameField.gameObject);
+                yield return null;
+                Assert.AreEqual(42f, count, 0.001f, "숫자 칸에서 나왔는데 적용되지 않음");
+                Assert.IsTrue(nameField.isFocused, "글자 칸에 포커스가 없음");
+                nameField.text = "typing";
+                tab.Refresh();
+                Assert.AreEqual("typing", nameField.text, "적던 글자를 덮음");
+
+                _panel.Close();
+                CollectionAssert.AreEqual(new[] { "open", "shown", "set typing", "hidden", "close" }, events, "알림 순서가 틀림");
+                Assert.AreEqual("saved", name, "닫을 때 버린 값이 적던 글자로 다시 덮임");
             }
             finally
             {

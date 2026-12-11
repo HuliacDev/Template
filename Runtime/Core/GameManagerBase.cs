@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VContainer;
+using VContainer.Unity;
 using HuliacDev.App;
 using HuliacDev.Data;
 using HuliacDev.UI;
@@ -30,10 +31,12 @@ namespace HuliacDev.Core
         private ILogger<GameManagerBase> _logger;
         private AppSettingsProvider _settingsProvider;
         private SystemCanvas _systemCanvas;
+        private RootLifetimeScope _rootScope;
 
         private TemplateInputActions _inputActions;
         private StatusMessageOverlay _cursorStatusOverlay;
         private bool _ownsInputActions;
+        private bool _hasRootScope;
 
         // 중복 생성되어 파괴되는 객체가 정적 플래그를 건드리는 것을 막기 위한 인스턴스 확인 변수
         private bool _isOriginal;
@@ -58,6 +61,8 @@ namespace HuliacDev.Core
             // 버전이 주입 시 참조하지 않아, 미등록 시 null이 들어오는 대신 해석 예외가 난다.
             TemplateInputActions injectedInputActions = resolver.ResolveOrDefault<TemplateInputActions>();
             _systemCanvas = resolver.ResolveOrDefault<SystemCanvas>();
+            _rootScope = FindRootScope(resolver.ResolveOrDefault<LifetimeScope>());
+            _hasRootScope = _rootScope;
 
             // 주입받은 인스턴스가 있으면 사용하고 없으면 자체 생성 (소유권 플래그로 OnDestroy 시 Dispose 결정)
             _ownsInputActions = injectedInputActions == null;
@@ -345,11 +350,45 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 씬 로드가 완료될 때마다 씬 이름과 로드 모드를 기록함.
+        /// 씬 로드가 완료될 때마다 루트 스코프가 앞 씬과 함께 사라졌는지 확인하고, 씬 이름과 로드 모드를 기록함.
         /// </summary>
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            // 스코프가 파괴됐으면 아래 로거도 정리된 것이므로, 로거를 쓰기 전에 먼저 확인함.
+            ReportDestroyedRootScope();
+
             if (_logger != null) _logger.ZLogInformation($"[GameManagerBase] Scene loaded: {scene.name} (mode: {mode})");
+        }
+
+        /// <summary>
+        /// 이 매니저가 쓰는 루트 스코프가 파괴됐으면 오류를 한 번 남김.
+        /// 루트 스코프를 씬에 두면 씬이 바뀔 때 컨테이너와 함께 단축키·이벤트 브로커·로거가 정리되는데, 씬을 넘어 남는 매니저는 그것을
+        /// 계속 들고 있어 단축키와 무입력 복귀가 아무 흔적 없이 멈춤. 원인과 고칠 곳을 알리기 위함임.
+        /// 주입받은 로거도 함께 정리돼 파일에 남지 않을 수 있으므로 Debug로 출력함.
+        /// </summary>
+        internal void ReportDestroyedRootScope()
+        {
+            if (!_hasRootScope || _rootScope) return;
+
+            _hasRootScope = false;
+            Debug.LogError("[GameManagerBase] The RootLifetimeScope was destroyed by a scene change, so shortcut keys and events of the managers that survive scene changes no longer work. " +
+                           "Make the scope a prefab with GameManager and SystemCanvas as its children and set it as Root Lifetime Scope in VContainerSettings (section 7 of docs/INSTALL.md in the Template package).");
+        }
+
+        /// <summary>
+        /// 주입한 스코프에서 부모로 올라가며 루트 스코프(RootLifetimeScope)를 찾음. 없으면 null.
+        /// 매니저를 씬 스코프가 주입해도 단축키·이벤트·로거는 루트 스코프의 것이므로, 씬 스코프가 아니라 루트 스코프의 수명을 봐야 함.
+        /// </summary>
+        private static RootLifetimeScope FindRootScope(LifetimeScope scope)
+        {
+            while (scope)
+            {
+                if (scope is RootLifetimeScope rootScope) return rootScope;
+
+                scope = scope.Parent;
+            }
+
+            return null;
         }
     }
 }

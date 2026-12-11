@@ -18,6 +18,33 @@ namespace HuliacDev.Tests
         public int value;
     }
 
+    [Serializable]
+    public class JsonLoaderStyleTestData
+    {
+        public string note;
+        public float speed;
+        public float whole;
+        public bool isOn;
+        public JsonLoaderStyleTestItem[] items;
+    }
+
+    [Serializable]
+    public class JsonLoaderStyleTestItem
+    {
+        public string key;
+        public float volume;
+    }
+
+    [Serializable]
+    public class JsonLoaderNumberTestData
+    {
+        public float[] floats;
+        public double latitude;
+        public double offset;
+        public double timestamp;
+        public long id;
+    }
+
     /// <summary>
     /// JsonLoader의 Load/Save API 검증.
     /// 동기 API는 프레임 진행 없이 [Test]로, 비동기 API는 [UnityTest]로 검증함(이 테스트 어셈블리는 PlayMode에서 실행됨).
@@ -324,6 +351,78 @@ namespace HuliacDev.Tests
             Assert.AreEqual("new", loaded.name);
             Assert.AreEqual(2, loaded.value);
         });
+
+        /// <summary>
+        /// 공백 2칸·CRLF로 적고 줄바꿈으로 끝나는 파일을 읽어 값 하나만 바꿔 저장하면 그 줄만 바뀌고, 소수는 적혀 있던 1.3 그대로여야 함.
+        /// 예전에는 4칸 들여쓰기와 LF로 다시 쓰고 1.3을 1.2999999523162842로 적어 파일 전체가 바뀐 것으로 보였음.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 값_하나를_바꿔_저장하면_그_줄만_바뀐다() => UniTask.ToCoroutine(async () =>
+        {
+            const string original = "{\r\n  \"note\": \"a \\\"1.2999999523162842\\\" {b} C:\\\\\",\r\n  \"speed\": 1.3,\r\n  \"whole\": 15.0,\r\n" +
+                                    "  \"isOn\": false,\r\n  \"items\": [\r\n    {\r\n      \"key\": \"bgm\",\r\n      \"volume\": 0.6\r\n    }\r\n  ]\r\n}\r\n";
+            string expected = original.Replace("\"isOn\": false", "\"isOn\": true");
+
+            File.WriteAllText(_testFilePath, original);
+            JsonLoaderStyleTestData data = JsonLoader.Load<JsonLoaderStyleTestData>(TestFileName);
+            data.isOn = true;
+            Assert.IsTrue(await JsonLoader.SaveAsync(TestFileName, data).AwaitWithRealtimeTimeout(), "비동기 저장에 실패함");
+            Assert.AreEqual(expected, File.ReadAllText(_testFilePath), "SaveAsync가 바꾸지 않은 줄까지 바꿈");
+
+            File.WriteAllText(_testFilePath, original);
+            Assert.IsTrue(JsonLoader.Save(TestFileName, data), "동기 저장에 실패함");
+            Assert.AreEqual(expected, File.ReadAllText(_testFilePath), "Save가 바꾸지 않은 줄까지 바꿈");
+        });
+
+        /// <summary>
+        /// 탭으로 들여쓴 파일은 탭으로, 파일이 없거나 한 줄로 적은 파일은 공백 4칸으로 들여써야 함.
+        /// </summary>
+        [TestCase("{\n\t\"name\": \"old\",\n\t\"value\": 1\n}", "\t")]
+        [TestCase("{\n\n   \n  \"name\": \"old\"\n}", "  ")]
+        [TestCase("{\"name\":\"old\",\"value\":1}", "    ")]
+        [TestCase("", "    ")]
+        [TestCase(null, "    ")]
+        public void 들여쓰기는_기존_파일에_맞춘다(string existing, string expectedIndent)
+        {
+            if (existing != null) File.WriteAllText(_testFilePath, existing);
+
+            JsonLoader.Save(TestFileName, new JsonLoaderTestData { name = "new", value = 2 });
+
+            string expected = "{\n" + expectedIndent + "\"name\": \"new\",\n" + expectedIndent + "\"value\": 2\n}";
+            Assert.AreEqual(expected, File.ReadAllText(_testFilePath));
+        }
+
+        /// <summary>
+        /// 짧게 적은 숫자를 다시 읽으면 float·double·long 모두 저장하기 전과 정확히 같은 값이어야 함.
+        /// double 시각 값과 float에도 담기는 double 소수(2097151.125)는 float 표기로 줄이면 달라지므로 그대로 남아야 함.
+        /// </summary>
+        [Test]
+        public void 저장한_숫자를_다시_읽으면_정확히_같은_값이다()
+        {
+            JsonLoaderNumberTestData data = new JsonLoaderNumberTestData
+            {
+                floats = new[]
+                {
+                    1.3f, -0.1f, 0f, 15f, 0.1f + 0.2f, 1f / 3f, 0.00001f, 1.5e-30f, 16777216f, 1e20f, float.MaxValue, float.Epsilon
+                },
+                latitude = 37.566535123456,
+                offset = 2097151.125,
+                timestamp = 1765500000123.0,
+                id = 9007199254740993L
+            };
+
+            JsonLoader.Save(TestFileName, data);
+            string json = File.ReadAllText(_testFilePath);
+            JsonLoaderNumberTestData loaded = JsonLoader.Load<JsonLoaderNumberTestData>(TestFileName);
+
+            CollectionAssert.AreEqual(data.floats, loaded.floats, json);
+            Assert.AreEqual(data.latitude, loaded.latitude, json);
+            Assert.AreEqual(data.offset, loaded.offset, json);
+            Assert.AreEqual(data.timestamp, loaded.timestamp, json);
+            Assert.AreEqual(data.id, loaded.id, json);
+            StringAssert.Contains(" 1.3,", json, "소수가 짧게 적히지 않음");
+            StringAssert.Contains(" -0.1,", json, "음수 소수가 짧게 적히지 않음");
+        }
 
         /// <summary>
         /// 쓰기에 실패하면 false를 반환하고 기존 파일 내용은 그대로 남아야 함.

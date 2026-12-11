@@ -129,6 +129,16 @@ Debug.Log(injector.GetType().Name);
 
 검증 환경(Unity 2022.3.62f3 / VContainer 1.19.0)에서 당시 템플릿의 `[Inject]` 지점이 모두 생성분으로 나오는 것을 확인했습니다. 그 뒤에 추가된 클래스는 다시 확인하지 않았으므로, 적용한 프로젝트에서 위 코드로 확인하세요.
 
+## 7. 루트 스코프 등록 (VContainerSettings)
+
+씬을 바꾸는 프로젝트는 `RootLifetimeScope` 를 상속한 스코프를 씬에 두지 말고 프리팹으로 만들어 VContainer의 루트 스코프로 지정합니다. 앱이 시작될 때 한 번 만들어져 씬이 바뀌어도 남습니다.
+
+1. 빈 오브젝트에 프로젝트 스코프(`RootLifetimeScope` 파생 클래스, 코드는 아래 [씬 구성](#씬-구성)의 `TestLifetimeScope` 와 같음)를 붙이고, 그 아래에 `GameManager`·`SystemCanvas.prefab`·`Reporter` 와 앱 내내 쓰는 매니저(`SoundManager`, `InactivityTimer` 등)를 자식으로 둡니다. `GameManager` 의 `reporter`·`inspectorContainer` 를 이 안의 오브젝트로 연결하고 프리팹으로 저장합니다. 씬에 있던 같은 오브젝트는 지웁니다(스코프는 자기와 함께 있는 오브젝트만 찾아 등록함).
+2. **Assets > Create > VContainer > VContainer Settings** 로 설정 에셋을 만듭니다(Player Settings의 Preloaded Assets에 자동으로 들어감).
+3. 에셋의 **Root Lifetime Scope** 에 1번 프리팹을 넣습니다.
+
+씬마다 `RootLifetimeScope` 파생 스코프를 두면 첫 씬이 사라질 때 그 스코프의 컨테이너(단축키 입력, 이벤트 브로커, 로거)도 함께 정리되는데, `GameManager` 와 `SystemCanvas` 는 씬을 넘어 남아 정리된 것을 계속 씁니다. 두 번째 씬부터 `D`·`I`·`M`·`O` 키와 무입력 복귀가 동작하지 않으며, 콘솔에 `The RootLifetimeScope was destroyed by a scene change` 오류가 한 번 남습니다. 씬 안에서만 쓰는 오브젝트를 주입하려고 씬에 일반 `LifetimeScope` 를 두는 것은 괜찮습니다(루트 스코프의 자식이 됨).
+
 ## 검증 프로젝트 구성
 
 이 패키지를 **개발·수정할 때** 쓰는 별도 Unity 프로젝트를 만드는 방법입니다. 패키지 자체는 UPM 패키지라 Unity로 직접 열 수 없으므로, 이를 `file:` 참조로 물린 프로젝트가 필요합니다.
@@ -145,7 +155,11 @@ Test Runner는 기본적으로 `Assets/` 안의 테스트만 스캔합니다. �
 
 > 이걸 빠뜨리면 `AppSettingsProviderTests`가 Test Runner 창에 **아예 나타나지 않습니다.** 테스트가 없는 것처럼 보여 원인을 찾기 어려우니 주의하세요.
 
+> 프로젝트가 직접 만든 PlayMode 테스트가 `resetTime` 보다 오래 걸리면, 테스트 중에는 입력이 없어 무입력 복귀가 테스트 실행기가 든 씬을 다시 불러오고 뒤의 테스트가 한꺼번에 실패합니다. 테스트를 시작할 때 루트 스코프의 `InactivityTimer` 를 `Pause()` 하세요(이 패키지 테스트는 `Tests/Runtime/TestRunSetup.cs` 가 멈춤).
+
 ### 씬 구성
+
+씬 하나로 확인하는 구성이라 스코프를 씬에 둡니다. 씬을 바꾸며 확인하려면 [7번](#7-루트-스코프-등록-vcontainersettings)처럼 구성합니다.
 
 ```
 SampleScene

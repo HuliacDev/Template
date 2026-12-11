@@ -24,7 +24,7 @@
 }
 ```
 
-- 앱 안에서는 `O` 키 [옵션 패널](USAGE.md#옵션-패널-o-키)의 Settings 탭으로 값을 바꾸고 저장할 수 있습니다. 저장하면 파일 전체를 다시 쓰므로(이 문서에 없는 키는 지워짐) 앱을 다시 켜야 적용됩니다.
+- 앱 안에서는 `O` 키 [옵션 패널](USAGE.md#옵션-패널-o-키)의 Settings 탭으로 값을 바꾸고 저장할 수 있습니다. 저장하면 파일 전체를 다시 쓰며(이 문서에 없는 키는 지워지고, 들여쓰기와 줄바꿈 문자는 원래 파일을 따르지만 한 줄로 적은 객체는 여러 줄로 펼쳐짐), 앱을 다시 켜야 적용됩니다.
 - 키를 생략해도 오류는 나지 않고 `false`, `0`, 빈 값으로 읽히며, 각 키의 동작은 아래와 같습니다. 모르는 키는 무시합니다. 키 이름은 대소문자를 구분하므로 `ResetTime`처럼 잘못 적으면 오류 없이 생략한 것과 같습니다.
 - `Settings.json`을 읽지 못하면(파일 없음, 빈 파일, 끝 쉼표 같은 형식 오류) 오류 로그를 남기고 **비활동 타이머만 켠 대체 설정**(`resetTime` 90초, `AppSettingsProvider.FallbackResetTimeSeconds`)으로 동작합니다. 효과음·폰트·`alwaysOnTop`·`autoRestart`·`apiUrl`은 적용되지 않고 `targetFrameRate`도 값이 없어 수직 동기화가 켜지므로, 콘솔이나 로그 파일에 "Failed to load Settings.json"이 보이면 파일을 고치고 앱을 다시 시작하세요.
 - `useInactivityTimer`가 `true`이고 `resetTime`(초)이 0보다 크면 `InactivityTimer`가 활성화됩니다. 둘 중 하나라도 생략하면 꺼집니다(`useInactivityTimer`만 켜고 `resetTime`을 생략하면 경고 로그가 남습니다).

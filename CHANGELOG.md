@@ -1,6 +1,23 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-1] - 2026-12-12
+
+### Added
+
+- **OptionsTab.Refresh**(`Runtime/UI/Options/OptionsTab.cs`): 탭의 항목을 getter로 다시 그리는 메서드를 프로젝트가 부를 수 있게 공개함. 버튼·토글 콜백이나 비동기 작업이 같은 탭의 다른 값(`AddText` 상태 글 등)을 바꿔도 패널을 닫았다 열어야 보였고, 그러면 Settings 탭의 저장 안 한 값이 파일 값으로 돌아갔음. 적는 중인 입력 칸(글자·증감 항목)은 덮지 않고, 보이는 서브 탭도 함께 다시 그림. `SettingsTab.Refresh()` 는 프로젝트가 더한 항목만 다시 그려 저장 안 한 값이 남음. 슬라이더 setter가 값을 다듬고(반올림 등) 불러도 숫자 글자에 다듬은 값이 보임. 테스트 2건(`OptionsPanelTests`)
+- **OptionsPanel.OpenChanged**(`Runtime/UI/Options/OptionsPanel.cs`): 패널이 열리면 true, 닫히면 false를 알리는 `Observable<bool>`. 프로젝트 탭이 열 때 값을 새로 읽거나 닫을 때 저장 안 한 값을 버리려고 프레임마다 `IsOpen` 을 확인하지 않아도 됨. true는 항목을 그리기 전에, false는 적던 입력 칸의 setter가 불린 뒤에 나감. true 알림 안에서 `Close` 를 부르면 패널이 열리지 않음. 테스트 2건(`OptionsPanelTests`)
+- **GameManagerBase 루트 스코프 파괴 알림**(`Runtime/Core/GameManagerBase.cs`): `RootLifetimeScope` 를 씬에 둔 프로젝트에서 씬이 바뀌면 컨테이너가 함께 정리되어, 씬을 넘어 남는 매니저의 `D`·`I`·`M`·`O` 키와 이벤트(무입력 복귀 등)가 아무 흔적 없이 멈췄음(실행해서 확인함). 이 구성은 지원하지 않으므로 동작은 그대로이고, 씬이 바뀐 뒤 원인과 고칠 곳을 오류 로그로 한 번 남김. 스코프를 프리팹으로 만들어 VContainerSettings 의 Root Lifetime Scope 로 지정하면 생기지 않음. `docs/INSTALL.md` 7번에 방법을 더함. 테스트 2건(`GameManagerRootScopeTests`)
+
+### Changed
+
+- **JsonLoader.Save·SaveAsync**(`Runtime/Utils/JsonLoader.cs`, `JsonTextStyle.cs`): 기존 파일이 있으면 들여쓰기(공백 수·탭)와 줄바꿈 문자(파일 끝 줄바꿈 포함)를 거기에 맞추고, `float` 값을 `1.2999999523162842` 대신 `1.3` 처럼 짧게 적음. 옵션 패널에서 값 하나를 바꿔 저장하면 파일 전체가 diff로 잡히고, 손으로 고치는 운영자가 숫자를 알아보기 어려웠음. `float` 필드는 다시 읽으면 정확히 같은 값임. 정수는 그대로 적음. `double` 값도 그대로 적지만, `float` 에 정확히 담기고 표기가 크게 짧아지면(`1.3f` 를 넣은 경우 등) 짧게 적혀 `float` 정밀도 안에서 달라질 수 있음. 한 줄로 적은 객체는 전처럼 여러 줄로 펼쳐짐. 파일이 없거나 한 줄로 적은 파일이면 전처럼 공백 4칸으로 씀. 테스트 7건(`JsonLoaderTests`)
+
+### Fixed
+
+- **OptionsTab 입력 칸·증감 항목**(`Runtime/UI/Options/OptionsTab.cs`): 칸을 누르기만 하고 적지 않은 사이 값이 밖에서 바뀌면, 칸에서 나올 때 보이던 옛 값이 setter로 들어가 새 값을 되돌리던 것을 막음. 보이던 글자 그대로면 setter를 부르지 않음. 테스트 1건(`OptionsPanelTests`)
+- **패키지 테스트가 길어지면 한꺼번에 실패하던 것**(`Tests/Runtime/TestRunSetup.cs`): 루트 스코프가 자동으로 뜨는 프로젝트에서 전체 PlayMode 테스트가 `resetTime` 보다 길어지면, 무입력 복귀가 테스트 실행기가 든 씬을 다시 불러와 테스트가 겹쳐 돌며 "Unhandled log"·"Expected log did not appear" 로 실패했음. 테스트를 시작할 때 프로젝트의 무입력 타이머를 멈춤
+
 ## [26.12.8-3] - 2026-12-08
 
 ### Changed

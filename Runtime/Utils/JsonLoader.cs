@@ -251,6 +251,7 @@ namespace HuliacDev.Utils
         /// 임시 파일에 먼저 쓴 뒤 대상 파일과 바꾸므로, 저장 도중 전원이 꺼지거나 디스크가 가득 차도 기존 파일이 비거나 잘리지 않음.
         /// 쓰기에 실패하면(읽기 전용 위치, 권한 없음, 디스크 부족 등) 오류를 로그로 남기고 false를 반환함.
         /// 취소되면 기존 파일을 그대로 두고 OperationCanceledException을 던짐.
+        /// 기존 파일이 있으면 들여쓰기와 줄바꿈 문자를 거기에 맞추고, float 값은 1.3처럼 짧게 적음(float로 읽으면 같은 값).
         /// StreamingAssets가 읽기 전용인 플랫폼(Android)에서는 저장할 수 없어 false를 반환함.
         /// logger를 넘기면 실패 로그를 ZLogger로 남기고, 없으면 Unity 콘솔로 대신 출력함.
         /// </summary>
@@ -267,7 +268,8 @@ namespace HuliacDev.Utils
 
             try
             {
-                string json = JsonUtility.ToJson(data, true);
+                string rawJson = JsonUtility.ToJson(data, true);
+                string json = await UniTask.RunOnThreadPool(() => MatchExistingStyle(path, rawJson, logger));
                 await WriteAllTextAtomicallyAsync(path, json, cancellationToken);
                 return true;
             }
@@ -290,7 +292,7 @@ namespace HuliacDev.Utils
 
         /// <summary>
         /// 데이터를 JSON 형식으로 동기적으로 저장하고 성공 여부를 반환함 (.json 확장자 자동 부착).
-        /// 임시 파일을 거쳐 저장하는 방식과 실패 시 false를 반환하는 규칙은 SaveAsync와 같음.
+        /// 임시 파일을 거쳐 저장하는 방식, 실패 시 false를 반환하는 규칙, 기존 파일의 모양에 맞춰 적는 방식은 SaveAsync와 같음.
         /// StreamingAssets가 읽기 전용인 플랫폼(Android)에서는 저장할 수 없어 false를 반환함.
         /// 메인 스레드를 블로킹하므로 <see cref="SaveAsync{T}(string, T, JsonStorageLocation, CancellationToken, Microsoft.Extensions.Logging.ILogger)"/>를 쓸 수 없는 제한적인
         /// 상황(에디터 전용 툴링 등)에서만 사용할 것.
@@ -307,7 +309,7 @@ namespace HuliacDev.Utils
 
             try
             {
-                string json = JsonUtility.ToJson(data, true);
+                string json = MatchExistingStyle(path, JsonUtility.ToJson(data, true), null);
                 WriteAllTextAtomically(path, json);
                 return true;
             }
@@ -316,6 +318,26 @@ namespace HuliacDev.Utils
                 Debug.LogError(ZString.Concat("[JsonLoader] Failed to save JSON: ", path, ". Error: ", e.Message));
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 저장할 JSON의 들여쓰기와 줄바꿈 문자를 지금 파일에 맞추고 소수를 짧게 적음. 파일이 없으면 ToJson의 들여쓰기를 씀.
+        /// 파일을 읽지 못해도(다른 프로그램이 잠깐 잠금 등) 모양만 달라질 뿐이므로 경고를 남기고 저장은 이어 감.
+        /// </summary>
+        private static string MatchExistingStyle(string path, string json, Microsoft.Extensions.Logging.ILogger logger)
+        {
+            string existingJson = null;
+
+            try
+            {
+                if (File.Exists(path)) existingJson = File.ReadAllText(path);
+            }
+            catch (Exception e)
+            {
+                LogWarning(logger, ZString.Concat("[JsonLoader] Could not read the existing file to match its indentation: ", path, ". Error: ", e.Message));
+            }
+
+            return JsonTextStyle.Apply(json, existingJson);
         }
 
         /// <summary>

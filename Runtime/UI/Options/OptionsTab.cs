@@ -10,6 +10,7 @@ namespace HuliacDev.UI
     /// <summary>
     /// 옵션 패널의 탭(또는 서브 탭) 하나에 항목(토글·슬라이더·증감·글자 입력·버튼·그림 미리보기)을 더하는 창구.
     /// 항목은 값을 읽는 getter와 바꾸는 setter로 프로젝트 값에 연결하며, 패널을 열거나 탭을 고를 때마다 getter로 화면을 다시 채움.
+    /// 그 사이에 값이 바뀌면(버튼이 다른 항목의 값을 바꿈, 비동기 작업이 끝남) Refresh를 불러 다시 그림.
     /// setter는 조작할 때 바로 불리므로, 값을 적용하거나 저장하는 일은 setter가 맡음(Settings 탭의 기본 항목만 저장 버튼으로 Settings.json에 씀).
     /// <para>
     /// 항목이 많은 탭은 AddSubTab으로 서브 탭을 나눔. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보임.
@@ -129,7 +130,8 @@ namespace HuliacDev.UI
             slider.onValueChanged.AddListener(value =>
             {
                 setter(value);
-                item.ShowValue(value);
+                // setter가 값을 다듬고 Refresh를 불렀으면 슬라이더가 이미 다듬은 값에 있으므로, 넘겨받은 값이 아니라 슬라이더 값을 보임.
+                item.ShowValue(slider.value);
             });
             AddItem(item);
         }
@@ -200,7 +202,7 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// 글자를 적어 바꾸는 입력 칸 항목을 더함(주소·이름·목록처럼 숫자가 아닌 값). lines가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸임.
-        /// 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter를 부르며, Escape로 취소했거나 글자가 지금 값과 같으면 부르지 않음.
+        /// 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter를 부르며, Escape로 취소했거나 글자가 보이던 그대로거나 지금 값과 같으면 부르지 않음.
         /// 적는 동안에는 패널이 항목을 다시 그려도 적던 글자를 덮지 않고, 패널 토글 키도 패널을 닫지 않음.
         /// </summary>
         public void AddInput(string label, Func<string> getter, Action<string> setter, int lines = 1)
@@ -315,12 +317,17 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 모든 항목을 getter로 읽은 값으로 다시 그림. 이때 setter는 부르지 않음.
+        /// 이 탭의 모든 항목을 getter로 읽은 값으로 다시 그림. 이때 setter는 부르지 않으며, 적는 중인 입력 칸은 그대로 둠.
+        /// 패널을 열거나 탭을 고를 때 패널이 부르고, 그 사이에 항목의 콜백이나 비동기 작업이 같은 탭의 다른 값을 바꾸면 프로젝트가 부름.
         /// 프로젝트 getter 하나가 예외를 던져도 나머지 항목과 패널 열기(Settings.json 읽기)가 멈추지 않도록 항목마다 오류를 남기고 넘어감.
-        /// 서브 탭이 있으면 지금 보이는 서브 탭의 항목도 다시 그림.
+        /// 서브 탭이 있으면 지금 보이는 서브 탭의 항목도 다시 그림. 서브 탭에서 부르면 그 서브 탭의 항목만 다시 그림.
+        /// SettingsTab에서 부르면 프로젝트가 더한 항목만 다시 그리고, Settings.json 항목의 저장 안 한 값은 그대로 둠.
         /// </summary>
-        internal void Refresh()
+        public void Refresh()
         {
+            // 비동기 작업이 끝난 뒤 부르는 사이에 패널이 파괴됐으면 그릴 화면이 없음.
+            if (!_content) return;
+
             RefreshItems();
 
             if (_subTabs != null && _subTabs.Count > 0)
@@ -584,6 +591,7 @@ namespace HuliacDev.UI
             private readonly Action<float> _setter;
             private readonly string _format;
             private InputField _valueField;
+            private string _shownText;
             private readonly float _min;
             private readonly float _max;
             private readonly float _step;
@@ -616,14 +624,15 @@ namespace HuliacDev.UI
             /// <summary>
             /// 입력 칸에 적은 글자를 값으로 적용함. 버튼과 달리 step의 배수로 맞추지 않고 범위 안으로만 자름(정수 항목은 정수로).
             /// Escape로 취소했거나, 숫자가 아니거나 비어 있거나, 보이던 글자 그대로면 값을 바꾸지 않고 다시 그림.
-            /// 보이던 글자와 비교하는 것은 반올림해 보이던 값(7.5를 8로 표시)이 칸을 눌렀다 나가기만 해도 바뀌지 않게 하기 위함임.
+            /// 보이던 글자와 비교하는 것은 반올림해 보이던 값(7.5를 8로 표시)이나 칸을 누른 사이 밖에서 바뀐 값이,
+            /// 칸을 눌렀다 나가기만 해도 보이던 값으로 바뀌지 않게 하기 위함임.
             /// </summary>
             public void ApplyText(string text)
             {
                 // 취소하면 InputField가 입력 시작 때의 글자로 알림. 그 사이 값이 밖에서 바뀌었어도 예전 값으로 되돌리지 않게 함.
                 if (_valueField && _valueField.wasCanceled)
                 {
-                    Refresh();
+                    Show();
                     return;
                 }
 
@@ -631,13 +640,13 @@ namespace HuliacDev.UI
                 bool isNumber = float.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
                     && !float.IsNaN(value) && !float.IsInfinity(value);
 
-                if (isNumber && normalized != _getter().ToString(_format, CultureInfo.InvariantCulture))
+                if (isNumber && normalized != _shownText)
                 {
                     if (IsInteger) value = Mathf.Round(value);
                     _setter(Mathf.Clamp(value, _min, _max));
                 }
 
-                Refresh();
+                Show();
             }
 
             /// <summary>
@@ -657,11 +666,13 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// getter 값을 입력 칸에 보여 줌. 이때 onEndEdit 등 알림은 보내지 않음.
+            /// getter 값을 입력 칸에 보임. 적는 중에는 적던 숫자를 덮지 않도록 그대로 둠.
             /// </summary>
             public override void Refresh()
             {
-                if (_valueField) _valueField.SetTextWithoutNotify(_getter().ToString(_format, CultureInfo.InvariantCulture));
+                if (_valueField && _valueField.isFocused) return;
+
+                Show();
             }
 
             /// <summary>
@@ -672,7 +683,19 @@ namespace HuliacDev.UI
             {
                 float snapped = Mathf.Round(value / _step) * _step;
                 _setter(Mathf.Clamp(snapped, _min, _max));
-                Refresh();
+                Show();
+            }
+
+            /// <summary>
+            /// getter 값을 입력 칸에 보여 주고 그 글자를 기억함. 이때 onEndEdit 등 알림은 보내지 않음.
+            /// </summary>
+            private void Show()
+            {
+                if (!_valueField) return;
+
+                _valueField.SetTextWithoutNotify(_getter().ToString(_format, CultureInfo.InvariantCulture));
+                // 칸의 글자 수 제한으로 잘릴 수 있어, 넣은 글자가 아니라 칸에 남은 글자를 기억함.
+                _shownText = _valueField.text;
             }
         }
 
@@ -713,6 +736,7 @@ namespace HuliacDev.UI
             private readonly Action<string> _setter;
             private Image _revealBackground;
             private Image _revealIcon;
+            private string _shownText;
             private bool _isRevealed;
 
             /// <summary>
@@ -736,7 +760,8 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// 칸에 적은 글자를 적용함. Escape로 취소했거나 지금 값과 같으면 setter를 부르지 않고 지금 값으로 다시 그림.
+            /// 칸에 적은 글자를 적용함. Escape로 취소했거나 보이던 글자 또는 지금 값과 같으면 setter를 부르지 않고 지금 값으로 다시 그림.
+            /// 보이던 글자와도 비교하는 것은 칸을 누르기만 한 사이 밖에서 바뀐 값을 예전 값으로 되돌리지 않기 위함임.
             /// </summary>
             public void ApplyText(string text)
             {
@@ -744,7 +769,7 @@ namespace HuliacDev.UI
                 if (!_field.wasCanceled)
                 {
                     string value = text ?? string.Empty;
-                    if (value != (_getter() ?? string.Empty)) _setter(value);
+                    if (value != _shownText && value != (_getter() ?? string.Empty)) _setter(value);
                 }
 
                 Show();
@@ -793,9 +818,14 @@ namespace HuliacDev.UI
                 _revealBackground.color = _isRevealed ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
             }
 
+            /// <summary>
+            /// getter 값을 칸에 보여 주고 그 글자를 기억함. 이때 onEndEdit 등 알림은 보내지 않음.
+            /// 한 줄 칸은 줄바꿈을 빼는 등 칸이 글자를 다듬을 수 있어, 넣은 값이 아니라 칸에 남은 글자를 기억함.
+            /// </summary>
             private void Show()
             {
                 _field.SetTextWithoutNotify(_getter() ?? string.Empty);
+                _shownText = _field.text;
             }
         }
 

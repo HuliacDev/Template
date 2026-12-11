@@ -355,10 +355,10 @@ if (!isCanceled && isWatching && !AutoRestartWatchdog.WasRestarted)
 
 - **Settings 탭(기본)**: 열 때마다 `Settings.json`을 새로 읽어 `useInactivityTimer`·`resetTime`·`targetFrameRate`·`focusRestoreDelay`·`focusRestoreRetryInterval`·`alwaysOnTop`·`useHardwareDecoding`·`autoRestart`(켜기, 응답 없음 판정 시간, 재시작 대기 시간)·`sounds[].volume`을 보여 줍니다. 순서는 파일의 키 순서가 아니라 이 순서로 고정이고, `sounds` 와 `fonts` 만 배열에 적은 순서를 따릅니다. `fonts[key]`(주소)는 그 아래에 읽기 전용으로 보여 주며 패널에서 바꾸지 않고, 맨 아래 `apiUrl` 은 글자 칸이라 주소를 적어 바꿉니다(Enter나 칸 밖을 누르면 적용, 앞뒤 공백은 지움).
 - **Save and restart**: 파일에 저장한 뒤 [자동 재시작](#자동-재시작-autorestartwatchdog-windows-전용) 감시가 지켜보고 있으면 앱을 다시 켭니다(`TryRequestRestart("options saved")`, 서버 로그 `end (options saved)`). 설정을 읽는 매니저들은 시작할 때 한 번만 읽으므로 다시 켜야 모든 값이 적용됩니다. 감시가 꺼져 있거나 에디터면 끄지 않고 "Saved. Restart the app to apply."만 보여 줍니다. 저장하지 않고 닫으면 바꾼 값은 버려집니다.
-- 저장하면 파일 전체를 다시 씁니다. `Settings` 클래스에 없는 키는 지워지고, 생략했던 키는 지금 값으로 적힙니다. 미지정 값(`hangRestartSeconds` 생략, `restartDelaySeconds`·`focusRestoreDelay` 0 등)은 실제로 쓰이던 기본값(30초, 5초, 3초)으로 적혀 동작은 같습니다.
+- 저장하면 파일 전체를 다시 씁니다. 들여쓰기와 줄바꿈 문자는 원래 파일에 맞추고 소수는 `1.3` 처럼 짧게 적지만, 한 줄로 적은 객체는 여러 줄로 펼쳐지고 키 순서는 `Settings` 클래스의 순서로 바뀝니다. `Settings` 클래스에 없는 키는 지워지고, 생략했던 키는 지금 값으로 적힙니다. 미지정 값(`hangRestartSeconds` 생략, `restartDelaySeconds`·`focusRestoreDelay` 0 등)은 실제로 쓰이던 기본값(30초, 5초, 3초)으로 적혀 동작은 같습니다.
 - 파일을 읽지 못하면(없음, 형식 오류) 항목 없이 안내만 보이고 저장 버튼이 막혀, 고칠 수 있는 파일을 기본값으로 덮어쓰지 않습니다.
 
-프로젝트 옵션은 `GameManagerBase.ConfigureOptions`를 override해 더합니다. `Start`에서 한 번 불립니다. 항목은 값을 읽는 getter와 바꾸는 setter로 연결하고, 패널을 열거나 탭을 고를 때마다 getter로 다시 그립니다. setter는 조작할 때 바로 불리므로 값을 적용하거나 저장하는 일은 setter가 맡습니다(Settings.json 저장 버튼에는 포함되지 않음).
+프로젝트 옵션은 `GameManagerBase.ConfigureOptions`를 override해 더합니다. `Start`에서 한 번 불립니다. 항목은 값을 읽는 getter와 바꾸는 setter로 연결하고, 패널을 열거나 탭을 고를 때마다 getter로 다시 그립니다(항목을 더할 때도 getter를 한 번 부름). setter는 조작할 때 바로 불리므로 값을 적용하거나 저장하는 일은 setter가 맡습니다(Settings.json 저장 버튼에는 포함되지 않음).
 
 ```csharp
 public class GameManager : GameManagerBase
@@ -394,6 +394,7 @@ public class GameManager : GameManagerBase
 - `AddSecretInput(label, getter, setter)`: API 키·비밀번호처럼 가려야 하는 한 줄 입력 칸. 값은 `●` 로 가려 보이고 가려 있는 동안은 복사할 수 없으며, 옆의 눈 버튼을 누를 때만 보입니다. 패널을 닫거나 다른 탭을 고르거나, 서브 탭 안의 칸이면 다른 서브 탭을 고를 때 다시 가립니다. 값을 로그에 남기지 않는 일은 setter가 맡습니다
 - `AddPreview(label, getter, height, visibleChanged = null)`: 카메라 화면처럼 바뀌는 그림(`Texture`)을 `height` 높이의 칸에 비율대로 보여 주고 그 `RawImage` 를 돌려줍니다. 줄이 보이는 동안 매 프레임 getter를 부르므로 만들어 둔 텍스처를 돌려주기만 하고, null이면 `(no image)` 를 보입니다. 돌려준 `RawImage` 의 `uvRect` 로 좌우를 뒤집거나 그 자식으로 UI를 더해 그림 위에 겹쳐 그립니다(그림이 없으면 함께 숨음). 줄이 숨어 있는 동안에는 getter를 부르지 않습니다. `visibleChanged` 는 줄이 보이기 시작하면 true, 숨으면 false로 불려 보일 때만 카메라를 켜는 데 씁니다. 처음에는 false로 불리지 않으므로 카메라는 꺼 둔 채 시작합니다. `height` 가 60보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
 - `AddButton(label, onClick)`: 누르면 실행
+- `Refresh()`: 그 탭의 항목을 getter로 다시 그립니다. 버튼·토글 콜백이나 비동기 작업이 같은 탭의 다른 값(`AddText` 상태 글 등)을 바꾼 뒤 부르면 패널을 닫지 않고도 바뀐 값이 보입니다. 적는 중인 입력 칸은 덮지 않고, 보이는 서브 탭도 함께 다시 그립니다. `options.SettingsTab.Refresh()` 는 프로젝트가 더한 항목만 다시 그려 `Settings.json` 항목의 저장 안 한 값이 그대로 남습니다
 - 글자 입력 칸에 적는 중인지는 `TextInputFocus.IsTyping` 으로 압니다. 프로젝트의 한 글자 단축키도 이 값이 true면 무시하면 적는 글자와 함께 실행되지 않습니다
 - `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, Settings 탭이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
 - 탭이나 서브 탭이 줄 너비를 넘으면 줄이 창 밖으로 나가지 않고 잘려 보이며, 줄 아래에 얇은 가로 스크롤바가 나타납니다. 줄을 좌우로 끌거나 마우스 휠을 굴리거나 스크롤바를 끌어 넘깁니다
@@ -418,7 +419,23 @@ RawImage view = rear.AddPreview("Rear camera", () => rearCameraTexture, 300f, is
 view.uvRect = new Rect(1f, 0f, -1f, 1f); // 좌우 반전
 ```
 
-- 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`입니다.
+```csharp
+// 버튼이 바꾼 상태 글을 바로 보이기
+OptionsTab device = options.AddTab("Device");
+device.AddText("Status", () => status);
+device.AddButton("Test connection", () =>
+{
+    status = TestConnection() ? "Connected" : "Failed";
+    device.Refresh();
+});
+
+// 열 때 저장된 값을 읽고, 저장하지 않고 닫으면 바꾼 값을 버리기
+editing = LoadSavedValues(); // 항목을 더할 때도 getter가 불리므로 먼저 채움
+device.AddInput("Device name", () => editing.name, value => editing.name = value);
+options.OpenChanged.Subscribe(_ => editing = LoadSavedValues()).AddTo(this);
+```
+
+- 다른 컴포넌트에서는 `SystemCanvas.Options`로 같은 패널을 받습니다. 열고 닫기는 `Open`·`Close`·`Toggle`, 상태는 `IsOpen`, 열리고 닫히는 알림은 `OpenChanged`(열리면 true, 닫히면 false)입니다. true는 항목을 그리기 전에, false는 적던 입력 칸의 setter가 불린 뒤에 나갑니다. true 알림 안에서 `Close` 를 부르면 패널이 열리지 않습니다. 이때 뒤에 구독한 쪽은 false를 true보다 먼저 받으므로, 구독이 여럿이면 열려 있는지는 알림 값 대신 `IsOpen` 으로 확인합니다.
 
 ## 단축키 (기본 제공)
 
