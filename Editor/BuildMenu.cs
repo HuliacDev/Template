@@ -13,7 +13,9 @@ namespace HuliacDev.Editor
 {
     /// <summary>
     /// 에디터 상단의 Build 메뉴. "Windows Build"는 Build Settings의 씬 목록과 Development 설정으로
-    /// Windows 64비트 빌드를 프로젝트의 Build/ 폴더에 만들고, 성공하면 아래를 이어서 함.
+    /// Windows 64비트 빌드를 임시 폴더(%TEMP%/HuliacDevBuild/&lt;프로젝트 폴더 이름&gt;/)에 만들고, 성공하면 아래를 이어서 한 뒤 임시 폴더를 지움.
+    /// 보관·복사가 실패했거나 아무 데도 옮기지 않았으면 임시 폴더의 빌드를 남김.
+    /// 보관하거나 복사할 곳이 없으면 빌드가 남을 곳이 없으므로 프로젝트의 Build/ 폴더에 만들고 그대로 둠.
     /// <list type="bullet">
     /// <item>빌드 보관 폴더가 정해져 있으면 &lt;프로젝트 폴더 이름&gt;/&lt;YYMMDD&gt;-&lt;N&gt;/에 버전 관리용 zip과 BuildInfo.txt(커밋·버전·빌드 시각)를 보관함.
     /// N은 그날 몇 번째 빌드인지이며 빌드마다 새 폴더를 만듦.</item>
@@ -27,6 +29,9 @@ namespace HuliacDev.Editor
     {
         const string BuildFolderName = "Build";
         const string BuildInfoFileName = "BuildInfo.txt";
+
+        /// <summary>보관·복사할 빌드를 만드는 %TEMP% 아래 폴더 이름. 그 아래 프로젝트 폴더 이름별로 나눔.</summary>
+        const string TempBuildFolderName = "HuliacDevBuild";
 
         /// <summary>
         /// Unity가 빌드와 함께 만드는, 현장에 보내면 안 되는 폴더의 이름 끝. 보관·복사에서 뺌.
@@ -57,7 +62,12 @@ namespace HuliacDev.Editor
 
             string projectRoot = Path.GetDirectoryName(Application.dataPath);
             string projectFolderName = Path.GetFileName(projectRoot);
-            string buildDir = Path.Combine(projectRoot, BuildFolderName);
+            // 보관하거나 복사할 곳이 있으면 임시 폴더에 빌드하고 옮긴 뒤 지워, 프로젝트 폴더에 빌드가 남지 않게 함.
+            // 둘 다 없으면 빌드가 남을 곳이 없으므로 프로젝트의 Build/에 만듦.
+            bool useTempBuildDir = !string.IsNullOrEmpty(archiveRoot) || IsCopyEnabled();
+            string buildDir = useTempBuildDir
+                ? Path.Combine(Path.GetTempPath(), TempBuildFolderName, projectFolderName)
+                : Path.Combine(projectRoot, BuildFolderName);
             string exePath = Path.Combine(buildDir, PlayerSettings.productName + ".exe");
             bool isDevelopment = EditorUserBuildSettings.development;
 
@@ -90,40 +100,69 @@ namespace HuliacDev.Editor
             Debug.Log($"[BuildMenu] Build finished: {exePath} ({report.summary.totalSize / (1024 * 1024)}MB, {report.summary.totalTime.TotalSeconds:F0}s)");
 
             // 보관(공유 드라이브)이 실패해도 현장으로 옮길 복사는 하도록 둘을 따로 처리함.
+            bool archived = false;
+            bool failed = false;
             if (!string.IsNullOrEmpty(archiveRoot))
             {
                 try
                 {
                     ArchiveBuild(buildDir, archiveRoot, projectFolderName, buildTime, isDevelopment, gitState);
+                    archived = true;
                 }
                 catch (Exception e)
                 {
+                    failed = true;
                     Debug.LogError($"[BuildMenu] The build finished, but archiving failed: {e}");
                 }
             }
 
+            bool copied = false;
             try
             {
-                CopyToCopyFolder(buildDir, projectFolderName);
+                copied = CopyToCopyFolder(buildDir, projectFolderName);
             }
             catch (Exception e)
             {
+                failed = true;
                 Debug.LogError($"[BuildMenu] The build finished, but copying failed: {e}");
-                // 콘솔을 보지 않으면 복사가 안 된 것을 모르므로 창으로도 알림
+                // 콘솔을 보지 않으면 복사가 안 된 것을 모르므로 창으로도 알림. 빌드는 아래에서 지우지 않고 남기므로 위치도 알림
                 if (!Application.isBatchMode)
                 {
                     EditorUtility.ClearProgressBar();
-                    EditorUtility.DisplayDialog("Build Copy Failed", $"The build finished, but copying it failed.\n\n{e.Message}", "OK");
+                    EditorUtility.DisplayDialog("Build Copy Failed", $"The build finished, but copying it failed.\n\n{e.Message}\n\nThe build is in {buildDir}", "OK");
                 }
             }
             finally
             {
                 EditorUtility.ClearProgressBar();
             }
+
+            if (!useTempBuildDir) return;
+
+            // 임시 폴더의 빌드는 보관이나 복사가 됐고 실패한 단계가 없을 때만 지움.
+            // 실패했거나 아무 데도 옮기지 않았으면(복사를 건너뜀) 손으로 옮길 수 있게 남기고 위치를 알림.
+            // 남긴 빌드는 다음에 임시 폴더로 빌드할 때(보관이나 복사할 곳이 있을 때) 비움
+            if ((archived || copied) && !failed)
+            {
+                TryDeleteQuietly(() => Directory.Delete(buildDir, true));
+            }
+            else
+            {
+                Debug.LogWarning($"[BuildMenu] Archiving or copying failed or was skipped, so the build was left in {buildDir}. It is deleted at the next build made in this folder.");
+            }
         }
 
         /// <summary>
-        /// 빌드 전에 Build/ 폴더를 비움. 비우지 않으면 제품 이름을 바꾼 뒤 이전 &lt;옛 이름&gt;.exe·_Data가 남아 보관 zip과 복사에 섞임.
+        /// 복사 폴더가 정해져 있고 '복사 안 함'이 아니며 그 폴더가 있는지(드라이브가 연결돼 있는지). 빌드를 어디에 만들지 정할 때 씀.
+        /// </summary>
+        static bool IsCopyEnabled()
+        {
+            string copyRoot = BuildMenuPreferences.CopyRoot;
+            return !string.IsNullOrEmpty(copyRoot) && BuildMenuPreferences.CopyMode != BuildCopyMode.Never && Directory.Exists(copyRoot);
+        }
+
+        /// <summary>
+        /// 빌드 전에 빌드 폴더를 비움. 비우지 않으면 제품 이름을 바꾼 뒤 이전 &lt;옛 이름&gt;.exe·_Data가 남아 보관 zip과 복사에 섞임.
         /// 빌드한 앱이 실행 중이라 지우지 못하면 알리고 멈춤.
         /// </summary>
         static bool TryCleanBuildFolder(string buildDir)
@@ -343,24 +382,24 @@ namespace HuliacDev.Editor
         /// &lt;복사 폴더&gt;/&lt;프로젝트 폴더 이름&gt;/에 빌드 폴더를 복사함.
         /// 항상 최신 빌드와 같게 두도록 옆 폴더(.copying)에 다 복사한 뒤 그 폴더와 바꿈(제품 이름을 바꾸거나 빠진 파일이 남지 않게).
         /// 복사하는 동안 지난 빌드와 새 빌드가 함께 있으므로 복사 드라이브에 빌드 하나만큼 여유 공간이 필요함.
-        /// 실패하면 지난 빌드와 새 빌드가 어디에 남았는지 담은 예외를 던짐.
+        /// 복사했으면 true, 건너뛰었으면 false. 실패하면 지난 빌드와 새 빌드가 어디에 남았는지 담은 예외를 던짐.
         /// </summary>
-        static void CopyToCopyFolder(string buildDir, string projectFolderName)
+        static bool CopyToCopyFolder(string buildDir, string projectFolderName)
         {
             string copyRoot = BuildMenuPreferences.CopyRoot;
-            if (string.IsNullOrEmpty(copyRoot)) return;
+            if (string.IsNullOrEmpty(copyRoot)) return false;
 
             BuildCopyMode mode = BuildMenuPreferences.CopyMode;
             if (mode == BuildCopyMode.Never)
             {
                 Debug.Log("[BuildMenu] Copy after build is set to never copy, so the build was not copied (change it in Edit > Preferences > HuliacDev Build).");
-                return;
+                return false;
             }
 
             if (!Directory.Exists(copyRoot))
             {
                 Debug.Log($"[BuildMenu] The copy folder ({copyRoot}) was not found (the drive may not be connected), so the build was not copied.");
-                return;
+                return false;
             }
 
             string target = Path.Combine(copyRoot, projectFolderName);
@@ -369,12 +408,12 @@ namespace HuliacDev.Editor
             if (string.IsNullOrEmpty(projectFolderName) || IsSameOrNested(target, projectRoot) || IsSameOrNested(target, buildDir))
             {
                 Debug.LogError($"[BuildMenu] The copy target ({target}) is the copy folder itself or overlaps the project or build folder, so the build was not copied. Choose another copy folder in Edit > Preferences > HuliacDev Build.");
-                return;
+                return false;
             }
 
             if (mode == BuildCopyMode.Ask && !BuildCopyPromptWindow.Ask(target))
             {
-                return;
+                return false;
             }
 
             // 옆 폴더에 다 복사한 뒤 바꿈. 복사가 중간에 실패해도(드라이브 분리, 용량 부족) 지난 빌드가 그대로 남음
@@ -478,6 +517,7 @@ namespace HuliacDev.Editor
             }
 
             Debug.Log($"[BuildMenu] Copied: {target}");
+            return true;
         }
 
         /// <summary>
