@@ -292,6 +292,32 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 컴포넌트만 꺼져 있으면 Unity 백엔드는 VideoPlayer가 계속 준비하므로 열기 시간 제한을 세고, FFmpeg 백엔드는 준비가 멈추므로 세지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 컴포넌트만_꺼져_있으면_열기가_진행되는_백엔드만_시간_제한을_센다() => UniTask.ToCoroutine(async () =>
+        {
+            MediaOpenOptions options = NewOptions(false);
+            options.OpenTimeoutSeconds = 0.001f;
+            _player.enabled = false;
+            LogAssert.ignoreFailingMessages = true;
+            UniTask<bool> opening = _player.OpenAsync(GetTestVideoPath(), options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            await UniTask.Delay(1000, DelayType.UnscaledDeltaTime);
+            LogAssert.ignoreFailingMessages = false;
+            if (_backend == MediaBackendKind.UnityVideo)
+            {
+                Assert.AreEqual(MediaState.Error, _player.State.CurrentValue, "시간 제한을 세지 않음");
+                StringAssert.StartsWith("Open timed out", _player.LastError);
+                Assert.IsFalse(await opening);
+                return;
+            }
+
+            Assert.AreEqual(MediaState.Opening, _player.State.CurrentValue, "준비가 멈춘 동안 시간 제한을 셈");
+            _player.Close();
+            Assert.IsFalse(await opening);
+        });
+
+        /// <summary>
         /// 여는 중에 재생기가 파괴되면 예외 없이 false를 돌려줘야 함. 켜진 적 없는 재생기는 OnDestroy가 불리지 않아도 열기를 끝내야 함.
         /// </summary>
         [UnityTest]

@@ -216,7 +216,8 @@ namespace HuliacDev.Video
         /// </summary>
         public async UniTask<bool> OpenAsync(string path, MediaOpenOptions options, CancellationToken cancellationToken)
         {
-            if (_isDestroyed || cancellationToken.IsCancellationRequested) return false;
+            // 켜진 적 없이 파괴되면 OnDestroy가 없어 _isDestroyed가 서지 않으므로 오브젝트도 확인함.
+            if (_isDestroyed || !this || cancellationToken.IsCancellationRequested) return false;
 
             int before = _openVersion;
             bool bumped = CloseCore();
@@ -717,7 +718,7 @@ namespace HuliacDev.Video
 
         /// <summary>
         /// 백엔드 준비가 끝나거나 실패할 때까지 기다림. 준비되면 true.
-        /// 꺼져 있는 동안에는 백엔드가 돌지 않아 준비가 진행되지 않으므로 시간 제한도 세지 않음.
+        /// 준비가 진행되지 않는 동안(IsOpeningProgressing)은 시간 제한도 세지 않음.
         /// </summary>
         private async UniTask<bool> WaitUntilPreparedAsync(int version, float timeoutSeconds, CancellationToken cancellationToken)
         {
@@ -758,7 +759,7 @@ namespace HuliacDev.Video
                         return false;
                     }
 
-                    if (isActiveAndEnabled) elapsed += Time.unscaledDeltaTime;
+                    if (IsOpeningProgressing()) elapsed += Time.unscaledDeltaTime;
                 }
             }
             catch (OperationCanceledException)
@@ -769,6 +770,18 @@ namespace HuliacDev.Video
             }
 
             return version == _openVersion && _isPrepared;
+        }
+
+        /// <summary>
+        /// 지금 백엔드의 열기가 진행될 수 있는지. FFmpeg 백엔드는 이 컴포넌트의 Update에서 준비하므로 컴포넌트가 켜져 있어야 하고,
+        /// Unity 백엔드는 자식 VideoPlayer가 스스로 준비하므로 오브젝트만 켜져 있으면 됨.
+        /// 다만 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면 풀린 준비를 다시 시작하는 일(OnEnable 뒤 Update)이 컴포넌트가 켜질 때까지 미뤄져, 그동안 시간이 흘러 시간 초과로 끝날 수 있음.
+        /// </summary>
+        private bool IsOpeningProgressing()
+        {
+            if (_backend != null && _backend.Kind == MediaBackendKind.UnityVideo) return gameObject.activeInHierarchy;
+
+            return isActiveAndEnabled;
         }
 
         /// <summary>

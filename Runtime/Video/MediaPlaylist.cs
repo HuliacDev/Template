@@ -140,7 +140,8 @@ namespace HuliacDev.Video
             if (_cts != cts) return false;
             if (token.IsCancellationRequested || first < 0)
             {
-                if (!token.IsCancellationRequested && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item in the list ({_paths.Length} items).");
+                // 여는 중에 파괴돼 끝난 것은 재생할 항목이 없는 것이 아니므로 경고하지 않음.
+                if (!token.IsCancellationRequested && this && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item in the list ({_paths.Length} items).");
                 Stop();
                 return false;
             }
@@ -404,7 +405,8 @@ namespace HuliacDev.Video
                 }
 
                 bool isOpened = await player.OpenAsync(_paths[index], CopyOptions(_options), token);
-                if (token.IsCancellationRequested) return -1;
+                // 켜진 적 없이 파괴되면 토큰이 취소되지 않을 수 있어 재생기도 확인함.
+                if (token.IsCancellationRequested || !player) return -1;
                 if (isOpened) return index;
 
                 if (_logger != null) _logger.ZLogWarning($"[MediaPlaylist] Skipping item {index} ({_paths[index]}): {player.LastError}");
