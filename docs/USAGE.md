@@ -186,23 +186,31 @@ long shownFrame = _mediaPlayer.CurrentFrame;
 // 방법 1: 래퍼 메서드로 자동 전송 (호출 전 "Call API ~", 성공 시 "Return OK",
 // 예외 발생 시 "Return fail: {예외 메시지}" — 예외 메시지는 자동으로 채워지며,
 // 메시지에 URL 쿼리 스트링이 있으면 API 키/토큰 유출 방지를 위해 제거 후 전송됨).
-// 로그는 기다리지 않고 뒤에서 보내므로 API 호출이 늦어지지 않고, Return은 Call 전송이 끝난 뒤 보냄.
+// 로그는 대기열에 넣기만 하므로 API 호출이 늦어지지 않고, 서버에는 Call → Return 순서로 도착함.
 WavespeedResult response = await _apiManager.ExecuteWithExternalApiLoggingAsync(
     "https://api.wavespeed.ai/v1/task?user=123",
     async () => await CallWavespeedAsync());
 
 // 방법 2: ApiManagerBase 직접 호출 (실패 사유는 두 번째 인자로 직접 전달).
-// 로그 전송은 재시도로 수십 초 걸릴 수 있어 기다리면 API 호출이 그만큼 늦어지므로 Forget으로 보냄.
-// 이때 두 로그가 서버에 도착하는 순서는 보장되지 않으므로, 순서가 중요하면 방법 1을 씀.
-_apiManager.SendExternalApiCallLogAsync("https://api.openai.com/v1/chat/completions").Forget();
+// 로그 메서드는 대기열에 넣고 바로 돌아오므로 await 해도 API 호출이 늦어지지 않음(전송 완료를 기다리지 않음).
+// 대기열이 넣은 순서대로 보내므로 두 로그도 Call → Return 순서로 도착함.
+await _apiManager.SendExternalApiCallLogAsync("https://api.openai.com/v1/chat/completions");
 (bool success, string errorReason) = await CallGptAsync();
-_apiManager.SendExternalApiReturnLogAsync(success, errorReason).Forget();
+await _apiManager.SendExternalApiReturnLogAsync(success, errorReason);
 
 // 방법 3: MessagePipe 이벤트 발행 (ApiManagerBase를 직접 참조하지 않는 경우)
 _externalApiCallPublisher.Publish(new ExternalApiCallEvent("https://api.openai.com/v1/chat/completions"));
 _externalApiReturnPublisher.Publish(new ExternalApiReturnEvent(true));
 _externalApiReturnPublisher.Publish(new ExternalApiReturnEvent(false, "HTTP 500"));
 ```
+
+idle(`move_idle`·`move_idle_timeout`)과 외부 API 로그는 `ApiManagerBase` 마다 하나인 대기열을 거쳐 나갑니다. 시작·종료 로그는 대기열을 거치지 않습니다.
+
+- 로그 메서드(`SendMoveIdleLogAsync`·`SendMoveIdleTimeoutLogAsync`·`SendExternalApi*LogAsync`)는 대기열에 넣고 바로 돌아옵니다. `await` 해도 전송이 끝났다는 뜻이 아니며, 서버가 503을 돌려주거나 응답하지 않아도 호출한 쪽은 멈추지 않습니다. 다른 스레드에서 불러도 됩니다.
+- 전송 루프 하나가 넣은 순서대로 하나씩 보내므로 서버에는 호출 순서대로 도착합니다. 로그마다 실패하면 처음을 포함해 10번까지 3초 간격으로 보내 보고, 시도마다 10초 안에 응답이 없으면 실패로 봅니다. 하나씩 보내므로 서버가 실패하는 동안에는 앞 로그의 시도가 모두 끝나야 다음 로그를 보내고, 그만큼 늦게 도착합니다(서버가 받은 시각이 실제보다 늦어짐). 서버가 10초 넘게 늦게 응답하면 같은 로그가 두 번 기록될 수 있습니다.
+- 기다리는 로그가 100개(`MaxPendingLogCount` 를 override해 바꿈)를 넘으면 가장 오래된 것부터 버리고 앱 로그에 경고를 남깁니다.
+- 로그 메서드에 넘긴 `CancellationToken` 이 보내기 전에 취소되면 그 로그는 보내지 않습니다. 보내기 시작한 로그는 그 뒤에 토큰이 취소돼도 끝까지 보냅니다. 그래서 `ExecuteWithExternalApiLoggingAsync` 에 넘긴 토큰이 Call 로그를 보내기 전에 취소되면 Call 로그 없이 Return 로그만 남을 수 있습니다(Return 로그는 토큰과 상관없이 보냅니다).
+- 앱을 끌 때 종료 로그를 보내기 시작하거나 `ApiManagerBase` 가 파괴되면, 기다리던 로그는 버리고 보내는 중인 로그도 취소하며, 그 뒤에 부른 로그 메서드는 앱 로그에 경고만 남기고 보내지 않습니다. 종료할 때는 종료 로그가 서버에 마지막으로 도착하고 시간 상한(`ExitLogTimeoutSeconds`, 기본 5초)을 온전히 쓰게 하기 위함입니다. 그래서 로그 메서드를 `await` 한 직후 앱을 끄면 그 로그가 서버에 도착하지 않을 수 있습니다. 프로젝트가 `Application.wantsToQuit` 에서 false를 돌려 종료를 취소한다면(확인 창 등) 그 처리기를 `ApiManagerBase` 보다 먼저 등록하고 풀지 마세요. `ApiManagerBase` 는 `OnEnable` 에서 등록하므로 `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]` 메서드에서 등록합니다(VContainer 루트 LifetimeScope 가 `BeforeSceneLoad` 에 만들어질 수 있어 그보다 이른 시점을 씁니다). 늦게 등록하면 종료 로그를 보낸 뒤(최대 `ExitLogTimeoutSeconds` 뒤)에야 그 처리기가 불리고, 취소해도 종료 로그는 이미 나갔으며 다음에 끌 때 다시 보내지 않고, 대기열도 닫힌 채로 앱이 계속 돌아갑니다.
 
 ## 전송 전 인터넷 연결 확인
 

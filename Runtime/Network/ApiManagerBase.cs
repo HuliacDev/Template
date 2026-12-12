@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Text;
@@ -34,6 +35,13 @@ namespace HuliacDev.Network
     /// "end ({QuitReason.Set이나 TryRequestRestart의 reason})", idle 진입 "move_idle"/
     /// "move_idle_timeout", 외부 API 호출 "Call API {url}", 외부 API 응답 "Return OK"/
     /// "Return fail"(실패 사유를 알 수 있으면 "Return fail: {reason}").
+    /// </para>
+    /// <para>
+    /// idle·외부 API 로그 같은 단발성 로그(<see cref="SendMoveIdleLogAsync"/> 등)는 인스턴스마다 하나인 대기열에 넣고 바로 돌아오므로,
+    /// await 해도 전송이 끝났다는 뜻이 아님. 전송 루프 하나가 넣은 순서대로 하나씩 보내므로 서버에 도착하는 순서는 호출 순서와 같음.
+    /// 서버가 실패하는 동안에는 앞 로그의 재시도가 끝나야 다음 로그를 보내므로 늦게 도착할 수 있음(서버가 받은 시각이 실제보다 늦어짐).
+    /// 기다리는 로그가 <see cref="MaxPendingLogCount"/>개를 넘으면 가장 오래된 것부터 버리고, 종료 로그를 보내기 시작하거나 파괴되면
+    /// 남은 로그를 버리고 보내는 중인 로그도 취소함. 시작·종료 로그는 대기열을 거치지 않음.
     /// </para>
     /// </summary>
     public abstract class ApiManagerBase : MonoBehaviour
@@ -79,11 +87,24 @@ namespace HuliacDev.Network
         private ISubscriber<ExternalApiReturnEvent> _externalApiReturnSubscriber;
         private IDisposable _externalApiReturnSubscription;
 
+        // 단발성 로그 대기열. 다른 스레드에서도 넣을 수 있어 이 객체로 잠그고, 꺼내 보내는 것은 메인 스레드의 전송 루프 하나가 함.
+        private readonly Queue<PendingLog> _pendingLogs = new Queue<PendingLog>();
+
+        // 전송 루프가 보내는 중인 로그를 취소하는 CTS. 파괴될 때와 종료 로그를 보내기 시작할 때 취소함. 메인 스레드에서만 씀.
+        private CancellationTokenSource _pendingLogsCts;
+
+        // 대기열이 로그 한 건을 보낼 때 부르는 처리. 기본은 SendSimpleLogAsync이고 테스트만 바꿈.
+        private Func<string, CancellationToken, UniTask> _sendPendingLog;
+
         private bool _isOriginal;
 
         // 종료 요청을 한 번 보류하고 로그를 보낸 뒤 다시 종료를 진행하기 위한 상태.
         private bool _isQuitConfirmed;
         private bool _isSendingExitLog;
+
+        // 전송 루프가 돌고 있는지와, 파괴·종료 중이라 더는 로그를 받지 않는지. _pendingLogs 잠금 안에서만 읽고 바꿈.
+        private bool _isSendingPendingLogs;
+        private bool _isPendingLogQueueClosed;
 
         protected ILogger<ApiManagerBase> Logger { get; private set; }
         protected AppSettingsProvider SettingsProvider { get; private set; }
@@ -108,6 +129,12 @@ namespace HuliacDev.Network
         /// 서버에 닿는지 다시 확인하는 최소 간격(초). 인터넷이 정말 없으면 확인할 때마다 실패 로그가 남으므로 너무 짧게 잡지 않음.
         /// </summary>
         protected virtual float InternetProbeIntervalSeconds => 300f;
+
+        /// <summary>
+        /// 전송을 기다리는 단발성 로그의 최대 개수(보내는 중인 로그는 세지 않음). 서버가 오래 실패하는 동안 대기열이 끝없이 쌓이지 않게 하며,
+        /// 넘으면 가장 오래된 로그부터 버림(남은 로그가 최근 상황이므로). 로그 한 건은 짧은 문자열이라 기본 100개도 메모리 부담은 작음.
+        /// </summary>
+        protected virtual int MaxPendingLogCount => 100;
 
         /// <summary>
         /// VContainer 의존성 주입. 로거, 설정 제공자 및 이벤트 구독자를 할당함.
@@ -199,6 +226,9 @@ namespace HuliacDev.Network
                 // Alt+F4처럼 사유를 기록하지 않은 종료도 진행 중으로 표시해, 로그를 보내는 사이 재시작 요청이 이 종료를 덮어쓰지 않게 함.
                 // 이때 끝낼 종료 코드도 정함. 자동 재시작 감시가 지켜보고 Alt+F4 재시작이 켜져 있으면 감시가 다시 켜는 코드가 됨.
                 AutoRestartWatchdog.MarkUnattributedQuit();
+                // 종료 로그가 서버에 마지막으로 도착하고 시간 상한을 온전히 쓰도록, 기다리던 단발성 로그는 버리고 보내는 중인 로그도 취소함.
+                // 서버가 정상이면 로그 하나가 금방 나가 대기열은 거의 비어 있고, 남아 있다면 서버가 실패하는 중이라 기다려도 상한만 씀.
+                ClosePendingLogQueue();
                 SendExitLogThenQuitAsync().Forget();
             }
 
@@ -438,10 +468,16 @@ namespace HuliacDev.Network
         /// 됨(ApiManagerBase를 직접 참조하지 않아도 됨). 이 메서드를 직접 호출해도 무방함.
         /// InactivityTimer의 타임아웃으로 돌아간 경우는 <see cref="SendMoveIdleTimeoutLogAsync"/>를
         /// 대신 호출할 것(이 클래스가 InactivityTimeoutEvent를 직접 구독해 자동으로 호출함).
+        /// <para>
+        /// 로그를 대기열에 넣고 바로 돌아오므로 await 해도 전송 완료를 기다리지 않음(전송은 뒤에서 넣은 순서대로 이어짐, 클래스 설명 참고).
+        /// 다른 스레드에서 불러도 됨. <paramref name="cancellationToken"/>이 보내기 전에 취소되면 이 로그는 보내지 않으며, 보내기 시작한 로그는 끝까지 보냄.
+        /// 아래 단발성 로그 메서드(SendMoveIdleTimeoutLogAsync, SendExternalApi*LogAsync)도 모두 같음.
+        /// </para>
         /// </summary>
         public UniTask SendMoveIdleLogAsync(CancellationToken cancellationToken = default)
         {
-            return SendSimpleLogAsync(MoveIdleMessage, cancellationToken);
+            EnqueueLog(MoveIdleMessage, cancellationToken);
+            return UniTask.CompletedTask;
         }
 
         /// <summary>
@@ -449,29 +485,36 @@ namespace HuliacDev.Network
         /// InactivityTimeoutEvent를 구독해 이 메서드를 자동으로 호출하므로 보통 직접 호출할
         /// 일은 없음. 일반적인 idle 복귀(예: 콘텐츠 종료 버튼)는 <see cref="SendMoveIdleLogAsync"/>를
         /// 쓸 것(직접 호출하거나 MoveIdleEvent를 발행하면 자동으로 호출됨).
+        /// 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
         public UniTask SendMoveIdleTimeoutLogAsync(CancellationToken cancellationToken = default)
         {
-            return SendSimpleLogAsync(MoveIdleTimeoutMessage, cancellationToken);
+            EnqueueLog(MoveIdleTimeoutMessage, cancellationToken);
+            return UniTask.CompletedTask;
         }
 
         /// <summary>
-        /// 외부 API(wavespeed, gpt 등) 호출 시작 로그("Call API {requestUrl}")를 서버에 전송함.
+        /// 외부 API(wavespeed, gpt 등) 호출 시작 로그("Call API {requestUrl}")를 서버에 보냄.
         /// 직접 호출하거나 <see cref="ExternalApiCallEvent"/>를 발행하면 자동으로 호출됨.
+        /// 대기열에 넣고 바로 돌아오므로 외부 API를 호출하기 직전에 await 해도 호출이 늦어지지 않고, 뒤에 넣은 Return 로그보다 먼저 도착함
+        /// (<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
         public UniTask SendExternalApiCallLogAsync(string requestUrl, CancellationToken cancellationToken = default)
         {
-            return SendSimpleLogAsync(ZString.Concat(ExternalApiCallPrefix, requestUrl), cancellationToken);
+            EnqueueLog(ZString.Concat(ExternalApiCallPrefix, requestUrl), cancellationToken);
+            return UniTask.CompletedTask;
         }
 
         /// <summary>
-        /// 외부 API(wavespeed, gpt 등) 호출 결과 로그를 서버에 전송함. 성공 시 "Return OK",
-        /// 실패 시 "Return fail"(<paramref name="failReason"/>이 있으면 "Return fail: {failReason}")을 전송함.
+        /// 외부 API(wavespeed, gpt 등) 호출 결과 로그를 서버에 보냄. 성공 시 "Return OK",
+        /// 실패 시 "Return fail"(<paramref name="failReason"/>이 있으면 "Return fail: {failReason}")을 보냄.
         /// 직접 호출하거나 <see cref="ExternalApiReturnEvent"/>를 발행하면 자동으로 호출됨.
+        /// 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
         public UniTask SendExternalApiReturnLogAsync(bool isSuccess, string failReason = null, CancellationToken cancellationToken = default)
         {
-            return SendSimpleLogAsync(BuildReturnMessage(isSuccess, failReason), cancellationToken);
+            EnqueueLog(BuildReturnMessage(isSuccess, failReason), cancellationToken);
+            return UniTask.CompletedTask;
         }
 
         /// <summary>
@@ -502,7 +545,7 @@ namespace HuliacDev.Network
         }
 
         /// <summary>
-        /// 외부 API 호출 성공 로그("Return OK")를 서버에 전송함.
+        /// 외부 API 호출 성공 로그("Return OK")를 서버에 보냄. 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
         public UniTask SendExternalApiReturnSuccessLogAsync(CancellationToken cancellationToken = default)
         {
@@ -511,7 +554,7 @@ namespace HuliacDev.Network
 
         /// <summary>
         /// 외부 API 호출 실패 로그("Return fail", <paramref name="failReason"/>이 있으면
-        /// "Return fail: {failReason}")를 서버에 전송함.
+        /// "Return fail: {failReason}")를 서버에 보냄. 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
         public UniTask SendExternalApiReturnFailLogAsync(string failReason = null, CancellationToken cancellationToken = default)
         {
@@ -520,10 +563,9 @@ namespace HuliacDev.Network
 
         /// <summary>
         /// 외부 API 호출 전후로 서버에 Call/Return 로그를 자동 전송하며 비동기 작업을 수행하는 헬퍼 메서드.
-        /// 시작 시 "Call API {requestUrl}"을, 성공 시 "Return OK", 예외 발생 시 "Return fail: {예외 메시지}"를 전송하고 예외는 다시 throw함.
-        /// 로그 전송(재시도 포함 수십 초 걸릴 수 있음)은 기다리지 않고 뒤에서 보내므로 실제 API 호출과 결과 반환이 늦어지지 않으며,
-        /// Return 로그는 Call 로그 전송이 끝난 뒤 보내 서버 로그의 순서를 지킴.
-        /// 예외 메시지에 URL 쿼리 스트링이 포함돼 있으면 <see cref="SanitizeFailReason"/>이 제거한 뒤 전송함.
+        /// 시작 시 "Call API {requestUrl}"을, 성공 시 "Return OK", 예외 발생 시 "Return fail: {예외 메시지}"를 보내고 예외는 다시 throw함.
+        /// 로그는 대기열에 넣기만 하므로 실제 API 호출과 결과 반환이 늦어지지 않으며, 대기열이 넣은 순서대로 보내 서버 로그의 Call → Return 순서가 지켜짐(토큰이 Call 로그를 보내기 전에 취소되면 Call 로그는 건너뛰고 Return 로그만 남음).
+        /// 예외 메시지에 URL 쿼리 스트링이 포함돼 있으면 <see cref="SanitizeFailReason"/>이 제거한 뒤 보냄.
         /// </summary>
         public async UniTask<T> ExecuteWithExternalApiLoggingAsync<T>(string requestUrl, Func<UniTask<T>> apiAction, CancellationToken cancellationToken = default)
         {
@@ -532,9 +574,7 @@ namespace HuliacDev.Network
                 throw new ArgumentNullException(nameof(apiAction));
             }
 
-            // await 뒤에 파괴되면 파괴 토큰을 얻는 것 자체가 실패할 수 있으므로, 살아 있을 때 받아 둠.
-            CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
-            UniTask callLog = SendExternalApiCallLogAsync(requestUrl, cancellationToken);
+            SendExternalApiCallLogAsync(requestUrl, cancellationToken).Forget();
             T result;
             try
             {
@@ -542,19 +582,19 @@ namespace HuliacDev.Network
             }
             catch (Exception ex)
             {
-                // apiAction 실행 도중 전달된 토큰이 취소되었더라도 Return fail 로그가 유실되지 않도록 CancellationToken.None으로 전송함.
-                SendReturnLogAfterCallLogAsync(callLog, false, SanitizeFailReason(ex.Message), CancellationToken.None).Forget();
+                // apiAction 실행 도중 전달된 토큰이 취소되었더라도 Return fail 로그가 빠지지 않도록 토큰 없이 넣음(파괴되면 대기열이 버림).
+                SendExternalApiReturnFailLogAsync(SanitizeFailReason(ex.Message)).Forget();
                 throw;
             }
 
-            // 메서드가 돌아온 뒤 보내므로 호출자가 곧바로 토큰을 취소해도 Return OK가 빠지지 않도록 파괴 토큰으로 보냄.
-            SendReturnLogAfterCallLogAsync(callLog, true, null, destroyToken).Forget();
+            // 메서드가 돌아온 뒤 보내므로 호출자가 곧바로 토큰을 취소해도 Return OK가 빠지지 않도록 토큰 없이 넣음(파괴되면 대기열이 버림).
+            SendExternalApiReturnSuccessLogAsync().Forget();
             return result;
         }
 
         /// <summary>
         /// 반환값이 없는 외부 API 호출 전후로 서버에 Call/Return 로그를 자동 전송하며 비동기 작업을 수행하는 헬퍼 메서드.
-        /// 로그 전송 방식과 순서는 반환값이 있는 오버로드와 같음(로그를 기다리지 않고, Return은 Call 전송이 끝난 뒤 보냄).
+        /// 로그 전송 방식과 순서는 반환값이 있는 오버로드와 같음(로그를 대기열에 넣기만 하고, Call → Return 순서로 도착함).
         /// </summary>
         public async UniTask ExecuteWithExternalApiLoggingAsync(string requestUrl, Func<UniTask> apiAction, CancellationToken cancellationToken = default)
         {
@@ -563,37 +603,154 @@ namespace HuliacDev.Network
                 throw new ArgumentNullException(nameof(apiAction));
             }
 
-            // await 뒤에 파괴되면 파괴 토큰을 얻는 것 자체가 실패할 수 있으므로, 살아 있을 때 받아 둠.
-            CancellationToken destroyToken = this.GetCancellationTokenOnDestroy();
-            UniTask callLog = SendExternalApiCallLogAsync(requestUrl, cancellationToken);
+            SendExternalApiCallLogAsync(requestUrl, cancellationToken).Forget();
             try
             {
                 await apiAction();
             }
             catch (Exception ex)
             {
-                // apiAction 실행 도중 전달된 토큰이 취소되었더라도 Return fail 로그가 유실되지 않도록 CancellationToken.None으로 전송함.
-                SendReturnLogAfterCallLogAsync(callLog, false, SanitizeFailReason(ex.Message), CancellationToken.None).Forget();
+                // apiAction 실행 도중 전달된 토큰이 취소되었더라도 Return fail 로그가 빠지지 않도록 토큰 없이 넣음(파괴되면 대기열이 버림).
+                SendExternalApiReturnFailLogAsync(SanitizeFailReason(ex.Message)).Forget();
                 throw;
             }
 
-            // 메서드가 돌아온 뒤 보내므로 호출자가 곧바로 토큰을 취소해도 Return OK가 빠지지 않도록 파괴 토큰으로 보냄.
-            SendReturnLogAfterCallLogAsync(callLog, true, null, destroyToken).Forget();
+            // 메서드가 돌아온 뒤 보내므로 호출자가 곧바로 토큰을 취소해도 Return OK가 빠지지 않도록 토큰 없이 넣음(파괴되면 대기열이 버림).
+            SendExternalApiReturnSuccessLogAsync().Forget();
         }
 
         /// <summary>
-        /// Call 로그 전송이 끝난 뒤 Return 로그를 보냄. 호출부가 로그를 기다리지 않게 하면서 서버 로그의 Call → Return 순서를 지키기 위함.
-        /// callLog는 여기서 한 번만 await함(UniTask는 두 번 await할 수 없음).
+        /// 단발성 로그를 대기열에 넣고, 전송 루프가 돌고 있지 않으면 시작함. 전송을 기다리지 않고 바로 돌아오며 다른 스레드에서 불러도 됨.
+        /// 기다리는 로그가 <see cref="MaxPendingLogCount"/>개면 가장 오래된 것을 버리고 넣음. 파괴·종료 중이라 대기열이 닫혔으면 넣지 않음.
         /// </summary>
-        private async UniTaskVoid SendReturnLogAfterCallLogAsync(UniTask callLog, bool isSuccess, string failReason, CancellationToken cancellationToken)
+        private void EnqueueLog(string message, CancellationToken cancellationToken)
         {
-            await callLog;
-            await SendExternalApiReturnLogAsync(isSuccess, failReason, cancellationToken);
+            lock (_pendingLogs)
+            {
+                if (_isPendingLogQueueClosed)
+                {
+                    if (Logger != null) Logger.ZLogWarning($"[ApiManagerBase] Quitting or destroyed; not sending log: {message}");
+                    return;
+                }
+
+                while (_pendingLogs.Count > 0 && _pendingLogs.Count >= MaxPendingLogCount)
+                {
+                    PendingLog dropped = _pendingLogs.Dequeue();
+                    if (Logger != null) Logger.ZLogWarning($"[ApiManagerBase] Too many logs waiting to be sent (limit {MaxPendingLogCount}); dropping the oldest: {dropped.Message}");
+                }
+
+                _pendingLogs.Enqueue(new PendingLog(message, cancellationToken));
+
+                if (_isSendingPendingLogs) return;
+                _isSendingPendingLogs = true;
+            }
+
+            SendPendingLogsAsync().Forget();
         }
 
         /// <summary>
-        /// 종료 로그와 달리 재시도·시간 상한 정책이 특별히 필요하지 않은 단발성 상태 메시지
-        /// (move_idle·외부 API 호출/반환 로그 등)를 ApiRetryUtil의 기본 정책(최대 10회, 3초 간격)으로 전송하는 공통 경로.
+        /// 대기열의 로그를 넣은 순서대로 하나씩 보내는 전송 루프. 인스턴스마다 한 번에 하나만 돌고, 대기열이 비면 끝남
+        /// (다음 로그가 들어오면 EnqueueLog가 다시 시작함). 다른 스레드에서 넣은 로그도 메인 스레드로 넘어와 보냄.
+        /// 파괴되거나 종료 로그를 보내기 시작하면 보내는 중인 로그를 취소하고 끝남.
+        /// </summary>
+        private async UniTaskVoid SendPendingLogsAsync()
+        {
+            // 파괴 토큰(Unity API)과 전송(설정 읽기, Time)은 메인 스레드에서만 쓸 수 있음. 이미 메인 스레드면 기다리지 않고 이어짐.
+            await UniTask.SwitchToMainThread();
+
+            while (TryTakePendingLog(out PendingLog log))
+            {
+                // 기다리는 동안 넘긴 토큰이 취소됐으면 이 로그만 건너뜀.
+                if (log.CancellationToken.IsCancellationRequested) continue;
+
+                try
+                {
+                    if (_pendingLogsCts == null)
+                    {
+                        // 파괴 토큰과 이어, base.OnDestroy()를 부르지 않은 파생 클래스나 켜진 적 없이 파괴된 경우도 멈추게 함.
+                        _pendingLogsCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
+                    }
+
+                    if (_sendPendingLog == null) _sendPendingLog = SendSimpleLogAsync;
+
+                    await _sendPendingLog(log.Message, _pendingLogsCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 파괴·종료로 취소됨. 다음 TryTakePendingLog가 닫히거나 취소된 대기열을 보고 끝냄.
+                }
+                catch (Exception e)
+                {
+                    // 한 로그의 예외로 루프가 끝나 뒤 로그가 남지 않도록 남기고 이어감.
+                    if (Logger != null) Logger.ZLogError($"[ApiManagerBase] Exception while sending log ({log.Message}): {e.Message}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// 전송 루프가 다음에 보낼 로그를 꺼냄. 대기열이 비었거나 닫혔거나 취소됐으면 전송 중 표시를 내리고 false를 돌려줌.
+        /// 표시를 세우는 EnqueueLog와 같은 잠금 안에서 내려, 그 사이 들어온 로그가 루프 없이 남거나 루프가 둘 도는 일이 없게 함.
+        /// </summary>
+        private bool TryTakePendingLog(out PendingLog log)
+        {
+            lock (_pendingLogs)
+            {
+                bool isCanceled = _pendingLogsCts != null && _pendingLogsCts.IsCancellationRequested;
+                if (!_isPendingLogQueueClosed && !isCanceled && _pendingLogs.Count > 0)
+                {
+                    log = _pendingLogs.Dequeue();
+                    return true;
+                }
+
+                _isSendingPendingLogs = false;
+                log = default;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 대기열을 닫음. 기다리던 로그를 버리고 보내는 중인 로그를 취소하며, 이후 들어오는 로그는 받지 않음.
+        /// 파괴될 때와 종료 로그를 보내기 시작할 때 부름.
+        /// </summary>
+        private void ClosePendingLogQueue()
+        {
+            int droppedCount;
+            lock (_pendingLogs)
+            {
+                if (_isPendingLogQueueClosed) return;
+
+                _isPendingLogQueueClosed = true;
+                droppedCount = _pendingLogs.Count;
+                _pendingLogs.Clear();
+            }
+
+            // Cancel이 보내는 중인 로그의 대기를 그 자리에서 끝내 전송 루프가 이 안에서 이어질 수 있으므로, 필드를 먼저 비운 뒤 취소함.
+            CancellationTokenSource cts = _pendingLogsCts;
+            if (cts != null)
+            {
+                _pendingLogsCts = null;
+                cts.Cancel();
+                cts.Dispose();
+            }
+
+            if (droppedCount > 0 && Logger != null)
+            {
+                Logger.ZLogWarning($"[ApiManagerBase] Stopped sending logs; dropped {droppedCount} log(s) still waiting to be sent.");
+            }
+        }
+
+        /// <summary>
+        /// 대기열이 로그 한 건을 보낼 때 부르는 처리를 바꿈. 에디터에서는 실제 전송을 생략하므로, 테스트가 응답하지 않거나
+        /// 503을 돌려주는 서버로 직접 보내 대기열의 순서·취소를 확인할 때만 씀.
+        /// </summary>
+        internal void SetPendingLogSenderForTesting(Func<string, CancellationToken, UniTask> sender)
+        {
+            _sendPendingLog = sender;
+        }
+
+        /// <summary>
+        /// 대기열 전송 루프가 단발성 상태 메시지(move_idle·외부 API 호출/반환 로그 등) 한 건을 보내는 경로.
+        /// 종료 로그와 달리 ApiRetryUtil의 기본 재시도 정책(최대 10회, 3초 간격)으로 보내되, 시도마다 시간 제한(기본 10초)을 둠.
         /// Windows 판정 때문에 막혀 있으면 일정 간격마다 확인 전송으로도 씀(<see cref="SendInternetProbeLogAsync"/>).
         /// </summary>
         private async UniTask SendSimpleLogAsync(string message, CancellationToken cancellationToken)
@@ -624,7 +781,10 @@ namespace HuliacDev.Network
                     return;
                 }
 
-                await ApiRetryUtil.SendGetRequestWithRetryAsync(url, message, Logger, cancellationToken);
+                // 대기열이 하나씩 보내므로, 연결만 받고 응답하지 않는 서버에 한 로그가 무기한 묶이면 뒤 로그가 모두 막힘. 그래서 시작·종료 로그와
+                // 달리 시도마다 시간 제한(ApiRetryUtil.DefaultAttemptTimeoutSeconds)을 둠. 서버가 그보다 늦게 응답하면 같은 로그가 두 번 기록될 수 있음.
+                // 응답 본문은 쓰지 않으며, 에디터·디벨롭 빌드에서는 전처럼 보내지 않음.
+                await ApiRetryUtil.GetTextWithRetryAsync(url, message, Logger, cancellationToken, skipInEditorAndDevelopmentBuild: true);
             }
             catch (OperationCanceledException)
             {
@@ -639,26 +799,46 @@ namespace HuliacDev.Network
         /// <summary>
         /// Windows 판정 때문에 막혀 있던 로그 하나를 판정으로 거르지 않고 한 번만 보내, 서버에 닿으면 판정을 보정함.
         /// 막혀 있으면 어차피 보내지 않았을 로그라 재시도하지 않음(인터넷이 정말 없으면 실패 로그만 늘어나기 때문임).
+        /// 다른 단발성 로그와 같은 이유로 시도에 시간 제한(기본 10초)을 둠.
         /// </summary>
         private async UniTask SendInternetProbeLogAsync(string url, string message, CancellationToken cancellationToken)
         {
             if (Logger != null) Logger.ZLogInformation($"[ApiManagerBase] Windows reports no internet access; sending this log once to check whether the server is reachable: {message}");
 
-            bool reached = await ApiRetryUtil.SendGetRequestWithRetryAsync(url, message, Logger, cancellationToken,
-                maxAttemptCount: 1, requireInternetAccess: false);
+            (bool isSuccess, string responseText) result = await ApiRetryUtil.GetTextWithRetryAsync(url, message, Logger, cancellationToken,
+                maxAttemptCount: 1, skipInEditorAndDevelopmentBuild: true, requireInternetAccess: false);
 
-            if (reached)
+            if (result.isSuccess)
             {
                 InternetConnectivity.ReportServerReached(Logger);
             }
         }
 
         /// <summary>
-        /// 원본 인스턴스일 때만 싱글톤 점유를 해제함.
+        /// 단발성 로그 대기열을 닫아 남은 로그를 버리고 전송 루프를 멈추며, 원본 인스턴스일 때만 싱글톤 점유를 해제함.
         /// </summary>
         protected virtual void OnDestroy()
         {
+            ClosePendingLogQueue();
             SingletonGuard<ApiManagerBase>.Release(_isOriginal);
+        }
+
+        /// <summary>
+        /// 대기열에 넣은 단발성 로그 한 건. 보낼 메시지와, 보내기 전에 취소됐는지 확인할 호출자의 토큰을 담음.
+        /// </summary>
+        private readonly struct PendingLog
+        {
+            public readonly string Message;
+            public readonly CancellationToken CancellationToken;
+
+            /// <summary>
+            /// 메시지와 호출자의 토큰으로 대기열 항목을 만듦.
+            /// </summary>
+            public PendingLog(string message, CancellationToken cancellationToken)
+            {
+                Message = message;
+                CancellationToken = cancellationToken;
+            }
         }
     }
 }

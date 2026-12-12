@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-7] - 2026-12-12
+
+### Changed
+
+- **ApiManagerBase 단발성 로그 대기열**(`Runtime/Network/ApiManagerBase.cs`): 사내 로그 서버(`apiUrl`)가 503을 돌려주거나 응답하지 않으면, `SendMoveIdleLogAsync`·`SendMoveIdleTimeoutLogAsync`·`SendExternalApiCallLogAsync`·`SendExternalApiReturnLogAsync`(`Success`·`Fail` 포함)를 await 한 코드가 재시도(처음을 포함해 기본 10번, 3초 간격. 연결만 받고 응답하지 않는 서버에서는 시도마다 시간 제한이 없어 더 오래) 동안 멈추던 것을 고침. 외부 AI API 호출 직전에 Call 로그를 await 하면 관람객 흐름 전체가 그만큼 멈췄음. **동작 변경:** 이 메서드들은 로그를 인스턴스마다 하나인 대기열에 넣고 바로 돌아오므로, await 해도 전송이 끝났다는 뜻이 아님. 시그니처는 그대로라 소비 프로젝트가 고칠 것은 없음(아래 종료를 취소하는 `wantsToQuit` 처리기의 등록 순서만 예외). 다만 로그를 await 한 직후 앱을 끄거나 `ApiManagerBase` 를 파괴하면 그 로그가 버려지거나 취소될 수 있음(종료 로그만 마지막 전송을 보장함). 전송 루프 하나가 넣은 순서대로 하나씩 보내 서버에 도착하는 순서가 호출 순서와 같음(전에는 `ExecuteWithExternalApiLoggingAsync` 의 Call → Return 만 지켰음). 하나씩 보내므로 서버가 실패하는 동안에는 앞 로그의 시도가 모두 끝나야 다음 로그를 보내고 그만큼 늦게 도착하며(서버가 받은 시각이 실제보다 늦어짐), 기다리는 로그가 새 `MaxPendingLogCount`(기본 100, override 가능)를 넘으면 가장 오래된 것부터 버리고 경고를 남김. 연결만 받고 응답하지 않는 서버에 한 로그가 묶여 뒤 로그가 모두 막히지 않게, 단발성 로그는 시도마다 10초 제한을 둠(서버가 10초 넘게 늦게 응답하면 같은 로그가 두 번 기록될 수 있음). 넘긴 토큰은 보내기 전에 취소되면 그 로그를 건너뛰는 데 씀(보내기 시작한 로그는 토큰이 취소돼도 끝까지 보냄. 전에는 보내는 중에도 재시도를 멈췄음). 그래서 `ExecuteWithExternalApiLoggingAsync` 에 넘긴 토큰이 Call 로그를 보내기 전에 취소되면 Return 로그만 남을 수 있음. 종료 로그를 보내기 시작하거나 파괴되면 기다리던 로그는 버리고 보내는 중인 로그도 취소하며, 그 뒤에 부른 로그 메서드는 경고만 남기고 보내지 않음. 종료할 때 종료 로그가 마지막에 도착하고 시간 상한(`ExitLogTimeoutSeconds`, 기본 5초)을 온전히 쓰게 하기 위함임. 그래서 `Application.wantsToQuit` 에서 종료를 취소하는 처리기(확인 창 등)를 `ApiManagerBase` 보다 늦게 등록한 프로젝트는 `RuntimeInitializeOnLoadMethod(AfterAssembliesLoaded)` 에서 먼저 등록하도록 바꿀 것. 늦으면 종료 로그를 보낸 뒤에야 그 처리기가 불려 종료 로그가 이미 나가고 다음 종료 때 다시 보내지 않던 것(전부터 있던 동작)에 더해, 이제는 대기열이 닫혀 idle·외부 API 로그도 끊김(`QuitReason` 주석에도 적음). 다른 스레드에서 불러도 됨. `ExecuteWithExternalApiLoggingAsync` 는 대기열에 넣기만 하도록 단순해졌고, 실패 사유의 쿼리 스트링 제거와 Return 로그가 호출자 토큰 취소로 빠지지 않는 동작은 그대로임. README·`docs/USAGE.md` 의 로깅 설명도 고침. 새 `ApiManagerBaseLogQueueTests` 에 7건
+
 ## [26.12.12-6] - 2026-12-12
 
 ### Fixed
