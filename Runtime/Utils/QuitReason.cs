@@ -25,6 +25,9 @@ namespace HuliacDev.Utils
     /// 프로젝트가 직접 wantsToQuit에서 false를 돌려 종료를 취소(확인 창 등)한다면 그때 Clear()를 부를 것.
     /// 부르지 않으면 취소된 종료의 사유·종료 코드가 남아, 이후 Alt+F4로 끌 때 그 코드로 끝나고(예: 재시작 요청의 75면 감시가 다시 켬)
     /// IsQuitRequested가 true로 남아 AutoRestartWatchdog.TryRequestRestart가 거절됨.
+    /// 취소하는 처리기는 ApiManagerBase보다 먼저 wantsToQuit에 등록하고 풀지 말 것(ApiManagerBase는 OnEnable에서 등록하므로
+    /// RuntimeInitializeOnLoadMethod(AfterAssembliesLoaded)에서 등록. 루트 LifetimeScope가 BeforeSceneLoad에 만들어질 수 있어 그보다 이른 시점을 씀). 늦게 등록하면 ApiManagerBase가 종료 로그를 보낸 뒤(최대 ExitLogTimeoutSeconds 뒤)에야
+    /// 불려 취소하게 되고, 이후 끌 때 종료 로그를 다시 보내지 않으며, 단발성 로그 대기열도 닫혀 idle·외부 API 로그를 보내지 않음.
     /// </para>
     /// </summary>
     public static class QuitReason
