@@ -606,14 +606,6 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 오브젝트가 다시 켜졌음을 백엔드에 알려, 꺼지기 전 프레임과 재생 여부로 이어지게 함.
-        /// </summary>
-        private void OnEnable()
-        {
-            if (_backend != null) _backend.OnEnabled();
-        }
-
-        /// <summary>
         /// 백엔드를 돌리고 새 그림이 올라왔는지 확인함.
         /// </summary>
         private void Update()
@@ -667,6 +659,17 @@ namespace HuliacDev.Video
         /// </summary>
         private void OnDestroy()
         {
+            DestroyCore();
+        }
+
+        /// <summary>
+        /// 파괴될 때의 정리. 영상을 닫아 Closed를 알린 뒤 상태·이벤트 스트림을 끝냄.
+        /// 켜진 적 없이 파괴되면 OnDestroy가 불리지 않으므로 여는 중이던 WaitUntilPreparedAsync가 대신 부름.
+        /// </summary>
+        private void DestroyCore()
+        {
+            if (_isDestroyed) return;
+
             _isDestroyed = true;
             try
             {
@@ -752,10 +755,8 @@ namespace HuliacDev.Video
                     if (version != _openVersion) continue;
                     if (!this)
                     {
-                        // 켜진 적 없이 파괴돼 OnDestroy가 닫지 않았음. 시간 제한을 세지 않으므로 여기서 백엔드를 놓고 끝냄.
-                        _openVersion++;
-                        IMediaBackend orphaned = ReleaseBackend();
-                        if (orphaned != null) orphaned.Dispose();
+                        // 켜진 적 없이 파괴돼 OnDestroy가 불리지 않았음. 시간 제한도 세지 않으므로 여기서 파괴될 때처럼 정리하고 끝냄.
+                        DestroyCore();
                         return false;
                     }
 
@@ -764,8 +765,10 @@ namespace HuliacDev.Video
             }
             catch (OperationCanceledException)
             {
+                // 켜진 적 없이 파괴되면서 토큰도 취소됐으면 !this 분기를 건너뛰었으므로 여기서 파괴될 때처럼 정리함.
+                if (!this) DestroyCore();
                 // 백엔드 오류로 이미 Error면 상태와 사유를 두고, 백엔드는 OpenAsync가 놓음.
-                if (version == _openVersion && _state.Value != MediaState.Error) Close();
+                else if (version == _openVersion && _state.Value != MediaState.Error) Close();
                 return false;
             }
 
@@ -775,7 +778,6 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 백엔드의 열기가 진행될 수 있는지. FFmpeg 백엔드는 이 컴포넌트의 Update에서 준비하므로 컴포넌트가 켜져 있어야 하고,
         /// Unity 백엔드는 자식 VideoPlayer가 스스로 준비하므로 오브젝트만 켜져 있으면 됨.
-        /// 다만 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면 풀린 준비를 다시 시작하는 일(OnEnable 뒤 Update)이 컴포넌트가 켜질 때까지 미뤄져, 그동안 시간이 흘러 시간 초과로 끝날 수 있음.
         /// </summary>
         private bool IsOpeningProgressing()
         {

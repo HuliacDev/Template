@@ -324,13 +324,6 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 할 일 없음. 재생 시계가 Update에서만 흘러, 꺼져 있던 동안 멈췄다가 그대로 이어짐.
-        /// </summary>
-        public void OnEnabled()
-        {
-        }
-
-        /// <summary>
         /// 매 프레임: 열기 확인, 재생 시계 진행, 프레임 요청, 렌더 이벤트와 RGBA 변환.
         /// </summary>
         public void Update()

@@ -89,11 +89,6 @@ namespace HuliacDev.Video
         void SetMuted(bool muted);
 
         /// <summary>
-        /// 재생기가 켜질 때마다(OnEnable) 불림. 껐다 켜도 보던 프레임과 재생 여부가 그대로여야 하며, 다시 준비하더라도 리스너에 알리지 않음.
-        /// </summary>
-        void OnEnabled();
-
-        /// <summary>
         /// 매 프레임 재생기의 Update에서 불림.
         /// </summary>
         void Update();

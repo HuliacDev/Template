@@ -1,6 +1,13 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-6] - 2026-12-12
+
+### Fixed
+
+- **UnityVideoBackend 다시 켜기**(`Runtime/Video/Backends/UnityVideoBackend.cs`, 새 `Runtime/Video/Backends/UnityVideoHost.cs`, `Runtime/Video/MediaPlayer.cs` 의 `OnEnable` 삭제): `MediaPlayer` 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면, 풀린 `VideoPlayer` 준비를 컴포넌트가 켜질 때까지 다시 시작하지 않던 것을 고침(26.12.12-5의 알려진 제한). 그래서 이 상태로 여는 중이면 열기 시간 제한이 흘러 시간 초과로 끝났음. 이제 `VideoPlayer` 와 같은 자식 오브젝트에 붙은 내부 컴포넌트가 다시 켜짐을 알려, 재생기 컴포넌트와 상관없이 다시 준비함. 이미 열린 영상도 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면 그 자리에서 보던 프레임으로 돌아가고 재생 중이었으면 이어 재생함(전에는 컴포넌트를 켤 때까지 멈춤). 다만 목표 프레임 알림이 오지 않는 드문 경우는 대신 끝내 주는 시간 처리가 컴포넌트의 `Update` 에서 돌므로, 컴포넌트를 켤 때까지 마무리가 미뤄짐. 다시 켜진 프레임에는 `MediaPlayer.Update` 와의 순서에 상관없이 다시 준비를 먼저 함. 테스트 1건(Unity 백엔드)
+- **MediaPlayer·MediaPlaylist 켜진 적 없이 파괴**(`Runtime/Video/MediaPlayer.cs`, `Runtime/Video/MediaPlaylist.cs`): 한 번도 켜진 적 없이 여는 중에 파괴되면 상태가 `Opening` 으로 남고 `State`·`Events`(재생 목록은 `ItemStarted`·`Finished`) 스트림이 끝나지 않던 것을 고침(켜진 적 없는 오브젝트는 `OnDestroy` 가 불리지 않음). 이제 파괴될 때와 같이 `Closed` 로 바꾸고 스트림을 끝냄(넘긴 토큰이 파괴와 같은 프레임에 취소돼도 같음). 테스트 2건 보강(`MediaPlayerTests` 두 백엔드, `MediaPlaylistTests`)
+
 ## [26.12.12-5] - 2026-12-12
 
 ### Fixed

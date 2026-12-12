@@ -318,7 +318,28 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
-        /// 여는 중에 재생기가 파괴되면 예외 없이 false를 돌려줘야 함. 켜진 적 없는 재생기는 OnDestroy가 불리지 않아도 열기를 끝내야 함.
+        /// 컴포넌트가 꺼진 채 Unity 백엔드로 여는 중에 오브젝트를 껐다 켜면, 풀린 준비를 다시 시작해 열려야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 컴포넌트가_꺼진_채_여는_중에_오브젝트를_껐다_켜도_열린다() => UniTask.ToCoroutine(async () =>
+        {
+            if (_backend != MediaBackendKind.UnityVideo) Assert.Ignore("FFmpeg 백엔드는 컴포넌트가 꺼져 있으면 열기가 진행되지 않음");
+
+            MediaOpenOptions options = NewOptions(false);
+            options.OpenTimeoutSeconds = 5f;
+            _player.enabled = false;
+            UniTask<bool> opening = _player.OpenAsync(GetTestVideoPath(), options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            _go.SetActive(false);
+            await UniTask.Yield();
+            _go.SetActive(true);
+
+            Assert.IsTrue(await opening, "다시 준비하지 않아 시간 초과됨");
+            CollectionAssert.DoesNotContain(_received, MediaEventType.Error);
+        });
+
+        /// <summary>
+        /// 여는 중에 재생기가 파괴되면 예외 없이 false를 돌려줘야 함. 켜진 적 없는 재생기는 OnDestroy가 불리지 않아도 열기를 끝내고,
+        /// 파괴될 때처럼 Closed로 바꾼 뒤 상태·이벤트 스트림을 끝내야 함.
         /// </summary>
         [UnityTest]
         public IEnumerator 여는_중에_파괴되면_예외_없이_false를_돌려준다() => UniTask.ToCoroutine(async () =>
@@ -330,11 +351,31 @@ namespace HuliacDev.Tests
             GameObject inactive = new GameObject("NeverEnabled");
             inactive.SetActive(false);
             MediaPlayer player = inactive.AddComponent<MediaPlayer>();
+            bool isStateCompleted = false;
+            bool isEventsCompleted = false;
+            using System.IDisposable state = player.State.Subscribe(_ => { }, _ => isStateCompleted = true);
+            using System.IDisposable events = player.Events.Subscribe(_ => { }, _ => isEventsCompleted = true);
             try
             {
                 opening = player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
                 Object.Destroy(inactive);
                 Assert.IsFalse(await opening, "켜진 적 없는 재생기");
+                Assert.AreEqual(MediaState.Closed, player.State.CurrentValue);
+                Assert.IsTrue(isStateCompleted, "상태 스트림이 끝나지 않음");
+                Assert.IsTrue(isEventsCompleted, "이벤트 스트림이 끝나지 않음");
+
+                // 토큰 취소와 파괴가 같은 프레임에 일어나도 파괴될 때처럼 정리해야 함.
+                GameObject cancelled = new GameObject("NeverEnabledCancelled");
+                cancelled.SetActive(false);
+                MediaPlayer cancelledPlayer = cancelled.AddComponent<MediaPlayer>();
+                bool isCancelledCompleted = false;
+                using System.IDisposable cancelledState = cancelledPlayer.State.Subscribe(_ => { }, _ => isCancelledCompleted = true);
+                using CancellationTokenSource cts = new CancellationTokenSource();
+                opening = cancelledPlayer.OpenAsync(GetTestVideoPath(), NewOptions(false), cts.Token).AwaitWithRealtimeTimeout(WaitSeconds);
+                cts.Cancel();
+                Object.Destroy(cancelled);
+                Assert.IsFalse(await opening, "취소와 함께 파괴된 재생기");
+                Assert.IsTrue(isCancelledCompleted, "취소와 함께 파괴되면 상태 스트림이 끝나지 않음");
             }
             finally
             {
