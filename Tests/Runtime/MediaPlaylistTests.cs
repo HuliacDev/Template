@@ -155,6 +155,25 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 다음 영상을 여는 동안 꺼 두어 열기 시간 제한을 넘겨도, 켜면 그 영상으로 넘어가야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 다음_영상을_여는_중에_오래_꺼_두어도_넘어간다() => UniTask.ToCoroutine(async () =>
+        {
+            _playlist.CrossfadeSeconds = 0.3f;
+            string[] paths = { Path.Combine(MediaPlayerTests.GetMediaFolder(), FirstFile), Path.Combine(MediaPlayerTests.GetMediaFolder(), SecondFile) };
+            MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = true, OpenTimeoutSeconds = 1f };
+            Assert.IsTrue(await _playlist.PlayAsync(paths, options, false, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            CollectionAssert.AreEqual(new[] { 0 }, _started, "첫 영상을 열지 못해 건너뜀");
+
+            _go.SetActive(false);
+            await UniTask.Delay(3000, DelayType.UnscaledDeltaTime);
+            _go.SetActive(true);
+
+            await UniTask.WaitUntil(() => _started.Contains(1)).AwaitWithRealtimeTimeout(WaitSeconds, "다음 영상으로 넘어가지 않음");
+        });
+
+        /// <summary>
         /// 열지 못하는 항목은 건너뛰고 다음 항목부터 재생해야 함.
         /// </summary>
         [UnityTest]

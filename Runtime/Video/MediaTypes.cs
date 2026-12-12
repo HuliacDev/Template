@@ -157,7 +157,7 @@ namespace HuliacDev.Video
     {
         /// <summary>소리를 이 AudioSource로 보냄. 없으면 백엔드가 직접 출력함. FFmpeg 백엔드는 이 AudioSource의 클립을 무음 클립으로 바꿔 반복 재생하고 그 위에 소리를 채움(닫으면 멈추고 원래 클립·반복 설정을 되돌림).</summary>
         public AudioSource AudioSource;
-        /// <summary>열기를 기다리는 최대 시간(초).</summary>
+        /// <summary>열기를 기다리는 최대 시간(초). 재생기가 꺼져 있는 동안은 열기가 진행되지 않으므로 세지 않음(꺼진 채로는 끝나지 않으니 그만두려면 OpenAsync의 토큰을 취소).</summary>
         public float OpenTimeoutSeconds = 30f;
         public float Volume = 1f;
         public MediaBackendKind Backend = MediaBackendKind.Auto;

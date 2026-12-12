@@ -4,6 +4,18 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-12 13:00] Claude → 서브에이전트 · 꺼진 동안 열기 시간 제한, 하드웨어 디코딩 오래 틀기 (fix/video-inactive-timeouts)
+- 요청: 남은 TODO 이어서. 재생 목록이 다음 영상을 여는 중에 오래 꺼지면 멈추던 것, 잘못된 끝 알림, 하드웨어 디코딩 실기 확인.
+- 변경: `MediaPlayer.WaitUntilPreparedAsync` 가 재생기가 꺼져 있는 동안 열기 시간 제한을 세지 않음. 여는 중 파괴되면(켜진 적 없이 파괴된 경우 포함) 백엔드를 놓고 false.
+- Claude 확인(검증 프로젝트 batchmode PlayMode):
+  - 새 테스트 3건이 고치기 전 실패(꺼진 동안 시간 초과 2, 파괴 시 MissingReferenceException 2), 고친 뒤 통과. 전체 351건 중 350 통과, 1건 의도한 건너뜀
+  - NVIDIA RTX 4070 Ti SUPER 하드웨어 디코딩(FFmpeg 백엔드)으로 4K60 H.264 30분 반복 재생: 초당 60프레임 유지, 빠진 프레임 1장, 메모리 2545MB 그대로, CPU 약 2코어. 다른 제조사 GPU(AMD 내장 그래픽)는 BIOS에서 꺼져 있어 확인 못 함
+  - 잘못된 끝 알림(`loopPointReached`): 탐색 뒤 재생 1100번(반복·반복 안 함, 멈춤 → 뒤로 탐색 → 재생 포함) 재현 안 됨 → 고치지 않고 TODO에 기록
+- 서브에이전트(agy는 할당량 초과 429로 실행 못 함):
+  - 1차: 높음 1(여는 중 파괴 시 `isActiveAndEnabled` 에서 예외) → 테스트로 재현 후 고침. 낮음 3(테스트 시간 여유, 재생 목록 테스트 거짓 통과 가능, 공개 문서 미반영) → 고침
+  - 재확인: 높음·중간 없음. 낮음 2(CHANGELOG "크로스페이드 중" 설명이 실제 흐름과 다름, 재생 목록 테스트 첫 열기 여유) → 고침
+- 남은 것: 컴포넌트만 `enabled=false` 이고 Unity 백엔드인데 `VideoPlayer` 가 알림 없이 준비를 못 끝내면 열기가 끝나지 않음(드묾, 확인 안 함). 켜진 적 없는 `MediaPlaylist` 가 여는 중 파괴되고 토큰이 취소되지 않으면 다음 항목을 파괴된 재생기로 열 수 있음(확인 안 함).
+
 ### [2026-12-12 03:50] Claude → 서브에이전트 · Unity 백엔드 영상 껐다 켜기, Editor 비정상 종료 (fix/video-reenable)
 - 요청: Unity 백엔드로 재생 중인 `MediaPlayer` 를 껐다 켜면 영상이 멈추는 것을 고치기.
 - 변경: 꺼지면 `VideoPlayer` 의 준비가 풀리므로, 다시 켜지면 준비부터 다시 해 보던 프레임과 재생 여부로 되돌림(`IMediaBackend.OnEnabled`, `UnityVideoBackend`). 시험 중에 찾은 Editor 비정상 종료도 고침: `FfmpegBackend` 가 DLL 사본을 세려고 읽던 `Process.Modules` 가 원인이라 Windows API로 바꿈. 버전 26.12.12-3.
