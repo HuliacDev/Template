@@ -274,6 +274,49 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 꺼진 오브젝트에서 연 영상은 꺼져 있는 동안 열기 시간 제한이 흐르지 않고, 켜면 열려야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 꺼진_동안에는_열기_시간_제한이_흐르지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            MediaOpenOptions options = NewOptions(false);
+            options.OpenTimeoutSeconds = 2f;
+            _go.SetActive(false);
+            UniTask<bool> opening = _player.OpenAsync(GetTestVideoPath(), options, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            await UniTask.Delay(3000, DelayType.UnscaledDeltaTime);
+            Assert.AreEqual(MediaState.Opening, _player.State.CurrentValue, "꺼져 있는데 열기가 끝남");
+
+            _go.SetActive(true);
+            Assert.IsTrue(await opening, "켜도 열리지 않음");
+            CollectionAssert.DoesNotContain(_received, MediaEventType.Error);
+        });
+
+        /// <summary>
+        /// 여는 중에 재생기가 파괴되면 예외 없이 false를 돌려줘야 함. 켜진 적 없는 재생기는 OnDestroy가 불리지 않아도 열기를 끝내야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 여는_중에_파괴되면_예외_없이_false를_돌려준다() => UniTask.ToCoroutine(async () =>
+        {
+            UniTask<bool> opening = _player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+            Object.Destroy(_go);
+            Assert.IsFalse(await opening, "켜진 재생기");
+
+            GameObject inactive = new GameObject("NeverEnabled");
+            inactive.SetActive(false);
+            MediaPlayer player = inactive.AddComponent<MediaPlayer>();
+            try
+            {
+                opening = player.OpenAsync(GetTestVideoPath(), NewOptions(false), CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+                Object.Destroy(inactive);
+                Assert.IsFalse(await opening, "켜진 적 없는 재생기");
+            }
+            finally
+            {
+                if (inactive) Object.DestroyImmediate(inactive);
+            }
+        });
+
+        /// <summary>
         /// 꺼져 있는 동안 요청한 탐색은 시간이 초과돼도, 켜면 그 프레임이 보여야 함.
         /// </summary>
         [UnityTest]

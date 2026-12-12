@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-4] - 2026-12-12
+
+### Fixed
+
+- **MediaPlayer 열기 시간 제한**(`Runtime/Video/MediaPlayer.cs`): 꺼진 오브젝트에서 연 영상이나, 여는 중에 꺼진 영상은 꺼져 있는 동안 준비가 진행되지 않는데도 `OpenTimeoutSeconds`(기본 30초)가 흘러 `Open timed out` 오류가 나던 것을 고침. 이제 꺼져 있는 동안에는 시간 제한을 세지 않고, 켜면 이어서 열림. 그래서 `MediaPlaylist` 를 시작 직후나 영상이 넘어간 직후(다음 영상을 여는 중)에 끄고 오래 두어도, 켜면 다음 영상으로 넘어감(전에는 그 항목을 건너뛰거나 목록이 멈춤). 꺼진 채로 둔 열기를 그만두려면 `OpenAsync` 에 넘긴 토큰을 취소할 것. 여는 중에 재생기가 파괴되면(켜진 적 없이 파괴돼 `OnDestroy` 가 불리지 않은 경우 포함) 백엔드를 놓고 `false` 를 돌려줌. `MediaOpenOptions.OpenTimeoutSeconds` 요약 주석과 `docs/USAGE.md` 에도 적음. 테스트 3건(`MediaPlayerTests` 2건은 두 백엔드, `MediaPlaylistTests` 1건)
+
 ## [26.12.12-3] - 2026-12-12
 
 ### Fixed

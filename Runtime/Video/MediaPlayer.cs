@@ -717,6 +717,7 @@ namespace HuliacDev.Video
 
         /// <summary>
         /// 백엔드 준비가 끝나거나 실패할 때까지 기다림. 준비되면 true.
+        /// 꺼져 있는 동안에는 백엔드가 돌지 않아 준비가 진행되지 않으므로 시간 제한도 세지 않음.
         /// </summary>
         private async UniTask<bool> WaitUntilPreparedAsync(int version, float timeoutSeconds, CancellationToken cancellationToken)
         {
@@ -746,7 +747,18 @@ namespace HuliacDev.Video
                     }
 
                     await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
-                    elapsed += Time.unscaledDeltaTime;
+                    // 기다리는 사이 닫히거나 다시 열렸으면 재생기를 만지지 않고 반복 조건에서 끝냄.
+                    if (version != _openVersion) continue;
+                    if (!this)
+                    {
+                        // 켜진 적 없이 파괴돼 OnDestroy가 닫지 않았음. 시간 제한을 세지 않으므로 여기서 백엔드를 놓고 끝냄.
+                        _openVersion++;
+                        IMediaBackend orphaned = ReleaseBackend();
+                        if (orphaned != null) orphaned.Dispose();
+                        return false;
+                    }
+
+                    if (isActiveAndEnabled) elapsed += Time.unscaledDeltaTime;
                 }
             }
             catch (OperationCanceledException)
