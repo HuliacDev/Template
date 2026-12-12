@@ -55,10 +55,10 @@ namespace HuliacDev.Video
         private bool _isPlayerSeeking;
         // 재생을 요청받았고 멈추거나 끝나지 않았는지
         private bool _isPlayRequested;
-        // 오브젝트가 켜졌음을 알림받았고 아직 준비가 풀렸는지 확인하지 않음
-        private bool _isEnableReported;
         // 준비가 풀려 다시 준비하고 보던 프레임으로 돌아가는 중인지. 그동안 텍스처를 내보내지 않음.
         private bool _isRestoring;
+        // VideoPlayer 오브젝트가 다시 켜졌고 아직 준비가 풀렸는지 확인하지 않았는지
+        private bool _isHostEnableReported;
         // 오류가 났는지. 다시 켜져도 준비를 다시 하지 않음.
         private bool _hasFailed;
         private bool _isMuted;
@@ -80,6 +80,8 @@ namespace HuliacDev.Video
             _player.source = VideoSource.Url;
             // 텍스처에 올라온 그림의 프레임 번호를 알려면 frameReady가 필요함(프레임마다 알림 비용이 듦).
             _player.sendFrameReadyEvents = true;
+            // 재생기 컴포넌트가 꺼져 있어도 이 오브젝트가 다시 켜지면 풀린 준비를 다시 시작하도록 같은 오브젝트에서 알림받음.
+            _host.AddComponent<UnityVideoHost>().Bind(this);
 
             _onPrepared = HandlePrepared;
             _onLoopPoint = HandleLoopPoint;
@@ -214,11 +216,22 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 재생기 오브젝트가 켜졌음. 이때는 자식 VideoPlayer가 아직 켜지지 않았을 수 있어 다음 Update에서 준비가 풀렸는지 확인함.
+        /// VideoPlayer 오브젝트가 다시 켜졌음(UnityVideoHost.OnEnable). 이때는 VideoPlayer가 아직 켜지지 않았을 수 있어 표시만 남김.
         /// </summary>
-        public void OnEnabled()
+        public void ReportHostEnabled()
         {
-            _isEnableReported = true;
+            _isHostEnableReported = true;
+        }
+
+        /// <summary>
+        /// 다시 켜졌다는 표시가 있으면 준비가 풀렸는지 보고 다시 준비함. 이 백엔드의 Update와 UnityVideoHost.Update 가운데 먼저 도는 쪽이 한 번 처리함.
+        /// </summary>
+        public void HandleHostEnabled()
+        {
+            if (!_isHostEnableReported) return;
+
+            _isHostEnableReported = false;
+            if (!_isDisposed && !_hasFailed && _player && !_player.isPrepared) PrepareAgain();
         }
 
         /// <summary>
@@ -256,16 +269,12 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 오브젝트가 다시 켜졌으면 준비가 풀렸는지 확인함. seekCompleted가 오지 않거나, 온 뒤 새 그림 알림이 오지 않으면 정한 시간 뒤 다음으로 넘어감.
+        /// seekCompleted가 오지 않거나, 온 뒤 새 그림 알림이 오지 않으면 정한 시간 뒤 다음으로 넘어감.
         /// </summary>
         public void Update()
         {
-            if (_isEnableReported)
-            {
-                _isEnableReported = false;
-                if (!_hasFailed && _player && !_player.isPrepared) PrepareAgain();
-            }
-
+            // 다시 켜진 프레임이면 탐색 시간 판단보다 먼저 다시 준비함.
+            HandleHostEnabled();
             if (_isPlayerSeeking)
             {
                 _playerSeekSeconds += Time.unscaledDeltaTime;

@@ -174,7 +174,7 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
-        /// 켜진 적 없는 재생 목록이 첫 영상을 여는 중에 파괴되면, 예외 없이 false로 끝나야 함(OnDestroy가 불리지 않음).
+        /// 켜진 적 없는 재생 목록이 첫 영상을 여는 중에 파괴되면, 예외 없이 false로 끝나고 알림 스트림도 끝나야 함(OnDestroy가 불리지 않음).
         /// </summary>
         [UnityTest]
         public IEnumerator 켜진_적_없는_재생_목록이_여는_중에_파괴되면_예외_없이_끝난다() => UniTask.ToCoroutine(async () =>
@@ -182,6 +182,10 @@ namespace HuliacDev.Tests
             GameObject inactive = new GameObject("NeverEnabledPlaylist");
             inactive.SetActive(false);
             MediaPlaylist playlist = inactive.AddComponent<MediaPlaylist>();
+            bool isStartedCompleted = false;
+            bool isFinishedCompleted = false;
+            using IDisposable started = playlist.ItemStarted.Subscribe(_ => { }, _ => isStartedCompleted = true);
+            using IDisposable finished = playlist.Finished.Subscribe(_ => { }, _ => isFinishedCompleted = true);
             try
             {
                 string[] paths = { Path.Combine(MediaPlayerTests.GetMediaFolder(), FirstFile), Path.Combine(MediaPlayerTests.GetMediaFolder(), SecondFile) };
@@ -190,6 +194,8 @@ namespace HuliacDev.Tests
                 await UniTask.Yield();
                 Object.Destroy(inactive);
                 Assert.IsFalse(await playing);
+                Assert.IsTrue(isStartedCompleted, "ItemStarted 스트림이 끝나지 않음");
+                Assert.IsTrue(isFinishedCompleted, "Finished 스트림이 끝나지 않음");
             }
             finally
             {

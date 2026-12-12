@@ -117,7 +117,7 @@ await _mediaPlayer.SeekToFrameAsync(120, cancellationToken);
 long shownFrame = _mediaPlayer.CurrentFrame;
 ```
 
-- 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MediaEventType.Error` 로 알립니다. 재생기 오브젝트가 꺼져 있는 동안(FFmpeg 백엔드는 `MediaPlayer` 컴포넌트만 꺼져도)은 열기가 진행되지 않으므로 이 시간도 세지 않습니다(Unity 백엔드에서 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면 컴포넌트가 켜질 때까지 다시 준비하지 않아 시간 초과로 끝날 수 있습니다. 꺼진 채로는 끝나지 않으니 그만두려면 넘긴 토큰을 취소합니다). 여는 중에 재생기가 파괴되면 `false` 를 돌려줍니다.
+- 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MediaEventType.Error` 로 알립니다. 재생기 오브젝트가 꺼져 있는 동안(FFmpeg 백엔드는 `MediaPlayer` 컴포넌트만 꺼져도)은 열기가 진행되지 않으므로 이 시간도 세지 않습니다(꺼진 채로는 끝나지 않으니 그만두려면 넘긴 토큰을 취소합니다). 여는 중에 재생기가 파괴되면 `false` 를 돌려줍니다.
 - 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
 - 화면 출력: UI는 `MediaRawImage`(`DefaultTexture` 가 비어 있으면 그림이 없는 동안 RawImage를 꺼 클릭도 받지 않으므로, 버튼에 붙일 때는 `Texture2D.blackTexture` 등을 넣음), 3D 오브젝트는 `MediaToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MediaToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
 - 소리: `MediaOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.

@@ -138,10 +138,16 @@ namespace HuliacDev.Video
             int first = await OpenItemAsync(_players[0], 0, false, token);
             // 기다리는 동안 Stop·다시 재생했으면 그쪽 상태를 건드리지 않음.
             if (_cts != cts) return false;
+            if (!this)
+            {
+                // 켜진 적 없이 파괴돼 OnDestroy가 불리지 않았음. 파괴될 때처럼 정리함.
+                DestroyCore();
+                return false;
+            }
+
             if (token.IsCancellationRequested || first < 0)
             {
-                // 여는 중에 파괴돼 끝난 것은 재생할 항목이 없는 것이 아니므로 경고하지 않음.
-                if (!token.IsCancellationRequested && this && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item in the list ({_paths.Length} items).");
+                if (!token.IsCancellationRequested && _logger != null) _logger.ZLogWarning($"[MediaPlaylist] No playable item in the list ({_paths.Length} items).");
                 Stop();
                 return false;
             }
@@ -231,6 +237,16 @@ namespace HuliacDev.Video
         /// </summary>
         private void OnDestroy()
         {
+            DestroyCore();
+        }
+
+        /// <summary>
+        /// 파괴될 때의 정리. 켜진 적 없이 파괴되면 OnDestroy가 불리지 않으므로 여는 중이던 PlayAsync가 대신 부름.
+        /// </summary>
+        private void DestroyCore()
+        {
+            if (_isDestroyed) return;
+
             _isDestroyed = true;
             try
             {
