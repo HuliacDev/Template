@@ -1,6 +1,13 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.12-5] - 2026-12-12
+
+### Fixed
+
+- **MediaPlayer 열기 시간 제한**(`Runtime/Video/MediaPlayer.cs`): 26.12.12-4에서 재생기가 꺼져 있는 동안 시간 제한을 세지 않게 하면서, 컴포넌트만 꺼진(`enabled = false`, 오브젝트는 켜짐) Unity 백엔드도 세지 않게 된 것을 고침. Unity 백엔드는 자식 `VideoPlayer` 가 스스로 준비하므로 오브젝트가 켜져 있으면 시간을 셈. FFmpeg 백엔드는 이 컴포넌트의 `Update` 에서 준비하므로 전처럼 컴포넌트가 꺼지면 세지 않음. 알려진 제한: Unity 백엔드로 여는 중에 컴포넌트가 꺼진 채 오브젝트를 껐다 켜면, 풀린 준비를 컴포넌트가 켜질 때까지 다시 시작하지 않아 시간 초과로 끝날 수 있음(26.12.12-4 이전과 같은 결과). 테스트 1건(두 백엔드)
+- **MediaPlayer·MediaPlaylist 켜진 적 없는 오브젝트 파괴**(`Runtime/Video/MediaPlayer.cs`, `Runtime/Video/MediaPlaylist.cs`): 한 번도 켜진 적 없는 `MediaPlaylist` 가 첫 영상을 여는 중에 파괴되면, 다음 항목을 이미 파괴된 재생기로 열려다 `MissingReferenceException` 이 나던 것을 고침(켜진 적 없는 오브젝트는 `OnDestroy` 가 불리지 않음). 이제 파괴된 재생기의 `OpenAsync` 는 바로 `false` 를 돌려주고, 재생 목록은 경고 없이 `false` 로 끝남. 테스트 1건(`MediaPlaylistTests`)
+
 ## [26.12.12-4] - 2026-12-12
 
 ### Fixed

@@ -174,6 +174,30 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 켜진 적 없는 재생 목록이 첫 영상을 여는 중에 파괴되면, 예외 없이 false로 끝나야 함(OnDestroy가 불리지 않음).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 켜진_적_없는_재생_목록이_여는_중에_파괴되면_예외_없이_끝난다() => UniTask.ToCoroutine(async () =>
+        {
+            GameObject inactive = new GameObject("NeverEnabledPlaylist");
+            inactive.SetActive(false);
+            MediaPlaylist playlist = inactive.AddComponent<MediaPlaylist>();
+            try
+            {
+                string[] paths = { Path.Combine(MediaPlayerTests.GetMediaFolder(), FirstFile), Path.Combine(MediaPlayerTests.GetMediaFolder(), SecondFile) };
+                MediaOpenOptions options = new MediaOpenOptions { Backend = MediaBackendKind.Ffmpeg, Muted = true };
+                UniTask<bool> playing = playlist.PlayAsync(paths, options, true, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds);
+                await UniTask.Yield();
+                Object.Destroy(inactive);
+                Assert.IsFalse(await playing);
+            }
+            finally
+            {
+                if (inactive) Object.DestroyImmediate(inactive);
+            }
+        });
+
+        /// <summary>
         /// 열지 못하는 항목은 건너뛰고 다음 항목부터 재생해야 함.
         /// </summary>
         [UnityTest]
