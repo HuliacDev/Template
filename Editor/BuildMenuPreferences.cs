@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -20,7 +21,7 @@ namespace HuliacDev.Editor
     /// <summary>
     /// Build 메뉴(<see cref="BuildMenu"/>)가 쓰는 PC별 설정. Edit > Preferences > HuliacDev Build에서 정함.
     /// <para>
-    /// 빌드 보관 폴더(버전 관리용 zip, 예: 공유 드라이브)와 복사 폴더(현장 PC로 옮길 빌드)는 팀원·PC마다 다르고,
+    /// 빌드 보관 폴더(버전 관리용 zip, 예: 공유 드라이브), 복사 폴더(현장 PC로 옮길 빌드), 임시 빌드 폴더는 팀원·PC마다 다르고,
     /// 공개 저장소에 들어가면 안 되므로 프로젝트 파일이 아니라 EditorPrefs에 저장함. 그 PC의 모든 프로젝트가 같은 값을 씀.
     /// </para>
     /// </summary>
@@ -30,6 +31,7 @@ namespace HuliacDev.Editor
         const string ArchiveRootKey = "HuliacDev.Build.ArchiveRoot";
         const string CopyRootKey = "HuliacDev.Build.CopyRoot";
         const string CopyModeKey = "HuliacDev.Build.CopyMode";
+        const string TempBuildRootKey = "HuliacDev.Build.TempBuildRoot";
 
         static readonly string[] CopyModeLabels = { "매번 묻기", "항상 복사", "복사 안 함" };
 
@@ -46,6 +48,14 @@ namespace HuliacDev.Editor
             get => EditorPrefs.GetString(CopyRootKey, string.Empty);
             set => SetIfChanged(CopyRootKey, value);
         }
+
+        /// <summary>
+        /// 보관·복사할 빌드를 HuliacDevBuild/&lt;프로젝트 폴더 이름&gt; 폴더에 만들 임시 빌드 폴더. 비어 있으면 <see cref="DefaultTempBuildRoot"/>를 씀.
+        /// </summary>
+        public static string TempBuildRoot => EditorPrefs.GetString(TempBuildRootKey, string.Empty);
+
+        /// <summary>임시 빌드 폴더를 정하지 않았을 때 쓰는 기본 폴더(%TEMP%).</summary>
+        public static string DefaultTempBuildRoot => Path.GetTempPath();
 
         /// <summary>빌드 뒤 복사 폴더에 복사할지 정하는 방식. 복사 대화상자에서 "다시 묻지 않음"을 고르면 바뀜.</summary>
         public static BuildCopyMode CopyMode
@@ -80,7 +90,7 @@ namespace HuliacDev.Editor
             {
                 label = "HuliacDev Build",
                 guiHandler = _ => DrawGui(),
-                keywords = new HashSet<string> { "Build", "Archive", "Copy", "빌드", "보관", "복사" }
+                keywords = new HashSet<string> { "Build", "Archive", "Copy", "Temp", "빌드", "보관", "복사", "임시" }
             };
         }
 
@@ -105,15 +115,32 @@ namespace HuliacDev.Editor
             EditorGUILayout.LabelField("빌드 뒤 복사", EditorStyles.boldLabel);
             CopyMode = (BuildCopyMode)EditorGUILayout.Popup((int)CopyMode, CopyModeLabels);
             EditorGUILayout.LabelField("복사 대화상자에서 '다시 묻지 않음'을 고르면 '항상 복사'나 '복사 안 함'으로 바뀝니다. 다시 물으려면 '매번 묻기'로 돌립니다.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.Space();
+
+            DrawFolderField(
+                TempBuildRootKey,
+                "임시 빌드 폴더",
+                $"보관·복사할 빌드를 이 폴더의 HuliacDevBuild/<프로젝트 폴더 이름>/ 에 만들고, 보관·복사가 끝나면 지웁니다. 실패하거나 복사를 건너뛰면 남겨 두고 다음 빌드 때 비우므로, HuliacDevBuild 폴더에는 다른 파일을 두지 않습니다. 프로젝트·보관·복사 폴더와 겹치면 빌드하지 않습니다. 비우거나 '기본값'을 누르면 {DefaultTempBuildRoot} 를 씁니다.",
+                true);
         }
 
-        /// <summary>경로 입력란과 폴더 선택 버튼을 그리고, 바뀐 값을 바로 EditorPrefs에 씀.</summary>
-        static void DrawFolderField(string key, string label, string help)
+        /// <summary>
+        /// 경로 입력란과 폴더 선택 버튼을 그리고, 바뀐 값을 바로 EditorPrefs에 씀.
+        /// showResetButton이면 값을 비워 기본 폴더로 되돌리는 버튼도 그림.
+        /// </summary>
+        static void DrawFolderField(string key, string label, string help, bool showResetButton = false)
         {
             EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
             EditorGUILayout.BeginHorizontal();
             string value = EditorGUILayout.TextField(EditorPrefs.GetString(key, string.Empty));
             SetIfChanged(key, value);
+            if (showResetButton && GUILayout.Button("기본값", GUILayout.Width(60)))
+            {
+                SetIfChanged(key, string.Empty);
+                // 입력란에 포커스가 남아 있으면 비운 값이 화면에 바로 반영되지 않으므로 포커스를 뺌.
+                GUI.FocusControl(null);
+            }
+
             if (GUILayout.Button("찾기...", GUILayout.Width(60)))
             {
                 string picked = EditorUtility.OpenFolderPanel(label, value, string.Empty);
