@@ -13,7 +13,7 @@ namespace HuliacDev.Editor
 {
     /// <summary>
     /// 에디터 상단의 Build 메뉴. "Windows Build"는 Build Settings의 씬 목록과 Development 설정으로
-    /// Windows 64비트 빌드를 임시 폴더(%TEMP%/HuliacDevBuild/&lt;프로젝트 폴더 이름&gt;/)에 만들고, 성공하면 아래를 이어서 한 뒤 임시 폴더를 지움.
+    /// Windows 64비트 빌드를 임시 빌드 폴더(기본 %TEMP%)의 HuliacDevBuild/&lt;프로젝트 폴더 이름&gt;/에 만들고, 성공하면 아래를 이어서 한 뒤 그 폴더를 지움.
     /// 보관·복사가 실패했거나 아무 데도 옮기지 않았으면 임시 폴더의 빌드를 남김.
     /// 보관하거나 복사할 곳이 없으면 빌드가 남을 곳이 없으므로 프로젝트의 Build/ 폴더에 만들고 그대로 둠.
     /// <list type="bullet">
@@ -22,7 +22,7 @@ namespace HuliacDev.Editor
     /// <item>복사 폴더가 있으면(드라이브가 연결돼 있으면) 빌드 뒤 복사 설정에 따라 묻거나 바로 &lt;복사 폴더&gt;/&lt;프로젝트 폴더 이름&gt;/에
     /// 빌드 폴더를 압축 없이 복사함(현장 PC로 옮길 빌드, 옆 폴더에 다 복사한 뒤 바꿔 항상 최신 빌드만 둠).</item>
     /// </list>
-    /// 두 경로는 팀원·PC마다 다르므로 <see cref="BuildMenuPreferences"/>(Edit > Preferences > HuliacDev Build)에서 정함.
+    /// 보관·복사·임시 빌드 폴더는 팀원·PC마다 다르므로 <see cref="BuildMenuPreferences"/>(Edit > Preferences > HuliacDev Build)에서 정함.
     /// 설치 태그는 붙이지 않음(설치할 때 따로 붙임).
     /// </summary>
     public static class BuildMenu
@@ -30,7 +30,7 @@ namespace HuliacDev.Editor
         const string BuildFolderName = "Build";
         const string BuildInfoFileName = "BuildInfo.txt";
 
-        /// <summary>보관·복사할 빌드를 만드는 %TEMP% 아래 폴더 이름. 그 아래 프로젝트 폴더 이름별로 나눔.</summary>
+        /// <summary>임시 빌드 폴더 아래에 두는 폴더 이름. 그 아래 프로젝트 폴더 이름별로 빌드하고 비움.</summary>
         const string TempBuildFolderName = "HuliacDevBuild";
 
         /// <summary>
@@ -65,9 +65,11 @@ namespace HuliacDev.Editor
             // 보관하거나 복사할 곳이 있으면 임시 폴더에 빌드하고 옮긴 뒤 지워, 프로젝트 폴더에 빌드가 남지 않게 함.
             // 둘 다 없으면 빌드가 남을 곳이 없으므로 프로젝트의 Build/에 만듦.
             bool useTempBuildDir = !string.IsNullOrEmpty(archiveRoot) || IsCopyEnabled();
-            string buildDir = useTempBuildDir
-                ? Path.Combine(Path.GetTempPath(), TempBuildFolderName, projectFolderName)
-                : Path.Combine(projectRoot, BuildFolderName);
+            string buildDir = Path.Combine(projectRoot, BuildFolderName);
+            if (useTempBuildDir && !TryResolveTempBuildDir(projectRoot, projectFolderName, out buildDir))
+            {
+                return;
+            }
             string exePath = Path.Combine(buildDir, PlayerSettings.productName + ".exe");
             bool isDevelopment = EditorUserBuildSettings.development;
 
@@ -150,6 +152,57 @@ namespace HuliacDev.Editor
             {
                 Debug.LogWarning($"[BuildMenu] Archiving or copying failed or was skipped, so the build was left in {buildDir}. It is deleted at the next build made in this folder.");
             }
+        }
+
+        /// <summary>
+        /// 임시 빌드 폴더(&lt;임시 빌드 폴더&gt;/HuliacDevBuild/&lt;프로젝트 폴더 이름&gt;)를 정함. 정하지 않았으면 %TEMP%를 씀.
+        /// 빌드 전에 이 폴더를 통째로 비우므로, 정한 폴더 바로 아래가 아니라 HuliacDevBuild 아래에 두어 같은 이름의 다른 폴더를 지우지 않게 함.
+        /// 정한 폴더가 없거나(드라이브 분리), 경로가 잘못됐거나, 프로젝트 폴더 이름이 비었거나(드라이브 루트에서 연 프로젝트),
+        /// 프로젝트·보관·복사 폴더와 겹치면 알리고 false를 돌려줌.
+        /// </summary>
+        static bool TryResolveTempBuildDir(string projectRoot, string projectFolderName, out string buildDir)
+        {
+            string customRoot = BuildMenuPreferences.TempBuildRoot;
+            string tempRoot = string.IsNullOrEmpty(customRoot) ? BuildMenuPreferences.DefaultTempBuildRoot : customRoot;
+            buildDir = null;
+
+            string problem = null;
+            try
+            {
+                buildDir = Path.Combine(tempRoot, TempBuildFolderName, projectFolderName);
+                // 기본 폴더(%TEMP%)는 늘 있으므로 직접 정한 폴더만 있는지 확인함
+                if (!string.IsNullOrEmpty(customRoot) && !Directory.Exists(customRoot))
+                {
+                    problem = $"The temp build folder was not found (the drive may not be connected).\n{customRoot}";
+                }
+                else if (string.IsNullOrEmpty(projectFolderName))
+                {
+                    problem = "The project folder has no name (it is opened at a drive root), so the build folder cannot be chosen safely.";
+                }
+                else if (IsSameOrNested(buildDir, projectRoot) || OverlapsFolder(buildDir, BuildMenuPreferences.ArchiveRoot) || OverlapsFolder(buildDir, BuildMenuPreferences.CopyRoot))
+                {
+                    problem = $"The temp build folder overlaps the project, archive or copy folder. It is emptied before every build, so the build was not started.\n{buildDir}";
+                }
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
+            {
+                problem = $"The temp, archive or copy folder path is not valid.\n{e.Message}";
+            }
+
+            if (problem == null) return true;
+
+            if (EditorUtility.DisplayDialog("Temp Build Folder", problem + "\n\nThe build folders are set in Edit > Preferences > HuliacDev Build (the temp build folder can be reset to the default there).", "Open Settings", "Cancel"))
+            {
+                BuildMenuPreferences.Open();
+            }
+
+            return false;
+        }
+
+        /// <summary>정해 둔 폴더(비어 있으면 겹치지 않음으로 봄)와 경로가 같거나 한쪽이 다른 쪽 안에 있는지.</summary>
+        static bool OverlapsFolder(string path, string folder)
+        {
+            return !string.IsNullOrEmpty(folder) && IsSameOrNested(path, folder);
         }
 
         /// <summary>
