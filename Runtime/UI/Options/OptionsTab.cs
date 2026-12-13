@@ -34,6 +34,10 @@ namespace HuliacDev.UI
         private const float PreviewMinHeight = 60f;
         private const string NoImageText = "(no image)";
         private const char SecretChar = '●';
+        /// <summary>슬라이더와 소수 간격 증감 항목이 보여 주고 setter에 넘기는 소수 자릿수. 형식 문자열과 반올림이 함께 씀.</summary>
+        private const int ShownDecimals = 2;
+        private static readonly string SliderFormat = "0." + new string('0', ShownDecimals);
+        private static readonly string StepperFormat = "0." + new string('#', ShownDecimals);
 
         private readonly List<OptionItem> _items = new List<OptionItem>();
         private readonly Transform _content;
@@ -112,7 +116,8 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// min부터 max까지 끌어서 정하는 항목을 더함(볼륨처럼 연속된 값). 값은 소수 둘째 자리까지 보여 줌.
+        /// min부터 max까지 끌어서 정하는 항목을 더함(볼륨처럼 연속된 값). 값은 소수 둘째 자리까지 보여 주고,
+        /// setter에도 보이는 만큼만 넘기도록 소수 둘째 자리로 반올림한 뒤 범위 안으로 잘라 넘김.
         /// </summary>
         public void AddSlider(string label, float min, float max, Func<float> getter, Action<float> setter)
         {
@@ -129,7 +134,7 @@ namespace HuliacDev.UI
             SliderItem item = new SliderItem(row, slider, valueText, getter);
             slider.onValueChanged.AddListener(value =>
             {
-                setter(value);
+                setter(Mathf.Clamp(RoundToShown(value, ShownDecimals), min, max));
                 // setter가 값을 다듬고 Refresh를 불렀으면 슬라이더가 이미 다듬은 값에 있으므로, 넘겨받은 값이 아니라 슬라이더 값을 보임.
                 item.ShowValue(slider.value);
             });
@@ -138,7 +143,8 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// - / + 버튼으로 step씩 바꾸는 항목을 더함(시간·프레임처럼 정해진 간격의 숫자). 값은 min~max 안으로 자르고 step의 배수로 맞춤.
-        /// step이 1 이상의 정수면 정수로, 아니면 소수 둘째 자리까지 보여 줌.
+        /// step이 1 이상의 정수면 정수로, 아니면 소수 둘째 자리까지 보여 주며, setter에도 그 자릿수로 반올림한 값을 넘김.
+        /// 그래서 step은 0.01보다 작게 잡지 않음(버튼으로 더한 값이 반올림되어 바뀌지 않음). 반올림한 뒤 범위로 자르므로 min·max도 보이는 자릿수로 잡음.
         /// </summary>
         public void AddStepper(string label, float min, float max, float step, Func<float> getter, Action<float> setter)
         {
@@ -477,6 +483,14 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
+        /// 값을 화면에 보이는 소수 자릿수로 반올림함(.5는 0에서 먼 쪽으로). 보이는 값과 setter가 받는 값을 맞추기 위함임.
+        /// </summary>
+        private static float RoundToShown(float value, int decimals)
+        {
+            return (float)Math.Round(value, decimals, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
         /// 서브 탭 하나의 OptionsTab, 페이지, 버튼 배경.
         /// </summary>
         private sealed class SubTabEntry
@@ -574,11 +588,11 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// 값 글자를 소수 둘째 자리까지 보여 줌.
+            /// 값 글자를 소수 둘째 자리까지 보여 줌. setter에 넘기는 값과 같게 반올림한 값을 그림.
             /// </summary>
             public void ShowValue(float value)
             {
-                _valueText.text = value.ToString("0.00", CultureInfo.InvariantCulture);
+                _valueText.text = RoundToShown(value, ShownDecimals).ToString(SliderFormat, CultureInfo.InvariantCulture);
             }
         }
 
@@ -595,6 +609,7 @@ namespace HuliacDev.UI
             private readonly float _min;
             private readonly float _max;
             private readonly float _step;
+            private readonly int _decimals;
 
             /// <summary>
             /// 줄, 범위, 간격, getter·setter로 구성함. 값 입력 칸은 버튼 사이에 만든 뒤 SetValueField로 넘김.
@@ -607,7 +622,8 @@ namespace HuliacDev.UI
                 _getter = getter;
                 _setter = setter;
                 IsInteger = step >= 1f && Mathf.Approximately(step, Mathf.Round(step));
-                _format = IsInteger ? "0" : "0.##";
+                _decimals = IsInteger ? 0 : ShownDecimals;
+                _format = IsInteger ? "0" : StepperFormat;
             }
 
             /// <summary>간격이 정수라 값을 정수로 보이고 정수로만 입력받는지 여부.</summary>
@@ -622,7 +638,8 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// 입력 칸에 적은 글자를 값으로 적용함. 버튼과 달리 step의 배수로 맞추지 않고 범위 안으로만 자름(정수 항목은 정수로).
+            /// 입력 칸에 적은 글자를 값으로 적용함. 버튼과 달리 step의 배수로 맞추지 않고, 보이는 자릿수(정수 항목은 정수,
+            /// 아니면 소수 둘째 자리)로 반올림한 뒤 범위 안으로 자름.
             /// Escape로 취소했거나, 숫자가 아니거나 비어 있거나, 보이던 글자 그대로면 값을 바꾸지 않고 다시 그림.
             /// 보이던 글자와 비교하는 것은 반올림해 보이던 값(7.5를 8로 표시)이나 칸을 누른 사이 밖에서 바뀐 값이,
             /// 칸을 눌렀다 나가기만 해도 보이던 값으로 바뀌지 않게 하기 위함임.
@@ -642,8 +659,7 @@ namespace HuliacDev.UI
 
                 if (isNumber && normalized != _shownText)
                 {
-                    if (IsInteger) value = Mathf.Round(value);
-                    _setter(Mathf.Clamp(value, _min, _max));
+                    _setter(Mathf.Clamp(RoundToShown(value, _decimals), _min, _max));
                 }
 
                 Show();
@@ -676,13 +692,13 @@ namespace HuliacDev.UI
             }
 
             /// <summary>
-            /// 값을 step의 배수로 맞추고 범위 안으로 잘라 setter에 넘긴 뒤 다시 그림.
-            /// 0.1 같은 간격을 더해 가며 생기는 부동소수점 오차가 쌓이지 않게 배수로 맞춤.
+            /// 값을 step의 배수로 맞추고 보이는 자릿수로 반올림한 뒤 범위 안으로 잘라 setter에 넘기고 다시 그림.
+            /// 0.1 같은 간격을 더해 가며 생기는 부동소수점 오차(0.30000001 등)가 남지 않게 배수로 맞추고 반올림함.
             /// </summary>
             private void Apply(float value)
             {
                 float snapped = Mathf.Round(value / _step) * _step;
-                _setter(Mathf.Clamp(snapped, _min, _max));
+                _setter(Mathf.Clamp(RoundToShown(snapped, _decimals), _min, _max));
                 Show();
             }
 

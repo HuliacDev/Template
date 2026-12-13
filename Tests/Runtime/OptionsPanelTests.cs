@@ -422,6 +422,40 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 증감 항목은 보이는 자릿수만큼만 setter에 넘겨야 함. 입력 칸에 적은 값은 소수 둘째 자리(정수 간격은 정수)로 반올림하고,
+        /// 버튼으로 0.1씩 더한 값에도 부동소수점 오차가 남지 않아야 함.
+        /// </summary>
+        [Test]
+        public void 증감_항목은_보이는_자릿수로_반올림해_넘긴다()
+        {
+            float speed = 1f;
+            float count = 0f;
+            float ratio = 0f;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddStepper("speed", 0f, 5f, 0.05f, () => speed, v => speed = v);
+            tab.AddStepper("count", 0f, 100f, 1f, () => count, v => count = v);
+            tab.AddStepper("ratio", 0f, 1f, 0.1f, () => ratio, v => ratio = v);
+
+            InputField speedField = FindControlInRow<InputField>("speed");
+            speedField.onEndEdit.Invoke("1.357");
+            Assert.AreEqual(1.36f, speed, "입력 값이 보이는 자릿수로 반올림되지 않음");
+            Assert.AreEqual("1.36", speedField.text);
+
+            FindControlInRow<InputField>("count").onEndEdit.Invoke("7.6");
+            Assert.AreEqual(8f, count, "정수 간격 입력 값이 정수로 반올림되지 않음");
+
+            Button plus = FindButtonInRow("ratio", "Plus");
+            plus.onClick.Invoke();
+            plus.onClick.Invoke();
+            plus.onClick.Invoke();
+            Assert.AreEqual(0.3f, ratio, "버튼으로 0.1을 세 번 더한 값이 0.3이 아님");
+
+            // 0.1f × 9는 float로 0.90000004가 되므로, 반올림하지 않으면 여기서 어긋남.
+            for (int i = 0; i < 6; i++) plus.onClick.Invoke();
+            Assert.AreEqual(0.9f, ratio, "버튼으로 0.1을 아홉 번 더한 값에 오차가 남음");
+        }
+
+        /// <summary>
         /// 서브 탭 줄은 그 탭을 골랐을 때만 보이고, 고른 서브 탭의 페이지만 켜지며 그 항목을 getter로 다시 그려야 함.
         /// 탭에 직접 더한 항목은 서브 탭을 만든 뒤에 더해도 서브 탭 내용 위에 있어야 함.
         /// </summary>
@@ -854,6 +888,23 @@ namespace HuliacDev.Tests
 
             Assert.AreEqual(0.5f, slider.value, 0.001f);
             Assert.AreEqual(1, CountTexts("0.50"), "글자가 다듬은 값이 아님");
+        }
+
+        /// <summary>
+        /// 슬라이더는 끌던 값을 그대로 넘기지 않고, 보이는 소수 둘째 자리로 반올림해 setter에 넘겨야 함.
+        /// </summary>
+        [Test]
+        public void 슬라이더는_소수_둘째_자리로_반올림해_넘긴다()
+        {
+            float volume = 0f;
+            OptionsTab tab = _panel.AddTab("Project");
+            tab.AddSlider("volume", 0f, 1f, () => volume, value => volume = value);
+
+            Slider slider = FindControlInRow<Slider>("volume");
+            slider.value = 0.734561f;
+
+            Assert.AreEqual(0.73f, volume, "setter가 끌던 값을 그대로 받음");
+            Assert.AreEqual(1, CountTexts("0.73"), "보이는 글자가 넘긴 값과 다름");
         }
 
         /// <summary>

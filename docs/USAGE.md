@@ -396,8 +396,8 @@ public class GameManager : GameManagerBase
 ```
 
 - `AddToggle(label, getter, setter)`: 켜기·끄기
-- `AddSlider(label, min, max, getter, setter)`: 끌어서 정하는 연속 값(소수 둘째 자리까지 표시)
-- `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다. 가운데 숫자를 누르면 키보드로 직접 적을 수 있고, 이때는 `step`의 배수가 아니어도 범위 안이면 그대로 적용됩니다(간격이 정수면 정수로)
+- `AddSlider(label, min, max, getter, setter)`: 끌어서 정하는 연속 값(소수 둘째 자리까지 표시하고, setter에도 소수 둘째 자리로 반올림한 뒤 `min`~`max` 안으로 자른 값을 넘김)
+- `AddStepper(label, min, max, step, getter, setter)`: `-`·`+` 버튼으로 `step`씩 바꾸는 값. `step`의 배수로 맞추고 `min`~`max` 안으로 자릅니다. 가운데 숫자를 누르면 키보드로 직접 적을 수 있고, 이때는 `step`의 배수로 맞추지 않고 보이는 자릿수로 반올림한 뒤 `min`~`max` 안으로 자릅니다. 버튼으로 바꾼 값과 적은 값 모두 보이는 만큼만 setter에 넘깁니다(간격이 정수면 정수, 아니면 소수 둘째 자리. 그래서 `step` 은 0.01 이상으로, `min`·`max` 는 보이는 자릿수로 잡음)
 - `AddText(label, getter)`: 값을 보여 주기만 하는 글자(주소·경로·버전 등). 빈 값은 `(empty)`
 - `AddInput(label, getter, setter, lines = 1)`: 글자를 적어 바꾸는 입력 칸(주소·이름·목록 등). `lines` 가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸입니다. 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter가 불리고, Escape로 취소했거나 글자가 그대로면 불리지 않습니다. 적는 동안에는 `O` 키가 패널을 닫지 않고 D·I·M·F 단축키도 실행되지 않습니다. `lines` 가 1보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
 - `AddSecretInput(label, getter, setter)`: API 키·비밀번호처럼 가려야 하는 한 줄 입력 칸. 값은 `●` 로 가려 보이고 가려 있는 동안은 복사할 수 없으며, 옆의 눈 버튼을 누를 때만 보입니다. 패널을 닫거나 다른 탭을 고르거나, 서브 탭 안의 칸이면 다른 서브 탭을 고를 때 다시 가립니다. 값을 로그에 남기지 않는 일은 setter가 맡습니다
