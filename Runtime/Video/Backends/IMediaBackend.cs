@@ -89,6 +89,12 @@ namespace HuliacDev.Video
         void SetMuted(bool muted);
 
         /// <summary>
+        /// 소리를 deviceId 출력 장치로 보냄(AudioOutputRouter). null이면 Unity 기본 출력으로 냄. 열기 전·후 언제든 부를 수 있고,
+        /// 소리가 아직 없으면(첫 그림 전) 소리를 내기 시작할 때 적용함. AudioSource로 소리를 내지 않으면(Unity VideoPlayer의 Direct 출력) 무시함.
+        /// </summary>
+        void SetAudioDevice(string deviceId);
+
+        /// <summary>
         /// 매 프레임 재생기의 Update에서 불림.
         /// </summary>
         void Update();

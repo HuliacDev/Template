@@ -36,6 +36,9 @@ namespace HuliacDev.UI
             }
         }
 
+        /// <summary>Route가 성공해 이 AudioSource 소리를 기본 출력 대신 장치 출력으로 보내고 있는지(장치가 아직 없어도 true).</summary>
+        public bool IsRouting => _isRouting;
+
         /// <summary>장치로 내보내는 중인지(장치를 열었음). 장치를 여는 중이거나 없으면 false.</summary>
         public bool IsRunning
         {
@@ -69,9 +72,49 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
+        /// target 오브젝트의 소리를 deviceId 장치로 보내도록 router를 맞추고, 쓸 필터를 돌려줌. 같은 장치로 이미 보내고 있으면 그대로 둠.
+        /// deviceId가 null이거나 출력을 만들 수 없으면 router를 떼고 null을 돌려줌(소리는 Unity 기본 출력으로 남).
+        /// 필터는 소리를 채우는 다른 필터보다 뒤에 있어야 하므로, 그 필터를 붙인 뒤에 부름.
+        /// </summary>
+        public static AudioOutputRouter Apply(AudioOutputRouter router, GameObject target, string deviceId)
+        {
+            if (deviceId != null)
+            {
+                if (router && router._isRouting && string.Equals(router._deviceId, deviceId, StringComparison.OrdinalIgnoreCase)) return router;
+
+                if (!router) router = target.AddComponent<AudioOutputRouter>();
+                if (router.Route(deviceId)) return router;
+            }
+
+            Remove(router);
+            return null;
+        }
+
+        /// <summary>
+        /// 보내기를 멈추고 필터를 지움. Destroy는 프레임 끝에 일어나고 한 번도 켜진 적 없는 오브젝트에서는 OnDestroy가 불리지 않으므로,
+        /// 먼저 멈춰 네이티브 출력을 닫고 같은 프레임에 붙인 새 필터나 기본 출력으로 소리가 바로 가게 함.
+        /// 켜진 적 없는 오브젝트와 함께 이미 파괴된 필터(OnDestroy가 불리지 않음)도 출력을 닫음.
+        /// </summary>
+        public static void Remove(AudioOutputRouter router)
+        {
+            if (ReferenceEquals(router, null)) return;
+
+            router.Stop();
+            if (router) Destroy(router);
+        }
+
+        /// <summary>
         /// 출력을 닫음. 파괴될 때 불림.
         /// </summary>
         private void OnDestroy()
+        {
+            Stop();
+        }
+
+        /// <summary>
+        /// 보내기를 멈추고 출력을 닫음. 이 뒤로 소리는 그대로 통과함(Unity 기본 출력).
+        /// </summary>
+        private void Stop()
         {
             if (_isRouting)
             {

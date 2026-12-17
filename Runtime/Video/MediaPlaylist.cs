@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HuliacDev.Data;
+using HuliacDev.UI;
 using Microsoft.Extensions.Logging;
 using R3;
 using UnityEngine;
@@ -34,11 +36,15 @@ namespace HuliacDev.Video
         [Tooltip("다음 영상으로 넘어갈 때 그림과 소리를 섞는 시간(초). 0이면 끝나는 순간 바로 바꿈.")]
         [SerializeField, Min(0f)] private float crossfadeSeconds = 0.5f;
 
+        [Tooltip("소리 카테고리(Settings.json의 soundCategories). SoundManager가 있으면 이 카테고리의 볼륨과 출력 장치를 따름. 비우면 따르지 않음.")]
+        [SerializeField] private string soundCategory = SoundCategorySetting.Video;
+
         private readonly MediaPlayer[] _players = new MediaPlayer[2];
         private readonly Subject<int> _itemStarted = new Subject<int>();
         private readonly Subject<Unit> _finished = new Subject<Unit>();
         private ILogger<MediaPlaylist> _logger;
         private ILogger<MediaPlayer> _playerLogger;
+        private SoundManager _soundManager;
         private string[] _paths;
         private MediaOpenOptions _options;
         private CancellationTokenSource _cts;
@@ -55,16 +61,41 @@ namespace HuliacDev.Video
         private bool _isDestroyed;
 
         /// <summary>
-        /// VContainer 의존성 주입. 로거를 받아 자식 재생기에도 넘김. 주입 없이 만든 재생 목록도 로그 없이 동작함.
+        /// VContainer 의존성 주입. 로거와 씬에 있으면 SoundManager를 받아 자식 재생기에도 넘김. 주입 없이 만든 재생 목록도 로그·카테고리 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger)
+        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, IObjectResolver resolver)
+        {
+            Construct(logger, playerLogger, resolver.ResolveOrDefault<SoundManager>());
+        }
+
+        /// <summary>
+        /// 주입 없이 만든 재생 목록에 로거와 SoundManager를 넣고 자식 재생기에도 넘김(없으면 생략. null 리터럴은 주입용 오버로드와 겹쳐 컴파일되지 않음).
+        /// </summary>
+        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, SoundManager soundManager = null)
         {
             _logger = logger;
             _playerLogger = playerLogger;
+            _soundManager = soundManager;
             for (int i = 0; i < _players.Length; i++)
             {
-                if (_players[i]) _players[i].Construct(playerLogger);
+                if (_players[i]) _players[i].Construct(playerLogger, soundManager);
+            }
+        }
+
+        /// <summary>
+        /// 소리 카테고리(기본 Video). 두 자식 재생기의 MediaPlayer.SoundCategory로 넘김. 바꾸면 재생 중인 영상에도 바로 적용됨.
+        /// </summary>
+        public string SoundCategory
+        {
+            get => soundCategory;
+            set
+            {
+                soundCategory = value;
+                for (int i = 0; i < _players.Length; i++)
+                {
+                    if (_players[i]) _players[i].SoundCategory = value;
+                }
             }
         }
 
@@ -443,7 +474,8 @@ namespace HuliacDev.Video
                 GameObject go = new GameObject(i == 0 ? "MediaPlaylistPlayerA" : "MediaPlaylistPlayerB");
                 go.transform.SetParent(transform, false);
                 MediaPlayer player = go.AddComponent<MediaPlayer>();
-                if (_playerLogger != null) player.Construct(_playerLogger);
+                player.SoundCategory = soundCategory;
+                if (_playerLogger != null || _soundManager) player.Construct(_playerLogger, _soundManager);
                 _players[i] = player;
             }
         }

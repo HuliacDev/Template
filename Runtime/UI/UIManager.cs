@@ -649,7 +649,7 @@ namespace HuliacDev.UI
             if (!target.TryGetComponent(out MediaPlayer player))
             {
                 player = target.AddComponent<MediaPlayer>();
-                if (_mediaPlayerLogger != null) player.Construct(_mediaPlayerLogger);
+                if (_mediaPlayerLogger != null || _soundManager) player.Construct(_mediaPlayerLogger, _soundManager);
             }
 
             if (!target.TryGetComponent(out MediaRawImage display))

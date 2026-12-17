@@ -97,7 +97,7 @@ _soundManager.PlaySFX("narration");
 
 ## 소리 카테고리와 출력 장치 (SoundManager)
 
-`Settings.json` 의 `soundCategories` 로 소리를 역할별로 묶어 카테고리마다 볼륨과 출력 장치를 정합니다([Settings.json](SETTINGS.md)). BGM과 효과음을 다른 스피커로 내야 하는 현장에서는 사운드 카드(USB 포함)를 꽂고, 옵션 패널 Settings 탭의 **Sound** 서브 탭에서 카테고리마다 장치를 고른 뒤 저장합니다.
+`Settings.json` 의 `soundCategories` 로 소리를 역할별로 묶어 카테고리마다 볼륨과 출력 장치를 정합니다([Settings.json](SETTINGS.md)). BGM·효과음·영상 소리를 다른 스피커로 내야 하는 현장에서는 사운드 카드(USB 포함)를 꽂고, 옵션 패널 Settings 탭의 **Sound** 서브 탭에서 카테고리마다 장치를 고른 뒤 저장합니다.
 
 ```csharp
 // Settings.json: "soundCategories": [{ "name": "Narration", "volume": 1.0 }],
@@ -109,6 +109,9 @@ _soundManager.PlayBGM("bgm");   // 늘 BGM 카테고리
 - Sound 서브 탭: `masterVolume`, 카테고리마다 볼륨·출력 장치(`<` `>` 로 기본 장치와 연결된 장치를 넘겨 고름)·**Test <카테고리> output** 버튼, 소리마다 볼륨이 있습니다. 시험음 버튼은 저장하지 않은 지금 고른 장치로 짧은 소리를 내 어느 스피커인지 확인하게 하며, 결과는 아래 상태 글자로 알립니다. 저장한 장치가 연결돼 있지 않으면 `(not connected)` 를 붙여 보이고, 다른 장치를 골랐다가 다시 고르면 저장한 장치로 돌아옵니다.
 - 장치를 고른 카테고리는 `SoundManager` 자식 오브젝트의 AudioSource 소리를 필터(`AudioOutputRouter`)가 받아 `HuliacAudio.dll` 로 그 장치에 보내고, Unity 기본 출력에서는 지웁니다. AudioSource의 볼륨·음소거·페이드는 필터 앞에서 적용되므로 그대로 듣습니다. 버퍼 때문에 기본 장치보다 수십 ms 늦게 들리고, 장치 시계 차이는 한 프레임씩 버리거나 되풀이해 맞춥니다.
 - 장치는 Windows 공유 모드로 엽니다. Unity 형식을 장치가 거절하면 장치 믹스 형식에 표본율만 Unity 값으로 바꿔 다시 엽니다.
+- 영상 소리: `MediaPlayer`·`MediaPlaylist` 는 `SoundManager` 를 주입받으면(씬의 LifetimeScope에 등록돼 있으면 자동, 주입 없이 만든 재생기는 `Construct(logger, soundManager)`, 재생 목록은 `Construct(logger, playerLogger, soundManager)`) `SoundCategory`(기본 `Video`) 카테고리의 볼륨과 출력 장치를 따릅니다. 재생기의 `Volume` × 카테고리 `volume` × `masterVolume` × `SetMasterVolume` 으로 내고, `SoundManager` 의 음소거도 따릅니다(`SetBGMVolume`·`SetSFXVolume` 은 곱하지 않음). 재생기마다 다른 스피커로 내려면 `Settings.json` 의 `soundCategories` 에 카테고리를 더하고 재생기 Inspector의 **Sound Category** 에 그 이름을 적으며, 따르지 않게 하려면 비웁니다. `SoundManager` 가 설정을 읽기 전에 연 영상도 읽은 뒤 바로 그 볼륨·장치로 바뀝니다.
+  - 장치로 보낸 영상 소리도 버퍼 때문에 수십 ms 늦게 들립니다(입 모양과 맞춰야 하는 영상은 확인하세요).
+  - Unity `VideoPlayer` 백엔드는 카테고리를 따를 때 직접 출력(Direct) 대신 재생기 아래 VideoPlayer 자식 오브젝트에 만든 AudioSource로 소리를 냅니다(AudioListener가 있어야 들림).
 - 연결된 장치 목록은 `AudioOutputDevices.GetDevices()` 로 읽습니다(Windows 외 플랫폼은 빈 목록). `SoundManager` 의 AudioSource는 모두 자식 오브젝트에 있으므로 `SoundManager` 와 같은 오브젝트에 AudioListener가 있어도 됩니다.
 
 ## 영상 재생기 (MediaPlayer)
@@ -136,7 +139,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
 - 상대 경로는 `StreamingAssets` 기준입니다. 파일이 없거나 `OpenTimeoutSeconds`(기본 30초) 안에 열리지 않으면 `false` 를 돌려주고 `LastError` 와 `MediaEventType.Error` 로 알립니다. 재생기 오브젝트가 꺼져 있는 동안(FFmpeg 백엔드는 `MediaPlayer` 컴포넌트만 꺼져도)은 열기가 진행되지 않으므로 이 시간도 세지 않습니다(꺼진 채로는 끝나지 않으니 그만두려면 넘긴 토큰을 취소합니다). 여는 중에 재생기가 파괴되면 `false` 를 돌려줍니다.
 - 같은 재생기로 다시 열면 앞의 영상을 닫고 엽니다. 열고 있던 `OpenAsync` 는 `false` 를 돌려줍니다.
 - 화면 출력: UI는 `MediaRawImage`(`DefaultTexture` 가 비어 있으면 그림이 없는 동안 RawImage를 꺼 클릭도 받지 않으므로, 버튼에 붙일 때는 `Texture2D.blackTexture` 등을 넣음), 3D 오브젝트는 `MediaToMaterial`(머티리얼 텍스처 속성 이름 지정), 다른 효과에 넘길 텍스처가 필요하면 `MediaToRenderTexture`(`targetTexture` 를 비우면 영상 크기로 만들어 `Output` 으로 내줌)를 붙입니다.
-- 소리: `MediaOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다.
+- 소리: `MediaOpenOptions.AudioSource` 를 넣으면 그 AudioSource로, 비우면 재생기가 직접 냅니다. `Volume`·`IsMuted` 로 바꿉니다. 씬에 `SoundManager` 가 있으면 `SoundCategory`(기본 `Video`) 카테고리의 볼륨과 출력 장치를 따릅니다([소리 카테고리와 출력 장치](#소리-카테고리와-출력-장치-soundmanager)).
   - FFmpeg 백엔드는 넣은 AudioSource의 클립을 무음 클립으로 바꿔 재생하고 그 위에 소리를 채웁니다(닫으면 멈추고 원래 클립·반복 설정을 되돌림). `Volume`·`IsMuted` 는 AudioSource의 `volume`·`mute` 와 따로 곱해집니다.
   - FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않습니다. 재생을 시작하거나 탐색한 뒤에는 소리가 나올 때까지(오디오 버퍼 지연, 보통 0.02~0.1초) 그림이 멈춰 있다가 함께 움직입니다. 반복(`MediaOpenOptions.Loop`·`IsLooping`)할 때는 그림과 소리가 끊기지 않고 이어지고, 재생 중에 반복을 켜도 됩니다(끝나기 몇 프레임 안에서 켜면 소리가 잠깐 끊길 수 있음). 영상 길이 뒤의 소리는 나오지 않습니다.
 - 백엔드: 기본(`Auto`)은 패키지에 든 FFmpeg DLL을 쓸 수 있으면 FFmpeg로, 아니면 Unity `VideoPlayer` 로 엽니다. `UnityVideo` 는 늘 Unity `VideoPlayer`(코덱이 OS의 Media Foundation에 따름), `Ffmpeg` 는 FFmpeg를 쓸 수 없으면 경고를 남기고 Unity `VideoPlayer` 로 엽니다.
@@ -162,7 +165,7 @@ long shownFrame = _mediaPlayer.CurrentFrame;
   ```
 
   - `targetTexture` 를 비우면 `Output` 은 첫 그림이 올라온 뒤에 생기고, 크기가 다른 영상으로 넘어가면 새로 만들어집니다. 이때는 RawImage에 매 프레임 `Output` 을 다시 넣으세요.
-  - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MediaOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음).
+  - 열지 못한 항목은 건너뜁니다(로거를 주입했으면 경고를 남김). `MediaOpenOptions` 의 `Backend`·`Volume`·`Muted`·`OpenTimeoutSeconds` 만 쓰고, 소리는 재생기마다 직접 냅니다(`AudioSource` 는 쓰지 않음). 소리 카테고리는 재생 목록의 `SoundCategory`(Inspector **Sound Category**, 기본 `Video`)를 두 재생기에 넘깁니다.
   - 크로스페이드 동안 두 영상을 함께 디코딩하므로, 4K 두 개를 동시에 풀 수 있는지 확인하세요. `CurrentPlayer` 로 지금 영상의 `CurrentFrame`·통계를 볼 수 있습니다.
 - 열려 있는 `MediaPlayer` 의 GameObject를 껐다 켜면 `Play` 를 부르지 않아도 보던 프레임에서 이어집니다(재생 중이었으면 재생, 멈췄거나 끝났으면 그 그림 그대로). Unity 백엔드는 켤 때 영상을 다시 준비하므로 그림이 돌아올 때까지 0.1~2초쯤 걸립니다(해상도와 프레임 위치에 따라 다름). 그동안 `Texture` 가 null이라 `MediaRawImage` 는 `DefaultTexture`(비었으면 RawImage를 끔), `MediaToMaterial` 은 Inspector의 `defaultTexture`(없으면 머티리얼의 원래 텍스처)를 보이고, `MediaToRenderTexture` 와 `MediaPlaylist` 의 `Output` 에는 마지막 그림이 남습니다. `FirstFrameReady` 는 다시 보내지 않습니다.
 - 배경 영상을 반복 지점의 멈칫 없이 계속 틀려면 FFmpeg 백엔드(기본)에서는 `MediaPlayer` 를 `MediaOpenOptions.Loop = true` 로 열면 됩니다(네이티브가 처음 부분을 미리 디코딩함). Unity 백엔드로 열어야 하거나 재생기 두 개를 번갈아 쓰고 싶으면 `MediaPlaylist` 에 영상 하나를 넣고 `loop` 를 켭니다(`CrossfadeSeconds = 0`).

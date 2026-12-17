@@ -122,8 +122,8 @@ namespace HuliacDev.Data
     }
 
     /// <summary>
-    /// 소리 카테고리(BGM, SFX, 프로젝트가 더한 나레이션 등). 카테고리마다 볼륨과 출력 장치(스피커·사운드 카드)를 정함.
-    /// BGM과 SFX는 늘 있으며, Settings.json에서 빼면 볼륨 1·기본 장치로 더해짐.
+    /// 소리 카테고리(BGM, SFX, Video, 프로젝트가 더한 나레이션 등). 카테고리마다 볼륨과 출력 장치(스피커·사운드 카드)를 정함.
+    /// BGM·SFX·Video는 늘 있으며, Settings.json에서 빼면 볼륨 1·기본 장치로 더해짐.
     /// </summary>
     [Serializable]
     public class SoundCategorySetting
@@ -133,6 +133,9 @@ namespace HuliacDev.Data
 
         /// <summary>카테고리를 정하지 않은 PlaySFX가 쓰는 카테고리 이름.</summary>
         public const string Sfx = "SFX";
+
+        /// <summary>영상 재생기(MediaPlayer)가 기본으로 쓰는 카테고리 이름.</summary>
+        public const string Video = "Video";
 
         /// <summary>카테고리 이름. sounds[].category에서 이 이름을 씀(대소문자 무시).</summary>
         public string name;
@@ -158,7 +161,7 @@ namespace HuliacDev.Data
         public bool HasDevice => !string.IsNullOrEmpty(deviceId) || !string.IsNullOrEmpty(deviceName);
 
         /// <summary>
-        /// 이름이 없거나 겹치는 카테고리를 빼고(앞의 것을 씀), BGM·SFX가 없으면 맨 앞에 더한 새 배열을 돌려줌.
+        /// 이름이 없거나 겹치는 카테고리를 빼고(앞의 것을 씀), BGM·SFX가 없으면 맨 앞에, Video가 없으면 SFX 바로 뒤에 더한 새 배열을 돌려줌.
         /// 빠진 항목은 skipped에 담아 부르는 쪽이 경고를 남기게 함. configured 배열 자체는 바꾸지 않음.
         /// </summary>
         public static SoundCategorySetting[] WithBuiltIns(SoundCategorySetting[] configured, List<string> skipped = null)
@@ -181,6 +184,7 @@ namespace HuliacDev.Data
 
             if (IndexOf(result, Sfx) < 0) result.Insert(0, new SoundCategorySetting { name = Sfx });
             if (IndexOf(result, Bgm) < 0) result.Insert(0, new SoundCategorySetting { name = Bgm });
+            if (IndexOf(result, Video) < 0) result.Insert(IndexOf(result, Sfx) + 1, new SoundCategorySetting { name = Video });
             return result.ToArray();
         }
 

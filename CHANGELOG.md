@@ -1,6 +1,19 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.17-2] - 2026-12-17
+
+### Added
+
+- **MediaPlayer·MediaPlaylist 소리 카테고리**(`Runtime/Video/MediaPlayer.cs`, `Runtime/Video/MediaPlaylist.cs`, `Runtime/Video/Backends/`): 영상 소리가 SoundManager 카테고리 밖이라 전체 볼륨으로 함께 줄이거나 다른 스피커로 낼 수 없던 것을 고침. 씬에 `SoundManager` 가 있으면 `SoundCategory`(Inspector **Sound Category**, 기본 `Video`) 카테고리의 볼륨(카테고리 `volume` × `masterVolume` × `SetMasterVolume`, 음소거면 0)을 `Volume` 에 곱하고 고른 출력 장치로 보냄. FFmpeg 백엔드는 소리를 채우는 필터 뒤에 `AudioOutputRouter` 를 붙이고(닫으면 뗌), Unity `VideoPlayer` 백엔드는 카테고리를 따를 때 직접 출력(Direct) 대신 재생기 아래 VideoPlayer 자식 오브젝트에 만든 AudioSource로 소리를 냄. `SoundManager` 가 설정을 읽기 전에 연 영상도 읽은 뒤 바로 그 볼륨·장치로 바뀜. 주입 없이 만든 재생기용 `MediaPlayer.Construct(logger, soundManager)`, 재생 목록용 `MediaPlaylist.Construct(logger, playerLogger, soundManager)` 를 더함(`UIManager.SetVideo` 가 만드는 재생기에도 넘김, `Runtime/UI/UIManager.cs`). 테스트 4건(`MediaPlayerSoundCategoryTests`, 두 백엔드와 켜진 적 없이 파괴된 재생기의 구독 풀기).
+- **SoundManager.GetCategoryOutput·OutputChanged**(`Runtime/UI/SoundManager.cs`): SoundManager 밖에서 소리를 내는 재생기가 카테고리 볼륨·출력 장치를 받고(없는 카테고리는 경고 후 Video), 카테고리 설정 적용·`SetMasterVolume`·`SetMute` 때 알림받는 공개 API. 테스트 1건(`MediaPlayerSoundCategoryTests`).
+
+### Changed
+
+- **영상 소리가 SoundManager 볼륨·음소거를 따름**(`Runtime/Video/MediaPlayer.cs`): **동작 변경:** 이 버전으로 올리면 씬에 `SoundManager` 가 있는 프로젝트의 영상 소리에 `Settings.json` 의 `masterVolume` 과 `SoundManager.SetMasterVolume`·`SetMute` 가 적용됨. 영상을 틀 때 BGM을 줄이려고 `SetMute`·`SetMasterVolume` 을 쓰던 프로젝트는 영상 소리도 함께 줄어드므로 `StopBGM`·`SetBGMVolume` 으로 바꾸거나 재생기의 `SoundCategory` 를 비울 것. Unity `VideoPlayer` 백엔드로 여는 영상은 AudioSource로 소리를 내므로 AudioListener가 있어야 들림(없는 씬이면 `SoundCategory` 를 비울 것).
+- **기본 Video 카테고리**(`Runtime/Data/TemplateData.cs`): BGM·SFX처럼 `Video` 카테고리가 늘 있어(빠졌으면 SFX 바로 뒤에 더함) 옵션 패널 Sound 서브 탭에 보이고, 옵션 패널로 저장하면 `soundCategories` 에 적힘. 볼륨 1·기본 장치라 그 자체로는 동작이 같음. 기존 테스트 2건(`SoundManagerCategoryTests`, `OptionsPanelTests`)을 세 카테고리에 맞춤.
+- **MediaPlayer·MediaPlaylist 주입 메서드**(`Runtime/Video/MediaPlayer.cs`, `Runtime/Video/MediaPlaylist.cs`): `[Inject]` 메서드가 `IObjectResolver` 를 더 받아 씬에 있으면 `SoundManager` 를 찾음. 직접 부르던 `Construct(logger)`·`Construct(logger, playerLogger)` 는 기본 인수로 그대로 컴파일됨(카테고리는 따르지 않음).
+
 ## [26.12.17-1] - 2026-12-17
 
 ### Added
