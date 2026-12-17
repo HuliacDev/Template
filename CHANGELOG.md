@@ -1,6 +1,19 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.17-1] - 2026-12-17
+
+### Added
+
+- **SoundManager 소리 카테고리와 출력 장치**(`Runtime/UI/SoundManager.cs`, `Runtime/Data/TemplateData.cs`, `Runtime/UI/Sound/`): 소리가 많아지면 볼륨을 하나씩 맞춰야 하고, BGM과 효과음을 다른 스피커(USB 사운드 카드 등)로 낼 수 없던 것을 고침. `Settings.json` 에 전체 볼륨 `masterVolume` 과 `soundCategories`(카테고리 `name`·`volume`·`deviceId`·`deviceName`)를 더하고, `sounds[].category` 로 효과음의 카테고리를 정함. `BGM`·`SFX` 카테고리는 늘 있고(`SoundCategorySetting.WithBuiltIns`), `PlayBGM` 은 BGM, `PlaySFX` 는 소리의 카테고리(비우면 SFX, 없는 이름이면 이름마다 한 번 경고 후 SFX)로 틂. 최종 볼륨은 `sounds[].volume` × 카테고리 볼륨 × `masterVolume` × 기존 `SetBGMVolume`/`SetSFXVolume` × `SetMasterVolume`. 장치를 고른 카테고리는 그 AudioSource의 소리를 필터(`AudioOutputRouter`)가 받아 새 네이티브 DLL `Runtime/Plugins/Windows/x86_64/HuliacAudio.dll`(`Native~/src/audio/`, WASAPI 공유 모드)로 그 장치에 보내고 Unity 기본 출력에서는 지움. 장치 시계 차이는 한 프레임씩 버리거나 되풀이해 맞추고, 장치가 Unity 형식을 거절하면 장치 믹스 형식에 표본율만 바꿔 다시 열며, 장치가 사라지면 1초마다 다시 열어 다시 꽂으면 이어서 냄. 시작할 때 `deviceId` → 같은 `deviceName` 순으로 찾고, 둘 다 없으면 경고를 남기고 그 장치가 연결될 때까지 소리를 내지 않음(`deviceName` 만 적었으면 기본 장치). 연결된 장치 목록은 공개 `AudioOutputDevices.GetDevices()`(`AudioOutputDevice`: `Id`·`Name`·`IsDefault`). 패키지를 갱신한 뒤에는 Editor를 다시 켜야 새 DLL이 올라감. Windows(스탠드얼론·Editor) 전용이며 다른 플랫폼과 DLL 버전이 맞지 않을 때는 경고 후 모두 기본 장치로 냄. 기본 장치가 아닌 장치로 내는 소리는 수십 ms 늦게 들림. 테스트 8건(`SoundManagerCategoryTests` 6건, `AudioOutputRouterTests` 2건: 없는 장치로 보내면 Unity 출력이 무음, 연결된 장치로 보낸 소리가 쌓이지 않고 빠져나감).
+- **OptionsPanel Sound 서브 탭과 OptionsTab.AddChoice**(`Runtime/UI/Options/OptionsPanel.cs`, `Runtime/UI/Options/OptionsTab.cs`): Settings 탭 Sound 서브 탭에 `masterVolume`, 카테고리마다 볼륨·출력 장치·**Test <카테고리> output** 시험음 버튼(저장하지 않은 지금 고른 장치로 짧은 소리를 내 어느 스피커인지 확인), 소리마다 볼륨을 둠. 장치는 새 공개 `AddChoice(label, options, getter, setter)`(목록에서 `<` `>` 로 고르고 끝에서 돌아감, 범위 밖이면 `(none)`)로 고르며, 저장한 장치가 없으면 `(not connected)` 로 보임. 테스트 2건(Sound 서브 탭 항목과 저장, AddChoice 넘기기).
+
+### Changed
+
+- **OptionsPanel Settings 탭 서브 탭**(`Runtime/UI/Options/OptionsPanel.cs`): 항목이 많아 한 화면에 길게 늘어서던 Settings 탭을 역할별 서브 탭 General·Window·Auto restart·Sound·Server·Fonts·Project로 나눔. **동작 변경:** 프로젝트가 `SettingsTab` 에 더한 항목은 Settings.json 항목 아래가 아니라 Project 서브 탭에 보이며, 그 버튼은 항목이 있을 때만 보임. `SettingsTab` 은 여전히 `AddSubTab` 을 부를 수 없음. 테스트 1건(서브 탭 구성)과 기존 테스트 3건을 서브 탭 구조에 맞춤.
+- **SoundManager AudioSource 위치**(`Runtime/UI/SoundManager.cs`): **Breaking:** BGM·효과음 AudioSource를 `SoundManager` 오브젝트가 아니라 자식 오브젝트(`BGM Loop`, `BGM`, `SFX`, 카테고리 이름)에 만듦. 카테고리마다 따로 출력 장치로 보내고, 같은 오브젝트의 AudioListener 필터와 섞이지 않게 하기 위함. 소비 프로젝트에서 `GetComponent<AudioSource>()` 로 SoundManager의 소스를 찾던 코드는 `GetComponentsInChildren<AudioSource>()` 로 바꿀 것.
+- **Settings.json 저장 키**(`Runtime/Data/TemplateData.cs`): 옵션 패널로 저장하면 `masterVolume`·`soundCategories`(생략했으면 BGM·SFX 기본값)·`sounds[].category` 가 새로 적힘. 값은 기본값이라 동작은 같음.
+
 ## [26.12.14-1] - 2026-12-14
 
 ### Changed

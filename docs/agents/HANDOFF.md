@@ -4,6 +4,22 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-17 10:20] Claude → agy·서브에이전트 · 소리 카테고리·출력 장치, Settings 서브 탭 (feat/sound-output-categories)
+- 요청: 소리가 많아 볼륨을 하나씩 맞추기 번거로움(일괄 조절), 사운드와 나머지 Settings를 역할별 서브 탭으로, BGM·효과음 등 카테고리마다 연결된 스피커(사운드 카드)를 골라 내보내기.
+- 변경: `masterVolume`·`soundCategories`(볼륨·`deviceId`·`deviceName`)·`sounds[].category`. 장치로 보내기는 새 네이티브 `HuliacAudio.dll`(WASAPI 공유 모드, 링 버퍼, 1초마다 다시 열기, 시계 차이는 한 프레임 버리기·되풀이, Unity 형식 거절 시 믹스 형식 폴백)과 AudioSource 필터 `AudioOutputRouter`. `SoundManager` 소스는 자식 오브젝트로. 옵션 패널 Settings 탭을 General·Window·Auto restart·Sound·Server·Fonts·Project 서브 탭으로 나누고 Sound에 장치 고르기(`AddChoice`)·시험음.
+- Claude 확인(`file:` 로 연결한 검증 프로젝트 batchmode PlayMode, PowerShell P/Invoke로 DLL 직접 시험):
+  - 전체 376건 중 374 통과, 2건 의도한 건너뜀(리뷰 반영 전·후 모두). 새 테스트 11건(카테고리 6, 라우터 2, 옵션 패널 3)
+  - DLL: 장치 목록, 기본 장치로 시험음 재생·비우기·닫기, 강제로 첫 Initialize를 실패시킨 빌드에서 믹스 형식 폴백 재생(전 단계), 장치를 열기 전에 넣은 소리가 Start 때 버려짐
+  - 볼륨·음소거·PlayOneShot 배율이 필터 앞에서 적용됨을 실험으로 확인(그래서 라우터는 게인을 곱하지 않음)
+- agy(neon-xhigh 네이티브·C# 연결부, neon-high SoundManager·옵션 패널, 재확인 neon-high) / 서브에이전트(같은 묶음 교차 + 문서):
+  - 네이티브: 링 버퍼 순서·Write/Close 경쟁·옛 번호 쓰기·COM 정리 통과(양쪽). 중간 1(장치를 여는 동안·빠져 있던 동안 쌓인 소리가 지연·옛 소리로 남음, 서브에이전트·agy) → Start 직전 비움. 낮음(실패한 IAudioClient 재초기화, BufferedFrames 음수, 닫는 중인 칸 재사용으로 닫기 지연, CreateEventW 실패·WAIT_FAILED 바쁜 반복, 목표량이 링 용량을 넘을 수 있음, 상태 저장 relaxed) → 모두 고침. 폴백 때 4채널 이상 배치를 위치가 아닌 순서로 옮김 → Unity 기본 스테레오에서는 해당 없어 그대로 둠
+  - C# 연결부: 스레드 안전·P/Invoke 일치 통과. agy의 핸들 TOCTOU 지적은 네이티브 세대 번호로 막혀 오탐. 낮음(Route가 출력을 못 만들어도 true, 시험음 쓰기 루프 무한 대기, BadImageFormatException, 취소된 토큰, 테스트 거짓 통과 여지) → 고침. OnDisable 없음 → SoundManager가 만든 자식에만 붙고 끄는 곳이 없어 그대로 둠
+  - SoundManager: 규칙·회귀 통과(양쪽). agy의 직렬화 데이터 클래스 필드 순서 지적 → JSON 키 순서를 따르는 직렬화 필드 예외라 오탐
+  - 옵션 패널: 왕복·AddChoice 통과. 낮음(닫거나 저장해도 시험음 결과가 안내를 덮음, 열린 동안 SettingsTab에 첫 항목을 더하면 Project 버튼이 안 보임, 조기 반환 CTS, await 뒤 상태 덮어쓰기) → 고침
+  - 문서: 낮음 4(테스트 건수, 굵은 머리, Breaking 문장, 다른 단자에 꽂으면 앱을 다시 켜야 함) → 고침
+  - 재확인 2회: 1차에서 새 priming 트림이 시험음 앞 50ms를 자름(중간) → 트림을 빼고 Start 직전 비우기만 둠. 2차 통과, 낮음 1(시험음 중 10ms마다 한 표본 버림) → 상한을 줄이면 장치 버퍼가 큰 장치에서 시험음이 안 나므로 그대로 둠
+- 남은 것: 이 노트북은 출력 장치가 하나라 둘 이상의 사운드 카드로 나눠 내는 실기, 오래 틀었을 때 시계 차이 보정, USB 장치를 뽑았다 꽂는 복구는 확인하지 못함. 영상(MediaPlayer) 소리는 카테고리에 들어가지 않음.
+
 ### [2026-12-14 12:00] Claude → 서브에이전트 · 옵션 숫자 항목 반올림 (fix/options-shown-rounding)
 - 요청: 옵션 패널 증감·슬라이더가 보이는 자릿수보다 긴 소수를 setter에 넘겨 저장하던 것을, 보이는 만큼만 넘기도록 고치기(공개 API 유지, 형식과 반올림 자릿수를 한곳에서).
 - 변경: `ShownDecimals`(2) 상수에서 슬라이더 `0.00`·증감 `0.##` 형식을 만들고 `RoundToShown`(AwayFromZero)으로 반올림. 입력 칸은 반올림→범위, 버튼은 step 배수→반올림→범위, 슬라이더는 반올림→범위, 슬라이더 글자도 반올림한 값으로 그림.

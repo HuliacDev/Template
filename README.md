@@ -28,12 +28,12 @@ Runtime/
 ├─ Input/       TemplateInputActions
 ├─ Network/     NetworkStatusService, ApiManagerBase, ApiRetryUtil, PacketUtility, UdpCommandClient, TcpLineClient
 ├─ Prefabs/     SystemCanvas(런타임 인스펙터, 옵션 패널)
-├─ UI/          UIManager, SoundManager, FadeManager, OptionsPanel
+├─ UI/          UIManager, SoundManager(소리 카테고리별 볼륨·출력 장치), FadeManager, OptionsPanel
 ├─ Utils/       JsonLoader, ConsecutiveClickCounter, SingletonGuard, LogRetentionService
 ├─ Video/       MediaPlayer(영상 재생기), MediaPlaylist(재생 목록·끊김 없는 반복), MediaRawImage, MediaToMaterial, MediaToRenderTexture, Unity·FFmpeg 백엔드
-├─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드 네이티브 DLL, Windows x64)
+├─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드), HuliacAudio.dll(소리 출력 장치 고르기) 네이티브 DLL, Windows x64
 └─ ThirdParty/  RuntimeInspector, LogViewer(Reporter)
-Native~/        HuliacVideo.dll 소스와 빌드 스크립트(MSYS2), 라이선스 원문
+Native~/        HuliacVideo.dll·HuliacAudio.dll 소스와 빌드 스크립트(MSYS2), 라이선스 원문
 Editor/         스택 패키지 업데이트, Windows 빌드·보관 메뉴와 설정
 Tests/Runtime/  PlayMode 테스트
 docs/           설치, 구조, 사용법, Settings.json 안내, 영상 재생기 설계, 에이전트 인계 기록(agents)
@@ -51,5 +51,5 @@ Third Party Notices.md  DLL에 정적 링크한 FFmpeg(LGPL)·libvpx·dav1d 고�
 - 앱 끄기: 숨은 종료 버튼은 없습니다. `autoRestart` 를 켠 Windows 빌드는 Alt+F4로 꺼도 5초 뒤 다시 켜지므로, 점검할 때는 `F` 로 Alt+F4 재시작을 끈 뒤 Alt+F4를 누릅니다(크래시·응답 없음 재시작은 계속 켜져 있음). 프로젝트 코드가 일부러 끌 때는 `QuitReason.Set(사유)` 를 먼저 부릅니다.
 - 서버 로그(`ApiManagerBase`): `Settings.json` 의 `apiUrl` 뒤에 상태를 붙여 보냅니다. 시작 `start`(그날 처음)·`start (user restart)`·`start (auto restart)`, 종료 `end (Alt + F4)`·`end (<QuitReason.Set 의 사유>)`, idle `move_idle`·`move_idle_timeout`, 외부 API `Call API …`·`Return OK`·`Return fail`. idle·외부 API 로그 메서드는 로그를 대기열에 넣고 바로 돌아오므로 `await` 해도 전송 완료를 뜻하지 않고 관람객 흐름을 멈추지 않습니다. 대기열은 넣은 순서대로 하나씩 보내 서버에 호출 순서대로 도착하며, 서버가 실패하는 동안에는 늦게 도착할 수 있고 기다리는 로그가 100개를 넘으면 오래된 것부터 버립니다([docs/USAGE.md](docs/USAGE.md#외부-api-호출-로깅-wavespeed-gpt-등)).
 - 에디터 메뉴: `Tools > Update Stack Packages`(스택 UPM·NuGet 패키지 업데이트), `Build > Windows Build`(빌드, zip 보관, 복사 폴더에 복사. 경로는 `Edit > Preferences > HuliacDev Build`)
-- 패키지 갱신: Editor를 켠 채 이 패키지를 새 커밋으로 갱신했으면 Editor를 다시 켭니다. 네이티브 DLL(`HuliacVideo.dll`)이 새 경로에서 한 번 더 올라가 FFmpeg 백엔드 영상이 열리지 않습니다(열면 `HuliacVideo.dll is loaded twice` 오류).
+- 패키지 갱신: Editor를 켠 채 이 패키지를 새 커밋으로 갱신했으면 Editor를 다시 켭니다. 네이티브 DLL(`HuliacVideo.dll`)이 새 경로에서 한 번 더 올라가 FFmpeg 백엔드 영상이 열리지 않습니다(열면 `HuliacVideo.dll is loaded twice` 오류). `HuliacAudio.dll` 도 다시 켜야 새 DLL이 쓰입니다(버전이 다르면 출력 장치를 고르지 않고 기본 장치로 냄).
 - 변경 기록: [CHANGELOG.md](CHANGELOG.md)

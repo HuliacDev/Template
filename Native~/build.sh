@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HuliacVideo.dll 을 빌드해 Runtime/Plugins/Windows/x86_64/ 에 복사한다.
+# HuliacVideo.dll 과 HuliacAudio.dll 을 빌드해 Runtime/Plugins/Windows/x86_64/ 에 복사한다.
 # MSYS2 CLANG64 셸에서 실행한다. FFmpeg 정적 라이브러리가 없으면 ffmpeg/build-ffmpeg.sh 를 먼저 돌린다.
 #
 #   UNITY_PLUGIN_API_DIR=".../Editor/Data/PluginAPI" bash build.sh
@@ -36,6 +36,8 @@ cmake -S "$ROOT" -B "$BUILD/cmake" -G Ninja \
 cmake --build "$BUILD/cmake"
 
 mkdir -p "$OUT"
-cp "$BUILD/cmake/HuliacVideo.dll" "$OUT/HuliacVideo.dll"
-llvm-strip --strip-unneeded "$OUT/HuliacVideo.dll"
-ls -l "$OUT/HuliacVideo.dll"
+for dll in HuliacVideo HuliacAudio; do
+    cp "$BUILD/cmake/$dll.dll" "$OUT/$dll.dll"
+    llvm-strip --strip-unneeded "$OUT/$dll.dll"
+    ls -l "$OUT/$dll.dll"
+done

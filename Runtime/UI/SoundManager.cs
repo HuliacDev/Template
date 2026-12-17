@@ -16,10 +16,26 @@ using ZLogger;
 
 namespace HuliacDev.UI
 {
+    /// <summary>
+    /// Settings.json의 sounds[]를 키로 틀어 주는 매니저. BGM은 하나를 반복 재생하고, 효과음(PlaySFX)은 겹쳐 틂.
+    /// <para>
+    /// 소리는 카테고리(soundCategories[], 늘 있는 BGM·SFX와 프로젝트가 더한 이름)로 묶임. 카테고리마다 볼륨과 출력 장치를 정하며,
+    /// 카테고리마다 자식 오브젝트의 AudioSource로 틀고 Windows 기본 장치가 아닌 장치를 고른 카테고리는 AudioOutputRouter로 그 장치에 보냄.
+    /// 최종 볼륨은 sounds[].volume × 카테고리 volume × masterVolume(Settings.json) × SetBGMVolume·SetSFXVolume × SetMasterVolume.
+    /// </para>
+    /// </summary>
     public class SoundManager : MonoBehaviour
     {
+        /// <summary>BGM을 반복 재생하는 자식 오브젝트 이름. 카테고리 효과음 자식은 카테고리 이름을 씀.</summary>
+        internal const string BgmLoopObjectName = "BGM Loop";
+
+        // 카테고리 이름(대소문자 무시) → 효과음 출력
+        private readonly Dictionary<string, SoundOutput> _outputs = new Dictionary<string, SoundOutput>(StringComparer.OrdinalIgnoreCase);
+        // 없는 카테고리 경고를 이름마다 한 번만 남기려고 기억함
+        private readonly HashSet<string> _warnedCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private SoundOutput _bgmOutput;
+        private SoundOutput _sfxOutput;
         private AudioSource _bgmSource;
-        private AudioSource _sfxSource;
 
         private CancellationTokenSource _bgmFadeCts;
         private string _currentBGMKey;
@@ -40,6 +56,8 @@ namespace HuliacDev.UI
         private float _masterVolume = 1.0f;
         private float _bgmVolume = 1.0f;
         private float _sfxVolume = 1.0f;
+        // Settings.json의 masterVolume. 프로젝트가 바꾸는 _masterVolume과 따로 곱함
+        private float _settingsMasterVolume = 1.0f;
 
         // StopSFX가 불린 횟수. 클립 로드를 기다리던 SFX 요청이 그 사이 정지됐는지 판정하는 데 씀.
         private int _sfxStopCount;
@@ -105,17 +123,41 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// BGM과 SFX를 분리하여 독립적인 볼륨 제어 및 루프 설정을 구성함.
+        /// BGM 반복 재생 소스와 BGM·SFX 카테고리의 효과음 소스를 자식 오브젝트에 만듦. 출력 장치를 카테고리마다 다르게 보내려면
+        /// 필터(AudioOutputRouter)가 소스 하나에만 걸려야 하므로 소스마다 오브젝트를 나눔. 다른 카테고리는 설정을 읽은 뒤 만듦.
         /// </summary>
         private void InitSources()
         {
-            _bgmSource = gameObject.AddComponent<AudioSource>();
-            _bgmSource.loop = true;
-            _bgmSource.playOnAwake = false;
+            _bgmSource = CreateSource(BgmLoopObjectName, true);
+            _bgmOutput = GetOrCreateOutput(SoundCategorySetting.Bgm);
+            _sfxOutput = GetOrCreateOutput(SoundCategorySetting.Sfx);
+        }
 
-            _sfxSource = gameObject.AddComponent<AudioSource>();
-            _sfxSource.loop = false;
-            _sfxSource.playOnAwake = false;
+        /// <summary>
+        /// 이름이 name인 자식 오브젝트에 AudioSource를 만듦.
+        /// </summary>
+        private AudioSource CreateSource(string objectName, bool loop)
+        {
+            GameObject child = new GameObject(objectName);
+            child.transform.SetParent(transform, false);
+
+            AudioSource source = child.AddComponent<AudioSource>();
+            source.loop = loop;
+            source.playOnAwake = false;
+            source.mute = _isMuted;
+            return source;
+        }
+
+        /// <summary>
+        /// 카테고리의 효과음 출력을 찾고, 없으면 자식 오브젝트와 AudioSource를 만들어 더함.
+        /// </summary>
+        private SoundOutput GetOrCreateOutput(string category)
+        {
+            if (_outputs.TryGetValue(category, out SoundOutput output)) return output;
+
+            output = new SoundOutput(CreateSource(category, false));
+            _outputs.Add(category, output);
+            return output;
         }
 
         /// <summary>
@@ -148,12 +190,122 @@ namespace HuliacDev.UI
                     }
                 }
 
+                if (settings != null)
+                {
+                    ApplyCategorySettings(settings);
+                }
+
                 _isSettingsLoaded = true;
             }
             catch (OperationCanceledException)
             {
                 // 오브젝트 파괴로 인한 정상적인 취소
             }
+        }
+
+        /// <summary>
+        /// Settings.json의 masterVolume과 카테고리(볼륨, 출력 장치)를 적용함. 카테고리마다 효과음 출력을 만들고,
+        /// 장치를 고른 카테고리는 BGM 반복 소스(BGM 카테고리)와 효과음 소스를 그 장치로 보냄.
+        /// 설정을 읽은 뒤 한 번 불림. 테스트는 Settings.json 없이 직접 부름.
+        /// </summary>
+        internal void ApplyCategorySettings(Settings settings)
+        {
+            _settingsMasterVolume = Mathf.Clamp01(settings.masterVolume);
+
+            List<string> skipped = new List<string>();
+            SoundCategorySetting[] categories = SoundCategorySetting.WithBuiltIns(settings.soundCategories, skipped);
+            if (_logger != null)
+            {
+                for (int i = 0; i < skipped.Count; i++)
+                {
+                    _logger.ZLogWarning($"[SoundManager] A soundCategories entry in Settings.json has no name or a duplicate name; skipped: {skipped[i]}");
+                }
+            }
+
+            IReadOnlyList<AudioOutputDevice> devices = null;
+            for (int i = 0; i < categories.Length; i++)
+            {
+                SoundCategorySetting category = categories[i];
+                SoundOutput output = GetOrCreateOutput(category.name);
+                output.Volume = Mathf.Clamp01(category.volume);
+
+                if (!category.HasDevice) continue;
+
+                if (devices == null && AudioOutputDevices.IsSupported)
+                {
+                    devices = AudioOutputDevices.GetDevices();
+                }
+
+                if (!TryResolveDevice(category, devices, out string deviceId, out string deviceName)) continue;
+
+                bool isRouted = RouteSource(output.Source, deviceId);
+                if (output == _bgmOutput)
+                {
+                    isRouted &= RouteSource(_bgmSource, deviceId);
+                }
+
+                if (isRouted && _logger != null) _logger.ZLogInformation($"[SoundManager] Sound category {category.name} plays on: {deviceName}");
+            }
+
+            UpdateAudioSourceVolumes();
+        }
+
+        /// <summary>
+        /// 카테고리가 고른 장치를 목록에서 찾아 보낼 장치 ID를 정함. ID가 같은 장치, 없으면 이름이 같은 장치를 씀.
+        /// 둘 다 없을 때 ID가 있으면 그 장치가 연결될 때까지 기다리도록 그 ID를 쓰고, 이름만 있으면 기본 장치로 내도록 false를 돌려줌.
+        /// 장치를 고를 수 없는 환경(Windows가 아니거나 DLL을 쓸 수 없음)도 기본 장치로 냄.
+        /// </summary>
+        private bool TryResolveDevice(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices, out string deviceId, out string deviceName)
+        {
+            deviceId = null;
+            deviceName = null;
+
+            if (!AudioOutputDevices.IsSupported)
+            {
+                if (_logger != null) _logger.ZLogWarning($"[SoundManager] Cannot choose the output device of sound category {category.name} ({AudioOutputNative.UnavailableReason}); it plays on the default device.");
+                return false;
+            }
+
+            int index = AudioOutputDevices.FindIndex(devices, category.deviceId, category.deviceName);
+            if (index >= 0)
+            {
+                deviceId = devices[index].Id;
+                deviceName = devices[index].Name;
+                if (!string.IsNullOrEmpty(category.deviceId) && !string.Equals(deviceId, category.deviceId, StringComparison.OrdinalIgnoreCase) && _logger != null)
+                {
+                    _logger.ZLogWarning($"[SoundManager] Output device of sound category {category.name} was not found by ID, so the device with the same name is used: {deviceName}. Choose it again in the options panel to save the new ID.");
+                }
+
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(category.deviceId))
+            {
+                deviceId = category.deviceId;
+                deviceName = ZString.Concat(category.deviceName, " (not connected)");
+                if (_logger != null) _logger.ZLogWarning($"[SoundManager] Output device of sound category {category.name} is not connected: {category.deviceName} ({category.deviceId}). The category is silent until the device is connected.");
+                return true;
+            }
+
+            if (_logger != null) _logger.ZLogWarning($"[SoundManager] No output device named {category.deviceName} for sound category {category.name}; it plays on the default device.");
+            return false;
+        }
+
+        /// <summary>
+        /// AudioSource 소리를 deviceId 장치로 보내는 필터를 붙임. 출력을 만들지 못하면 경고한 뒤 기본 장치로 내며 false를 돌려줌
+        /// (실패한 필터는 소리를 그대로 통과시키므로 떼지 않고 다음에 다시 씀).
+        /// </summary>
+        private bool RouteSource(AudioSource source, string deviceId)
+        {
+            if (!source.TryGetComponent(out AudioOutputRouter router))
+            {
+                router = source.gameObject.AddComponent<AudioOutputRouter>();
+            }
+
+            if (router.Route(deviceId)) return true;
+
+            if (_logger != null) _logger.ZLogWarning($"[SoundManager] Could not open the output for {source.name}; it plays on the default device.");
+            return false;
         }
 
         #region Public Methods (Play / Stop / Fade)
@@ -202,7 +354,7 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 마스터/BGM 볼륨을 BGM 소스에, 음소거 설정을 BGM·SFX 소스에 반영함. SFX 볼륨은 재생 시점(PlayOneShot)에 적용됨.
+        /// 마스터/BGM 볼륨을 BGM 소스에, 음소거 설정을 모든 소스에 반영함. 효과음 볼륨은 재생 시점(PlayOneShot)에 적용됨.
         /// </summary>
         private void UpdateAudioSourceVolumes()
         {
@@ -215,20 +367,50 @@ namespace HuliacDev.UI
                 {
                     if (!string.IsNullOrEmpty(_currentBGMKey) && _soundSettings.TryGetValue(_currentBGMKey, out SoundSetting setting))
                     {
-                        _bgmSource.volume = setting.volume * _bgmVolume * _masterVolume;
+                        _bgmSource.volume = setting.volume * BgmGain;
                     }
                     else
                     {
-                        _bgmSource.volume = _bgmVolume * _masterVolume;
+                        _bgmSource.volume = BgmGain;
                     }
                 }
             }
 
-            if (_sfxSource)
+            foreach (SoundOutput output in _outputs.Values)
             {
-                _sfxSource.mute = _isMuted;
+                if (output.Source) output.Source.mute = _isMuted;
             }
         }
+
+        /// <summary>BGM에 곱하는 볼륨(sounds[].volume 제외): BGM 카테고리 × Settings.json masterVolume × SetBGMVolume × SetMasterVolume.</summary>
+        private float BgmGain => _bgmOutput.Volume * _settingsMasterVolume * _bgmVolume * _masterVolume;
+
+        /// <summary>
+        /// PlaySFX가 쓸 효과음 출력. 카테고리를 정하지 않았으면 SFX, 없는 카테고리면 이름마다 한 번 경고를 남기고 SFX.
+        /// </summary>
+        private SoundOutput GetSfxOutput(SoundSetting setting)
+        {
+            if (string.IsNullOrEmpty(setting.category)) return _sfxOutput;
+            if (_outputs.TryGetValue(setting.category, out SoundOutput output)) return output;
+
+            if (_warnedCategories.Add(setting.category) && _logger != null)
+            {
+                _logger.ZLogWarning($"[SoundManager] Unknown sound category {setting.category} (sound {setting.key}); played as SFX. Add it to soundCategories in Settings.json.");
+            }
+
+            return _sfxOutput;
+        }
+
+        /// <summary>
+        /// 카테고리의 효과음 AudioSource. 테스트에서 소스를 확인하는 데 씀. 없는 카테고리면 null.
+        /// </summary>
+        internal AudioSource GetCategorySource(string category)
+        {
+            return _outputs.TryGetValue(category, out SoundOutput output) ? output.Source : null;
+        }
+
+        /// <summary>BGM을 반복 재생하는 AudioSource. 테스트에서 소스를 확인하는 데 씀.</summary>
+        internal AudioSource BgmSource => _bgmSource;
 
         /// <summary>
         /// 지정된 키의 배경음을 비동기로 재생함.
@@ -240,17 +422,17 @@ namespace HuliacDev.UI
 
             _currentBGMKey = key;
             CancelFadeRoutine();
-            LoadAndPlayAsync(setting, _bgmSource, true, this.GetCancellationTokenOnDestroy()).Forget();
+            LoadAndPlayAsync(setting, _bgmOutput, true, this.GetCancellationTokenOnDestroy()).Forget();
         }
 
         /// <summary>
-        /// 지정된 키의 효과음을 비동기로 재생함.
+        /// 지정된 키의 효과음을 비동기로 재생함. sounds[].category의 카테고리(정하지 않았으면 SFX) 볼륨과 출력 장치로 틂.
         /// </summary>
         public void PlaySFX(string key)
         {
             if (!TryGetSoundSetting(key, nameof(PlaySFX), out SoundSetting setting)) return;
 
-            LoadAndPlayAsync(setting, _sfxSource, false, this.GetCancellationTokenOnDestroy(), _sfxStopCount).Forget();
+            LoadAndPlayAsync(setting, GetSfxOutput(setting), false, this.GetCancellationTokenOnDestroy(), _sfxStopCount).Forget();
         }
 
         /// <summary>
@@ -328,13 +510,16 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 재생 중인 효과음을 즉시 정지함.
+        /// 재생 중인 효과음을 모든 카테고리에서 즉시 정지함.
         /// </summary>
         public void StopSFX()
         {
             // 클립 로드를 기다리던 요청도 무효로 만듦. 그대로 두면 정지한 뒤에 로드가 끝난 효과음이 재생됨.
             _sfxStopCount++;
-            if (_sfxSource) _sfxSource.Stop();
+            foreach (SoundOutput output in _outputs.Values)
+            {
+                if (output.Source) output.Source.Stop();
+            }
         }
 
         /// <summary>
@@ -448,7 +633,7 @@ namespace HuliacDev.UI
         /// 오디오 클립을 비동기로 로드하고 조건에 맞춰 오디오 소스에 할당함.
         /// sfxStopCountAtRequest는 SFX 요청만 넘기는 요청 시점의 StopSFX 호출 횟수이며, BGM 요청에서는 쓰지 않음.
         /// </summary>
-        private async UniTaskVoid LoadAndPlayAsync(SoundSetting setting, AudioSource source, bool isBGM,
+        private async UniTaskVoid LoadAndPlayAsync(SoundSetting setting, SoundOutput output, bool isBGM,
             CancellationToken cancellationToken, int sfxStopCountAtRequest = 0)
         {
             AudioClip targetClip = null;
@@ -484,7 +669,7 @@ namespace HuliacDev.UI
                 return;
             }
 
-            ApplyClipToSource(targetClip, setting, source, isBGM);
+            ApplyClipToSource(targetClip, setting, output, isBGM);
         }
 
         /// <summary>
@@ -563,10 +748,11 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 오디오 클립을 오디오 소스에 할당하고 재생함.
+        /// 오디오 클립을 오디오 소스(BGM이면 반복 소스, 아니면 카테고리 효과음 소스)에 할당하고 재생함.
         /// </summary>
-        private void ApplyClipToSource(AudioClip clip, SoundSetting setting, AudioSource source, bool isBGM)
+        private void ApplyClipToSource(AudioClip clip, SoundSetting setting, SoundOutput output, bool isBGM)
         {
+            AudioSource source = isBGM ? _bgmSource : output.Source;
             if (!source)
             {
                 if (_logger != null) _logger.ZLogWarning($"[SoundManager] source is null. Cannot apply clip.");
@@ -581,7 +767,7 @@ namespace HuliacDev.UI
             }
             else
             {
-                float finalVolume = setting.volume * _sfxVolume * _masterVolume;
+                float finalVolume = setting.volume * output.Volume * _settingsMasterVolume * _sfxVolume * _masterVolume;
                 source.PlayOneShot(clip, finalVolume);
             }
         }
@@ -591,7 +777,7 @@ namespace HuliacDev.UI
         /// </summary>
         private void PlayBGMClip(AudioClip clip, SoundSetting setting, AudioSource source)
         {
-            float finalVolume = setting.volume * _bgmVolume * _masterVolume;
+            float finalVolume = setting.volume * BgmGain;
             source.mute = _isMuted;
 
             if (source.clip == clip && source.isPlaying)
@@ -632,6 +818,23 @@ namespace HuliacDev.UI
 
             CancelFadeRoutine();
             ClearCache();
+        }
+
+        /// <summary>
+        /// 카테고리 하나의 효과음 출력: 효과음 AudioSource와 카테고리 볼륨.
+        /// </summary>
+        private sealed class SoundOutput
+        {
+            public readonly AudioSource Source;
+            public float Volume = 1.0f;
+
+            /// <summary>
+            /// 효과음 AudioSource로 구성함.
+            /// </summary>
+            public SoundOutput(AudioSource source)
+            {
+                Source = source;
+            }
         }
     }
 }

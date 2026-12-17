@@ -93,7 +93,23 @@ _soundManager.PlaySFX("narration");
 - 이미 캐시에 있으면 바로 `true`를 돌려주고, 같은 클립을 읽는 중이면 그 읽기를 함께 기다립니다.
 - 넘긴 토큰이 취소되면 `OperationCanceledException`을 던집니다. 이미 시작한 읽기는 같은 클립을 기다리는 재생 요청과 공유되므로 멈추지 않고 끝까지 진행되어 캐시에 들어갑니다(사운드 목록을 기다리던 중에 취소되면 읽기를 시작하지 않습니다).
 - 미리 읽은 클립은 다른 클립처럼 `ClearCache()`를 부를 때까지 메모리에 남습니다.
-- `StopSFX()`는 재생 중인 효과음과 함께, 읽기를 기다리던 `PlaySFX` 요청도 취소합니다(읽기가 끝나도 재생하지 않음). 미리 불러오기는 취소하지 않습니다.
+- `StopSFX()`는 모든 카테고리에서 재생 중인 효과음과 함께, 읽기를 기다리던 `PlaySFX` 요청도 취소합니다(읽기가 끝나도 재생하지 않음). 미리 불러오기는 취소하지 않습니다.
+
+## 소리 카테고리와 출력 장치 (SoundManager)
+
+`Settings.json` 의 `soundCategories` 로 소리를 역할별로 묶어 카테고리마다 볼륨과 출력 장치를 정합니다([Settings.json](SETTINGS.md)). BGM과 효과음을 다른 스피커로 내야 하는 현장에서는 사운드 카드(USB 포함)를 꽂고, 옵션 패널 Settings 탭의 **Sound** 서브 탭에서 카테고리마다 장치를 고른 뒤 저장합니다.
+
+```csharp
+// Settings.json: "soundCategories": [{ "name": "Narration", "volume": 1.0 }],
+//                "sounds": [{ "key": "guide", "clipPath": "Sounds/guide.wav", "category": "Narration" }]
+_soundManager.PlaySFX("guide"); // Narration 카테고리의 볼륨·출력 장치로 틂
+_soundManager.PlayBGM("bgm");   // 늘 BGM 카테고리
+```
+
+- Sound 서브 탭: `masterVolume`, 카테고리마다 볼륨·출력 장치(`<` `>` 로 기본 장치와 연결된 장치를 넘겨 고름)·**Test <카테고리> output** 버튼, 소리마다 볼륨이 있습니다. 시험음 버튼은 저장하지 않은 지금 고른 장치로 짧은 소리를 내 어느 스피커인지 확인하게 하며, 결과는 아래 상태 글자로 알립니다. 저장한 장치가 연결돼 있지 않으면 `(not connected)` 를 붙여 보이고, 다른 장치를 골랐다가 다시 고르면 저장한 장치로 돌아옵니다.
+- 장치를 고른 카테고리는 `SoundManager` 자식 오브젝트의 AudioSource 소리를 필터(`AudioOutputRouter`)가 받아 `HuliacAudio.dll` 로 그 장치에 보내고, Unity 기본 출력에서는 지웁니다. AudioSource의 볼륨·음소거·페이드는 필터 앞에서 적용되므로 그대로 듣습니다. 버퍼 때문에 기본 장치보다 수십 ms 늦게 들리고, 장치 시계 차이는 한 프레임씩 버리거나 되풀이해 맞춥니다.
+- 장치는 Windows 공유 모드로 엽니다. Unity 형식을 장치가 거절하면 장치 믹스 형식에 표본율만 Unity 값으로 바꿔 다시 엽니다.
+- 연결된 장치 목록은 `AudioOutputDevices.GetDevices()` 로 읽습니다(Windows 외 플랫폼은 빈 목록). `SoundManager` 의 AudioSource는 모두 자식 오브젝트에 있으므로 `SoundManager` 와 같은 오브젝트에 AudioListener가 있어도 됩니다.
 
 ## 영상 재생기 (MediaPlayer)
 
@@ -362,7 +378,14 @@ if (!isCanceled && isWatching && !AutoRestartWatchdog.WasRestarted)
 
 `O` 키를 누르면 `SystemCanvas` 위에 옵션 패널이 열리고, 다시 누르거나 **Close**를 누르면 닫힙니다. 열려 있는 동안에는 화면 전체가 어둡게 덮여 뒤의 UI 버튼이 눌리지 않습니다(SystemCanvas가 sortingOrder 30000으로 맨 위). uGUI를 거치지 않는 입력(키보드 단축키, `Mouse.current` 를 직접 읽는 코드, `OnMouseDown`)은 막지 않습니다. 마우스로 조작하도록 커서가 보이고, 닫으면 열 때 상태로 돌아갑니다. 씬에 EventSystem이 있어야 누를 수 있습니다(없으면 열 때 경고 로그).
 
-- **Settings 탭(기본)**: 열 때마다 `Settings.json`을 새로 읽어 `useInactivityTimer`·`resetTime`·`targetFrameRate`·`focusRestoreDelay`·`focusRestoreRetryInterval`·`alwaysOnTop`·`useHardwareDecoding`·`autoRestart`(켜기, 응답 없음 판정 시간, 재시작 대기 시간)·`sounds[].volume`을 보여 줍니다. 순서는 파일의 키 순서가 아니라 이 순서로 고정이고, `sounds` 와 `fonts` 만 배열에 적은 순서를 따릅니다. `fonts[key]`(주소)는 그 아래에 읽기 전용으로 보여 주며 패널에서 바꾸지 않고, 맨 아래 `apiUrl` 은 글자 칸이라 주소를 적어 바꿉니다(Enter나 칸 밖을 누르면 적용, 앞뒤 공백은 지움).
+- **Settings 탭(기본)**: 열 때마다 `Settings.json`을 새로 읽어 역할별 서브 탭에 보여 줍니다. 순서는 파일의 키 순서가 아니라 아래 순서로 고정이고, 배열(`soundCategories`·`sounds`·`fonts`)만 적은 순서를 따릅니다.
+  - **General**: `useInactivityTimer`·`resetTime`·`targetFrameRate`·`useHardwareDecoding`
+  - **Window**: `focusRestoreDelay`·`focusRestoreRetryInterval`·`alwaysOnTop`
+  - **Auto restart**: `autoRestart`(켜기, 응답 없음 판정 시간, 재시작 대기 시간)
+  - **Sound**: `masterVolume`, 카테고리마다 볼륨·출력 장치·시험음 버튼, `sounds[].volume`([소리 카테고리와 출력 장치](#소리-카테고리와-출력-장치-soundmanager))
+  - **Server**: `apiUrl` 글자 칸(Enter나 칸 밖을 누르면 적용, 앞뒤 공백은 지움)
+  - **Fonts**: `fonts[key]`(주소)를 읽기 전용으로 보여 주며 패널에서 바꾸지 않음
+  - **Project**: 프로젝트가 `SettingsTab` 에 더한 항목. 항목이 있을 때만 버튼이 보임
 - **Save and restart**: 파일에 저장한 뒤 [자동 재시작](#자동-재시작-autorestartwatchdog-windows-전용) 감시가 지켜보고 있으면 앱을 다시 켭니다(`TryRequestRestart("options saved")`, 서버 로그 `end (options saved)`). 설정을 읽는 매니저들은 시작할 때 한 번만 읽으므로 다시 켜야 모든 값이 적용됩니다. 감시가 꺼져 있거나 에디터면 끄지 않고 "Saved. Restart the app to apply."만 보여 줍니다. 저장하지 않고 닫으면 바꾼 값은 버려집니다.
 - 저장하면 파일 전체를 다시 씁니다. 들여쓰기와 줄바꿈 문자는 원래 파일에 맞추고 소수는 `1.3` 처럼 짧게 적지만, 한 줄로 적은 객체는 여러 줄로 펼쳐지고 키 순서는 `Settings` 클래스의 순서로 바뀝니다. `Settings` 클래스에 없는 키는 지워지고, 생략했던 키는 지금 값으로 적힙니다. 미지정 값(`hangRestartSeconds` 생략, `restartDelaySeconds`·`focusRestoreDelay` 0 등)은 실제로 쓰이던 기본값(30초, 5초, 3초)으로 적혀 동작은 같습니다.
 - 파일을 읽지 못하면(없음, 형식 오류) 항목 없이 안내만 보이고 저장 버튼이 막혀, 고칠 수 있는 파일을 기본값으로 덮어쓰지 않습니다.
@@ -384,7 +407,7 @@ public class GameManager : GameManagerBase
         camera.AddStepper("Start delay (s)", 0f, 10f, 0.5f, () => startDelay, value => startDelay = value);
         camera.AddButton("Reset camera", ResetCamera);
 
-        // 기본 Settings 탭의 Settings.json 항목 아래에 더하기
+        // 기본 Settings 탭의 Project 서브 탭에 더하기
         options.SettingsTab.AddToggle("Show debug overlay", () => debugOverlay.activeSelf, value => debugOverlay.SetActive(value));
     }
 
@@ -402,10 +425,11 @@ public class GameManager : GameManagerBase
 - `AddInput(label, getter, setter, lines = 1)`: 글자를 적어 바꾸는 입력 칸(주소·이름·목록 등). `lines` 가 2 이상이면 그 줄 수만큼 높고 Enter로 줄을 바꾸는 여러 줄 칸입니다. 한 줄 칸의 Enter나 칸 밖을 누르면(다른 버튼·탭·패널 닫기 포함, 여러 줄 칸의 Enter는 줄바꿈) setter가 불리고, Escape로 취소했거나 글자가 그대로면 불리지 않습니다. 적는 동안에는 `O` 키가 패널을 닫지 않고 D·I·M·F 단축키도 실행되지 않습니다. `lines` 가 1보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
 - `AddSecretInput(label, getter, setter)`: API 키·비밀번호처럼 가려야 하는 한 줄 입력 칸. 값은 `●` 로 가려 보이고 가려 있는 동안은 복사할 수 없으며, 옆의 눈 버튼을 누를 때만 보입니다. 패널을 닫거나 다른 탭을 고르거나, 서브 탭 안의 칸이면 다른 서브 탭을 고를 때 다시 가립니다. 값을 로그에 남기지 않는 일은 setter가 맡습니다
 - `AddPreview(label, getter, height, visibleChanged = null)`: 카메라 화면처럼 바뀌는 그림(`Texture`)을 `height` 높이의 칸에 비율대로 보여 주고 그 `RawImage` 를 돌려줍니다. 줄이 보이는 동안 매 프레임 getter를 부르므로 만들어 둔 텍스처를 돌려주기만 하고, null이면 `(no image)` 를 보입니다. 돌려준 `RawImage` 의 `uvRect` 로 좌우를 뒤집거나 그 자식으로 UI를 더해 그림 위에 겹쳐 그립니다(그림이 없으면 함께 숨음). 줄이 숨어 있는 동안에는 getter를 부르지 않습니다. `visibleChanged` 는 줄이 보이기 시작하면 true, 숨으면 false로 불려 보일 때만 카메라를 켜는 데 씁니다. 처음에는 false로 불리지 않으므로 카메라는 꺼 둔 채 시작합니다. `height` 가 60보다 작으면 `ArgumentOutOfRangeException` 을 던집니다
+- `AddChoice(label, options, getter, setter)`: 정해진 목록에서 하나를 고르는 값(출력 장치, 모드 이름 등). 고른 글자 양옆의 `<` `>` 로 앞뒤 항목을 고르고, 끝에서 넘기면 반대쪽 끝으로 돌아갑니다. getter·setter는 `options` 의 번호(0부터)를 주고받고, getter가 범위 밖 번호를 주면 `(none)` 으로 보입니다. `options` 는 만들 때 복사합니다. 비어 있으면 `ArgumentException` 을 던집니다
 - `AddButton(label, onClick)`: 누르면 실행
-- `Refresh()`: 그 탭의 항목을 getter로 다시 그립니다. 버튼·토글 콜백이나 비동기 작업이 같은 탭의 다른 값(`AddText` 상태 글 등)을 바꾼 뒤 부르면 패널을 닫지 않고도 바뀐 값이 보입니다. 적는 중인 입력 칸은 덮지 않고, 보이는 서브 탭도 함께 다시 그립니다. `options.SettingsTab.Refresh()` 는 프로젝트가 더한 항목만 다시 그려 `Settings.json` 항목의 저장 안 한 값이 그대로 남습니다
+- `Refresh()`: 그 탭의 항목을 getter로 다시 그립니다. 버튼·토글 콜백이나 비동기 작업이 같은 탭의 다른 값(`AddText` 상태 글 등)을 바꾼 뒤 부르면 패널을 닫지 않고도 바뀐 값이 보입니다. 적는 중인 입력 칸은 덮지 않고, 보이는 서브 탭도 함께 다시 그립니다. `options.SettingsTab.Refresh()` 는 Project 서브 탭의 프로젝트 항목만 다시 그려 `Settings.json` 항목의 저장 안 한 값이 그대로 남습니다
 - 글자 입력 칸에 적는 중인지는 `TextInputFocus.IsTyping` 으로 압니다. 프로젝트의 한 글자 단축키도 이 값이 true면 무시하면 적는 글자와 함께 실행되지 않습니다
-- `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, Settings 탭이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
+- `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, `SettingsTab`(Settings 탭의 Project 서브 탭)이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
 - 탭이나 서브 탭이 줄 너비를 넘으면 줄이 창 밖으로 나가지 않고 잘려 보이며, 줄 아래에 얇은 가로 스크롤바가 나타납니다. 줄을 좌우로 끌거나 마우스 휠을 굴리거나 스크롤바를 끌어 넘깁니다
 
 ```csharp
