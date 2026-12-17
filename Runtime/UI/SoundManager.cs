@@ -7,6 +7,7 @@ using Cysharp.Text;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using Microsoft.Extensions.Logging;
+using R3;
 using UnityEngine;
 using UnityEngine.Networking;
 using VContainer;
@@ -19,9 +20,13 @@ namespace HuliacDev.UI
     /// <summary>
     /// Settings.json의 sounds[]를 키로 틀어 주는 매니저. BGM은 하나를 반복 재생하고, 효과음(PlaySFX)은 겹쳐 틂.
     /// <para>
-    /// 소리는 카테고리(soundCategories[], 늘 있는 BGM·SFX와 프로젝트가 더한 이름)로 묶임. 카테고리마다 볼륨과 출력 장치를 정하며,
+    /// 소리는 카테고리(soundCategories[], 늘 있는 BGM·SFX·Video와 프로젝트가 더한 이름)로 묶임. 카테고리마다 볼륨과 출력 장치를 정하며,
     /// 카테고리마다 자식 오브젝트의 AudioSource로 틀고 Windows 기본 장치가 아닌 장치를 고른 카테고리는 AudioOutputRouter로 그 장치에 보냄.
     /// 최종 볼륨은 sounds[].volume × 카테고리 volume × masterVolume(Settings.json) × SetBGMVolume·SetSFXVolume × SetMasterVolume.
+    /// </para>
+    /// <para>
+    /// 영상 재생기(MediaPlayer)처럼 이 매니저 밖에서 소리를 내는 재생기는 GetCategoryOutput으로 카테고리 볼륨·출력 장치를 받고,
+    /// OutputChanged로 바뀐 때를 알림받음.
     /// </para>
     /// </summary>
     public class SoundManager : MonoBehaviour
@@ -33,8 +38,10 @@ namespace HuliacDev.UI
         private readonly Dictionary<string, SoundOutput> _outputs = new Dictionary<string, SoundOutput>(StringComparer.OrdinalIgnoreCase);
         // 없는 카테고리 경고를 이름마다 한 번만 남기려고 기억함
         private readonly HashSet<string> _warnedCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Subject<Unit> _outputChanged = new Subject<Unit>();
         private SoundOutput _bgmOutput;
         private SoundOutput _sfxOutput;
+        private SoundOutput _videoOutput;
         private AudioSource _bgmSource;
 
         private CancellationTokenSource _bgmFadeCts;
@@ -67,11 +74,18 @@ namespace HuliacDev.UI
 
         // 설정 로드 완료 여부. 재생 요청이 무시됐을 때 "아직 로드 전"인지 "없는 키"인지 구분하는 데 씀.
         private bool _isSettingsLoaded;
+        // 카테고리 설정을 적용했는지. 적용 전에는 프로젝트가 더한 카테고리가 아직 없으므로 없는 카테고리 경고를 남기지 않음.
+        private bool _isCategoryApplied;
 
         public float MasterVolume => _masterVolume;
         public float BGMVolume => _bgmVolume;
         public float SFXVolume => _sfxVolume;
         public bool IsMuted => _isMuted;
+
+        /// <summary>
+        /// GetCategoryOutput 결과가 바뀔 수 있을 때 알림: 카테고리 설정을 적용한 뒤(볼륨·출력 장치), SetMasterVolume, SetMute.
+        /// </summary>
+        public Observable<Unit> OutputChanged => _outputChanged;
 
         /// <summary>
         /// VContainer 의존성 주입.
@@ -123,7 +137,7 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// BGM 반복 재생 소스와 BGM·SFX 카테고리의 효과음 소스를 자식 오브젝트에 만듦. 출력 장치를 카테고리마다 다르게 보내려면
+        /// BGM 반복 재생 소스와 BGM·SFX·Video 카테고리의 효과음 소스를 자식 오브젝트에 만듦. 출력 장치를 카테고리마다 다르게 보내려면
         /// 필터(AudioOutputRouter)가 소스 하나에만 걸려야 하므로 소스마다 오브젝트를 나눔. 다른 카테고리는 설정을 읽은 뒤 만듦.
         /// </summary>
         private void InitSources()
@@ -131,6 +145,7 @@ namespace HuliacDev.UI
             _bgmSource = CreateSource(BgmLoopObjectName, true);
             _bgmOutput = GetOrCreateOutput(SoundCategorySetting.Bgm);
             _sfxOutput = GetOrCreateOutput(SoundCategorySetting.Sfx);
+            _videoOutput = GetOrCreateOutput(SoundCategorySetting.Video);
         }
 
         /// <summary>
@@ -228,6 +243,7 @@ namespace HuliacDev.UI
                 SoundCategorySetting category = categories[i];
                 SoundOutput output = GetOrCreateOutput(category.name);
                 output.Volume = Mathf.Clamp01(category.volume);
+                output.DeviceId = null;
 
                 if (!category.HasDevice) continue;
 
@@ -238,6 +254,7 @@ namespace HuliacDev.UI
 
                 if (!TryResolveDevice(category, devices, out string deviceId, out string deviceName)) continue;
 
+                output.DeviceId = deviceId;
                 bool isRouted = RouteSource(output.Source, deviceId);
                 if (output == _bgmOutput)
                 {
@@ -247,7 +264,9 @@ namespace HuliacDev.UI
                 if (isRouted && _logger != null) _logger.ZLogInformation($"[SoundManager] Sound category {category.name} plays on: {deviceName}");
             }
 
+            _isCategoryApplied = true;
             UpdateAudioSourceVolumes();
+            _outputChanged.OnNext(Unit.Default);
         }
 
         /// <summary>
@@ -317,6 +336,7 @@ namespace HuliacDev.UI
         {
             _masterVolume = Mathf.Clamp01(volume);
             UpdateAudioSourceVolumes();
+            _outputChanged.OnNext(Unit.Default);
         }
 
         /// <summary>
@@ -343,6 +363,7 @@ namespace HuliacDev.UI
         {
             _isMuted = mute;
             UpdateAudioSourceVolumes();
+            _outputChanged.OnNext(Unit.Default);
         }
 
         /// <summary>
@@ -399,6 +420,35 @@ namespace HuliacDev.UI
             }
 
             return _sfxOutput;
+        }
+
+        /// <summary>
+        /// 이 매니저 밖에서 소리를 내는 재생기(MediaPlayer 등)가 카테고리 소리에 곱할 볼륨과 보낼 출력 장치를 받음.
+        /// gain은 카테고리 volume × masterVolume(Settings.json) × SetMasterVolume이고 음소거면 0. deviceId는 고른 장치의 ID이며 Windows 기본 장치면 null.
+        /// 없는 카테고리면 이름마다 한 번 경고를 남기고 Video 카테고리를 씀. 설정을 읽기 전에는 카테고리 볼륨 1·기본 장치이고, 읽은 뒤 OutputChanged로 알림.
+        /// </summary>
+        public void GetCategoryOutput(string category, out float gain, out string deviceId)
+        {
+            SoundOutput output = _videoOutput;
+            if (!string.IsNullOrEmpty(category) && !_outputs.TryGetValue(category, out output))
+            {
+                output = _videoOutput;
+                if (_isCategoryApplied && _warnedCategories.Add(category) && _logger != null)
+                {
+                    _logger.ZLogWarning($"[SoundManager] Unknown sound category {category}; played as Video. Add it to soundCategories in Settings.json.");
+                }
+            }
+
+            if (output == null)
+            {
+                // Awake 전이거나 중복으로 파괴될 인스턴스(소스를 만들지 않음): 카테고리 볼륨 1·기본 장치
+                gain = _isMuted ? 0f : _settingsMasterVolume * _masterVolume;
+                deviceId = null;
+                return;
+            }
+
+            gain = _isMuted ? 0f : output.Volume * _settingsMasterVolume * _masterVolume;
+            deviceId = output.DeviceId;
         }
 
         /// <summary>
@@ -814,6 +864,8 @@ namespace HuliacDev.UI
         private void OnDestroy()
         {
             SingletonGuard<SoundManager>.Release(_isOriginal);
+            _outputChanged.OnCompleted();
+            _outputChanged.Dispose();
             if (!_isOriginal) return;
 
             CancelFadeRoutine();
@@ -821,11 +873,13 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 카테고리 하나의 효과음 출력: 효과음 AudioSource와 카테고리 볼륨.
+        /// 카테고리 하나의 효과음 출력: 효과음 AudioSource, 카테고리 볼륨, 출력 장치.
         /// </summary>
         private sealed class SoundOutput
         {
             public readonly AudioSource Source;
+            // 고른 출력 장치의 ID. Windows 기본 장치면 null
+            public string DeviceId;
             public float Volume = 1.0f;
 
             /// <summary>

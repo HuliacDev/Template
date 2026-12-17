@@ -51,13 +51,13 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// 카테고리 목록은 BGM·SFX를 늘 앞에 두고(있으면 그 자리 그대로), 이름이 없거나 겹치는(대소문자 무시) 항목은 빼고 알려야 함.
+        /// 카테고리 목록은 BGM·SFX를 늘 앞에, Video를 SFX 바로 뒤에 두고(있으면 그 자리 그대로), 이름이 없거나 겹치는(대소문자 무시) 항목은 빼고 알려야 함.
         /// </summary>
         [Test]
-        public void 카테고리_목록은_BGM과_SFX를_늘_갖고_잘못된_항목은_뺀다()
+        public void 카테고리_목록은_BGM과_SFX와_Video를_늘_갖고_잘못된_항목은_뺀다()
         {
             SoundCategorySetting[] omitted = SoundCategorySetting.WithBuiltIns(null);
-            CollectionAssert.AreEqual(new[] { "BGM", "SFX" }, Names(omitted), "생략했을 때 BGM·SFX가 아님");
+            CollectionAssert.AreEqual(new[] { "BGM", "SFX", "Video" }, Names(omitted), "생략했을 때 BGM·SFX·Video가 아님");
 
             List<string> skipped = new List<string>();
             SoundCategorySetting[] configured =
@@ -70,7 +70,7 @@ namespace HuliacDev.Tests
             };
             SoundCategorySetting[] resolved = SoundCategorySetting.WithBuiltIns(configured, skipped);
 
-            CollectionAssert.AreEqual(new[] { "BGM", "Narration", "sfx" }, Names(resolved), "빠진 BGM만 앞에 더하고 나머지 순서를 지켜야 함");
+            CollectionAssert.AreEqual(new[] { "BGM", "Narration", "sfx", "Video" }, Names(resolved), "빠진 BGM을 앞에, Video를 SFX 뒤에 더하고 나머지 순서를 지켜야 함");
             Assert.AreEqual(0.3f, resolved[2].volume, "적어 둔 SFX 설정을 쓰지 않음");
             Assert.AreEqual(3, skipped.Count, "빈 항목·이름 없음·겹치는 이름을 알리지 않음");
             Assert.AreEqual(5, configured.Length, "넘긴 배열을 바꿈");

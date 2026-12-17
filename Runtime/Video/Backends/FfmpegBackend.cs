@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Cysharp.Threading.Tasks;
+using HuliacDev.UI;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -54,10 +55,14 @@ namespace HuliacDev.Video
         private AudioSource _audioSource;
         private GameObject _audioHost;
         private FfmpegAudioOutput _audioOutput;
+        // 소리를 고른 출력 장치로 보내는 필터(FfmpegAudioOutput 뒤에 붙임). 보내지 않으면 null
+        private AudioOutputRouter _audioRouter;
         private AudioClip _silence;
         // 사용자 AudioSource의 원래 클립(닫을 때 되돌림)
         private AudioClip _userClip;
         private MediaInfo _info;
+        // 소리를 보낼 출력 장치 ID. null이면 Unity 기본 출력
+        private string _audioDeviceId;
         // 재생 위치(초). 재생 중이면 매 프레임 늘어남
         private double _time;
         private double _duration;
@@ -321,6 +326,15 @@ namespace HuliacDev.Video
         {
             _isMuted = muted;
             ApplyGain();
+        }
+
+        /// <summary>
+        /// 소리를 보낼 출력 장치를 정함. 소리 출력을 이미 만들었으면 바로, 아니면 만들 때 적용함.
+        /// </summary>
+        public void SetAudioDevice(string deviceId)
+        {
+            _audioDeviceId = deviceId;
+            if (_hasAudio && _audioSource) _audioRouter = AudioOutputRouter.Apply(_audioRouter, _audioSource.gameObject, _audioDeviceId);
         }
 
         /// <summary>
@@ -707,6 +721,8 @@ namespace HuliacDev.Video
             _audioSource = source;
             _audioOutput = source.gameObject.AddComponent<FfmpegAudioOutput>();
             _audioOutput.MediaId = _id;
+            // 장치로 보내는 필터는 소리를 채우는 FfmpegAudioOutput 뒤에 있어야 하므로 그 뒤에 붙임.
+            if (_audioDeviceId != null) _audioRouter = AudioOutputRouter.Apply(null, source.gameObject, _audioDeviceId);
             // 필터가 불리도록 무음 클립을 반복 재생함. 길이는 1초.
             _silence = AudioClip.Create("MediaAudioSilence", sampleRate, channels, sampleRate, false);
             _silence.hideFlags = HideFlags.HideAndDontSave;
@@ -721,13 +737,14 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 붙인 필터와 무음 클립, 직접 만든 오브젝트를 지움. 사용자가 준 AudioSource는 멈추고 원래 클립·반복 설정을 되돌림.
+        /// 붙인 필터(소리, 장치 출력)와 무음 클립, 직접 만든 오브젝트를 지움. 사용자가 준 AudioSource는 멈추고 원래 클립·반복 설정을 되돌림.
         /// </summary>
         private void ReleaseAudioOutput()
         {
             if (_hasAudio) AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
             _hasAudio = false;
             if (_audioOutput) UnityEngine.Object.Destroy(_audioOutput);
+            AudioOutputRouter.Remove(_audioRouter);
             if (_audioSource && !_audioHost && _audioSource.clip == _silence)
             {
                 _audioSource.Stop();
@@ -738,6 +755,7 @@ namespace HuliacDev.Video
             if (_audioHost) UnityEngine.Object.Destroy(_audioHost);
             if (_silence) UnityEngine.Object.Destroy(_silence);
             _audioOutput = null;
+            _audioRouter = null;
             _audioSource = null;
             _audioHost = null;
             _silence = null;

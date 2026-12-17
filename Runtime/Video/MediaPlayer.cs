@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using HuliacDev.Data;
+using HuliacDev.UI;
 using Microsoft.Extensions.Logging;
 using R3;
 using UnityEngine;
@@ -17,6 +19,9 @@ namespace HuliacDev.Video
     /// <para>
     /// CurrentFrame·CurrentTime은 디코더 시계가 아니라 지금 Texture에 올라와 있는 그림 기준이고, 탐색도 그 그림이 올라온 때 끝난 것으로 봄.
     /// </para>
+    /// <para>
+    /// SoundManager가 있으면(주입받거나 Construct로 넘김) 소리가 SoundCategory 카테고리(기본 Video)의 볼륨과 출력 장치를 따름.
+    /// </para>
     /// </summary>
     public sealed class MediaPlayer : MonoBehaviour, IMediaBackendListener
     {
@@ -30,12 +35,19 @@ namespace HuliacDev.Video
         // Unity VideoPlayer 백엔드는 부하가 크면 텍스처 내용이 탐색 완료 알림보다 늦게 바뀌어, 프레임을 읽기 전에 이만큼 기다림(초).
         private const float UnityTextureCatchUpSeconds = 0.2f;
 
+        [Tooltip("소리 카테고리(Settings.json의 soundCategories). SoundManager가 있으면 이 카테고리의 볼륨과 출력 장치를 따름. 비우면 따르지 않음.")]
+        [SerializeField] private string soundCategory = SoundCategorySetting.Video;
+
         private readonly Subject<MediaEvent> _events = new Subject<MediaEvent>();
         private readonly ReactiveProperty<MediaState> _state = new ReactiveProperty<MediaState>(MediaState.Closed);
         private ILogger<MediaPlayer> _logger;
+        private SoundManager _soundManager;
+        private IDisposable _soundSubscription;
         private IMediaBackend _backend;
         private string _openedPath;
         private string _lastError;
+        // 소리를 보낼 출력 장치 ID(SoundManager 카테고리). null이면 Unity 기본 출력
+        private string _audioDeviceId;
         private double _measuredFrameRate;
         private double _statisticsWindowSeconds;
         // 외부 시계를 따라 탐색할 때 앞서 잡을 시간(초). 지난 동기화 탐색에 걸린 시간.
@@ -53,6 +65,8 @@ namespace HuliacDev.Video
         private int _closingVersion = -1;
         private float _playbackRate = 1f;
         private float _volume = 1f;
+        // SoundManager 카테고리 볼륨(음소거면 0). Volume에 곱해 백엔드에 넘김
+        private float _categoryGain = 1f;
         // 외부 시계를 따라가느라 백엔드에 넣은 배속
         private float _nudgedRate;
         private bool _isLooping;
@@ -68,12 +82,40 @@ namespace HuliacDev.Video
         private bool _isSyncSeeking;
 
         /// <summary>
-        /// VContainer 의존성 주입. 로거 할당. 주입 없이 만든 재생기도 로그 없이 동작함.
+        /// VContainer 의존성 주입. 로거와 씬에 있으면 SoundManager를 받음. 주입 없이 만든 재생기도 로그·카테고리 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MediaPlayer> logger)
+        public void Construct(ILogger<MediaPlayer> logger, IObjectResolver resolver)
+        {
+            Construct(logger, resolver.ResolveOrDefault<SoundManager>());
+        }
+
+        /// <summary>
+        /// 주입 없이 만든 재생기에 로거와 SoundManager를 넣음(없으면 생략. null 리터럴은 주입용 오버로드와 겹쳐 컴파일되지 않음). SoundManager를 넣으면 소리가 SoundCategory 카테고리를 따름.
+        /// </summary>
+        public void Construct(ILogger<MediaPlayer> logger, SoundManager soundManager = null)
         {
             _logger = logger;
+            if (_soundSubscription != null) _soundSubscription.Dispose();
+            _soundSubscription = null;
+            _soundManager = soundManager;
+            if (soundManager) _soundSubscription = soundManager.OutputChanged.Subscribe(this, static (_, player) => player.ApplySoundOutput());
+            ApplySoundOutput();
+        }
+
+        /// <summary>
+        /// 소리 카테고리(Settings.json의 soundCategories, 기본 Video). SoundManager가 있으면 이 카테고리의 볼륨(카테고리 volume × masterVolume ×
+        /// SoundManager.SetMasterVolume, 음소거)을 Volume에 곱하고, 고른 출력 장치로 소리를 보냄. 비우면 따르지 않음(볼륨 그대로, Unity 기본 출력).
+        /// 열린 영상에도 바로 적용됨. 다만 Unity VideoPlayer 백엔드는 카테고리 없이 연 영상의 출력 장치를 다음에 열 때부터 바꿈.
+        /// </summary>
+        public string SoundCategory
+        {
+            get => soundCategory;
+            set
+            {
+                soundCategory = value;
+                ApplySoundOutput();
+            }
         }
 
         /// <summary>
@@ -182,7 +224,7 @@ namespace HuliacDev.Video
         }
 
         /// <summary>
-        /// 음량 0~1.
+        /// 음량 0~1. SoundManager 카테고리를 따르면 카테고리 볼륨을 곱해 냄(이 값은 그대로).
         /// </summary>
         public float Volume
         {
@@ -190,7 +232,7 @@ namespace HuliacDev.Video
             set
             {
                 _volume = Mathf.Clamp01(value);
-                if (_backend != null) _backend.SetVolume(_volume);
+                if (_backend != null) _backend.SetVolume(_volume * _categoryGain);
             }
         }
 
@@ -242,8 +284,13 @@ namespace HuliacDev.Video
             _state.Value = MediaState.Opening;
             // Opening 상태 구독자가 닫거나 다른 영상을 열었으면 백엔드를 만들지 않음.
             if (version != _openVersion) return false;
+            ApplySoundOutput();
             _backend = CreateBackend(options.Backend);
             _backend.Open(fullPath, options);
+            // 열기 실패를 동기로 알렸을 때 구독자가 닫거나 다른 영상을 열었으면 이 열기는 그만둠.
+            if (version != _openVersion) return false;
+            _backend.SetVolume(_volume * _categoryGain);
+            _backend.SetAudioDevice(_audioDeviceId);
 
             bool isOpened = await WaitUntilPreparedAsync(version, options.OpenTimeoutSeconds, cancellationToken);
             if (version != _openVersion) return false;
@@ -671,6 +718,8 @@ namespace HuliacDev.Video
             if (_isDestroyed) return;
 
             _isDestroyed = true;
+            if (_soundSubscription != null) _soundSubscription.Dispose();
+            _soundSubscription = null;
             try
             {
                 Close();
@@ -821,7 +870,35 @@ namespace HuliacDev.Video
                 }
             }
 
-            return new UnityVideoBackend(transform, this);
+            // 카테고리를 따르면 출력 장치를 나중에(설정을 읽은 뒤) 바꿀 수 있게 AudioSource로 소리를 냄.
+            return new UnityVideoBackend(transform, this, IsSoundCategoryFollowed);
+        }
+
+        /// <summary>SoundManager가 있고 카테고리를 정해 소리가 카테고리를 따르는지.</summary>
+        private bool IsSoundCategoryFollowed => _soundManager && !string.IsNullOrEmpty(soundCategory);
+
+        /// <summary>
+        /// SoundManager 카테고리의 볼륨과 출력 장치를 다시 받아 열린 백엔드에 넘김. 카테고리를 따르지 않으면 볼륨 그대로·Unity 기본 출력.
+        /// 볼륨만 바뀐 알림(SetMasterVolume 등)에는 장치를 다시 넘기지 않음(장치 출력을 열지 못하는 환경에서 알림마다 다시 열지 않게).
+        /// </summary>
+        private void ApplySoundOutput()
+        {
+            // 켜진 적 없이 파괴된 재생기는 OnDestroy(DestroyCore)가 불리지 않으므로, 알림이 왔을 때 구독을 풂.
+            if (!this)
+            {
+                if (_soundSubscription != null) _soundSubscription.Dispose();
+                _soundSubscription = null;
+                return;
+            }
+
+            string previousDeviceId = _audioDeviceId;
+            _categoryGain = 1f;
+            _audioDeviceId = null;
+            if (IsSoundCategoryFollowed) _soundManager.GetCategoryOutput(soundCategory, out _categoryGain, out _audioDeviceId);
+            if (_backend == null) return;
+
+            _backend.SetVolume(_volume * _categoryGain);
+            if (!string.Equals(previousDeviceId, _audioDeviceId, StringComparison.OrdinalIgnoreCase)) _backend.SetAudioDevice(_audioDeviceId);
         }
 
         /// <summary>

@@ -21,6 +21,7 @@
   "soundCategories": [
     { "name": "BGM",       "volume": 0.8, "deviceId": "", "deviceName": "" },
     { "name": "SFX",       "volume": 1.0, "deviceId": "{0.0.0.00000000}.{…}", "deviceName": "Speakers (2- USB Audio Device)" },
+    { "name": "Video",     "volume": 1.0, "deviceId": "", "deviceName": "" },
     { "name": "Narration", "volume": 1.0, "deviceId": "", "deviceName": "" }
   ],
   "sounds": [
@@ -42,8 +43,8 @@
 - `autoRestart.enabled`가 `true`면 Windows 스탠드얼론 빌드에서 크래시·강제 종료·응답 없음·Alt+F4 뒤 앱을 다시 켭니다(Alt+F4 재시작은 `F` 키로 끔). 생략하면 꺼짐입니다. `hangRestartSeconds`(응답 없음 판정 시간)는 생략하면 30초, 0이면 응답 없음 감지를 끄고, 10초 미만은 10초로 올립니다. `restartDelaySeconds`는 0 이하(또는 생략)면 5초, 1초 미만은 1초로 올리고 600초보다 크면 600초로 줄입니다([자동 재시작](USAGE.md#자동-재시작-autorestartwatchdog-windows-전용) 참고).
 - `apiUrl`은 `ApiManagerBase`가 로그를 보낼 서버 주소입니다. `message=`까지 포함한 전체 주소를 적으면 로그 내용을 뒤에 이어 붙여 GET으로 보냅니다. 생략하면 보내지 않습니다. 옵션 패널 Settings 탭의 글자 칸으로도 바꿀 수 있습니다.
 - `fonts`·`sounds`를 생략하면 등록되는 폰트·사운드가 없습니다. `sounds[].volume`을 생략하면 1.0입니다.
-- 소리 볼륨은 세 단계로 곱합니다: `sounds[].volume`(소리끼리의 균형) × 카테고리 `volume` × `masterVolume`(전체). 소리가 많을 때 전체나 BGM·효과음만 키우고 줄이려면 소리마다 고치지 말고 `masterVolume` 이나 카테고리 `volume` 을 고칩니다. 모두 0~1이고 생략하면 1.0입니다. 프로젝트 코드가 `SoundManager.SetMasterVolume`·`SetBGMVolume`·`SetSFXVolume` 으로 정한 값은 여기에 한 번 더 곱합니다.
-- `soundCategories` 는 소리를 역할(BGM, SFX, 나레이션 등)로 묶어 카테고리마다 볼륨과 **출력 장치(스피커·사운드 카드)** 를 정합니다. `BGM`·`SFX` 는 늘 있으며 생략하면 볼륨 1·Windows 기본 장치로 더해집니다. 이름은 대소문자를 가리지 않고, 이름이 없거나 겹치는 항목은 경고를 남기고 뺍니다. `PlayBGM` 은 늘 BGM 카테고리, `PlaySFX` 는 `sounds[].category`(비우면 SFX, 없는 이름이면 경고 후 SFX) 카테고리로 틉니다.
+- 소리 볼륨은 세 단계로 곱합니다: `sounds[].volume`(소리끼리의 균형) × 카테고리 `volume` × `masterVolume`(전체). 소리가 많을 때 전체나 BGM·효과음·영상만 키우고 줄이려면 소리마다 고치지 말고 `masterVolume` 이나 카테고리 `volume` 을 고칩니다. 모두 0~1이고 생략하면 1.0입니다. 프로젝트 코드가 `SoundManager.SetMasterVolume`·`SetBGMVolume`·`SetSFXVolume` 으로 정한 값은 여기에 한 번 더 곱합니다.
+- `soundCategories` 는 소리를 역할(BGM, SFX, 영상, 나레이션 등)로 묶어 카테고리마다 볼륨과 **출력 장치(스피커·사운드 카드)** 를 정합니다. `BGM`·`SFX`·`Video` 는 늘 있으며 생략하면 볼륨 1·Windows 기본 장치로 더해집니다. 이름은 대소문자를 가리지 않고, 이름이 없거나 겹치는 항목은 경고를 남기고 뺍니다. `PlayBGM` 은 늘 BGM 카테고리, `PlaySFX` 는 `sounds[].category`(비우면 SFX, 없는 이름이면 경고 후 SFX) 카테고리로 틉니다. 영상 재생기(`MediaPlayer`·`MediaPlaylist`)는 씬에 `SoundManager` 가 있으면 `SoundCategory`(기본 `Video`, 없는 이름이면 경고 후 Video) 카테고리의 볼륨과 출력 장치를 따릅니다(`sounds[].volume` 대신 재생기의 `Volume` 을 곱함).
 - 출력 장치는 옵션 패널 Sound 서브 탭에서 연결된 장치 목록 중에 고르면 `deviceId`(Windows 장치 ID)와 `deviceName` 이 적힙니다. 둘 다 비우면 Windows 기본 장치입니다. 앱을 켤 때 `deviceId` 장치가 없으면 이름이 같은 장치를 쓰고(USB 장치를 다른 단자에 꽂으면 ID가 바뀔 수 있음), 그것도 없으면 경고를 남기고 그 장치가 연결될 때까지 그 카테고리 소리를 내지 않습니다(다른 스피커로 새지 않게). 켜진 뒤 장치를 뽑았다 같은 단자에 다시 꽂으면 이어서 나고, 다른 단자에 꽂아 ID가 바뀌었으면 앱을 다시 켜야 이름으로 다시 찾습니다. `deviceId` 없이 `deviceName` 만 적었는데 그 장치가 없으면 기본 장치로 냅니다. 장치 고르기는 Windows(스탠드얼론·Editor)에서만 되며, 기본 장치가 아닌 장치로 내는 소리는 버퍼를 거쳐 수십 ms 늦게 들립니다.
 - `fonts[].address`는 **Addressables 주소**이고, `sounds[].clipPath`는 **StreamingAssets 기준 상대 경로**입니다.
 - `fonts[].key`는 자유롭게 명명할 수 있으며 `TextSetting.fontName`에서 이 키로 참조합니다.

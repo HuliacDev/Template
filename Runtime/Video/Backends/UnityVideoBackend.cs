@@ -1,3 +1,4 @@
+using HuliacDev.UI;
 using UnityEngine;
 using UnityEngine.Video;
 
@@ -32,6 +33,10 @@ namespace HuliacDev.Video
         private readonly VideoPlayer.ErrorEventHandler _onError;
         private readonly VideoPlayer.FrameReadyEventHandler _onFrameReady;
         private AudioSource _audioSource;
+        // 소리를 고른 출력 장치로 보내는 필터. 보내지 않으면 null
+        private AudioOutputRouter _audioRouter;
+        // 소리를 보낼 출력 장치 ID. null이면 Unity 기본 출력
+        private string _audioDeviceId;
         private MediaInfo _info;
         // 텍스처에 실제로 올라온 마지막 프레임 번호(frameReady). VideoPlayer.frame은 탐색 목표로 먼저 바뀌므로 쓰지 않음.
         private long _readyFrame = -1;
@@ -63,13 +68,17 @@ namespace HuliacDev.Video
         private bool _hasFailed;
         private bool _isMuted;
         private bool _isDisposed;
+        // AudioSource를 받지 않아도 VideoPlayer 오브젝트의 AudioSource로 소리를 낼지(나중에 출력 장치를 바꿀 수 있게)
+        private readonly bool _isAudioSourceOutput;
 
         /// <summary>
-        /// parent 아래에 VideoPlayer를 가진 자식 오브젝트를 만들고 이벤트를 연결함.
+        /// parent 아래에 VideoPlayer를 가진 자식 오브젝트를 만들고 이벤트를 연결함. audioSourceOutput이면 AudioSource를 받지 않아도
+        /// 직접 출력(Direct) 대신 VideoPlayer 오브젝트에 만든 AudioSource로 소리를 내어 SetAudioDevice로 출력 장치를 바꿀 수 있게 함.
         /// </summary>
-        public UnityVideoBackend(Transform parent, IMediaBackendListener listener)
+        public UnityVideoBackend(Transform parent, IMediaBackendListener listener, bool audioSourceOutput = false)
         {
             _listener = listener;
+            _isAudioSourceOutput = audioSourceOutput;
             _host = new GameObject(HostObjectName);
             _host.transform.SetParent(parent, false);
             _player = _host.AddComponent<VideoPlayer>();
@@ -129,7 +138,16 @@ namespace HuliacDev.Video
             _volume = Mathf.Clamp01(options.Volume);
             _isMuted = options.Muted;
             _audioSource = options.AudioSource;
+            if (!_audioSource && _isAudioSourceOutput)
+            {
+                _audioSource = _host.AddComponent<AudioSource>();
+                _audioSource.playOnAwake = false;
+                _audioSource.spatialBlend = 0f;
+                _audioSource.priority = 0;
+            }
+
             ConfigureAudio();
+            if (_audioSource) _audioRouter = AudioOutputRouter.Apply(_audioRouter, _audioSource.gameObject, _audioDeviceId);
             _player.Prepare();
         }
 
@@ -297,6 +315,9 @@ namespace HuliacDev.Video
 
             _isDisposed = true;
             _isPrepared = false;
+            // 받은 AudioSource에 붙인 필터는 떼고(VideoPlayer 오브젝트가 먼저 지워졌어도), 직접 만든 AudioSource는 VideoPlayer 오브젝트와 함께 지움.
+            AudioOutputRouter.Remove(_audioRouter);
+            _audioRouter = null;
             if (!_player) return;
 
             _player.prepareCompleted -= _onPrepared;
@@ -369,6 +390,17 @@ namespace HuliacDev.Video
 
             _isSeekCompleted = true;
             _seekSettleSeconds = SeekFallbackSeconds;
+        }
+
+        /// <summary>
+        /// 소리를 보낼 출력 장치를 정함. AudioSource로 소리를 내지 않으면(Direct 출력) 무시함.
+        /// </summary>
+        public void SetAudioDevice(string deviceId)
+        {
+            _audioDeviceId = deviceId;
+            if (_isDisposed || !_audioSource) return;
+
+            _audioRouter = AudioOutputRouter.Apply(_audioRouter, _audioSource.gameObject, _audioDeviceId);
         }
 
         /// <summary>

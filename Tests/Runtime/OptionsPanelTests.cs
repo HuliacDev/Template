@@ -1111,6 +1111,7 @@ namespace HuliacDev.Tests
 
             Assert.AreEqual(0.5f, FindControlInRow<Slider>("masterVolume").value, 0.001f, "전체 볼륨 파일 값이 보이지 않음");
             Assert.AreEqual(1f, FindControlInRow<Slider>("soundCategories[BGM].volume").value, 0.001f, "빠진 BGM 카테고리를 보이지 않음");
+            Assert.AreEqual(1f, FindControlInRow<Slider>("soundCategories[Video].volume").value, 0.001f, "빠진 Video 카테고리를 보이지 않음");
             Assert.AreEqual(0.4f, FindControlInRow<Slider>("soundCategories[SFX].volume").value, 0.001f, "카테고리 볼륨 파일 값이 보이지 않음");
             Assert.AreEqual("Default device", FindChoiceText("soundCategories[BGM].device").text);
             Text sfxDevice = FindChoiceText("soundCategories[SFX].device");
@@ -1135,8 +1136,9 @@ namespace HuliacDev.Tests
 
             Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
             Assert.AreEqual(0.8f, saved.masterVolume, 0.001f);
-            Assert.AreEqual(2, saved.soundCategories.Length);
+            Assert.AreEqual(3, saved.soundCategories.Length);
             Assert.AreEqual("BGM", saved.soundCategories[0].name);
+            Assert.AreEqual("Video", saved.soundCategories[2].name);
             Assert.AreEqual(0.6f, saved.soundCategories[0].volume, 0.001f);
             Assert.AreEqual(0.4f, saved.soundCategories[1].volume, 0.001f);
             Assert.AreEqual(missingId, saved.soundCategories[1].deviceId);

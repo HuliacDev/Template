@@ -4,6 +4,21 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-17 12:00] Claude → agy·서브에이전트 · 영상 소리 카테고리 (feat/video-sound-category)
+- 요청: 영상(MediaPlayer) 소리도 소리 카테고리에 넣기(전체 볼륨·출력 장치를 따르게).
+- 변경: 기본 `Video` 카테고리(SFX 뒤). `SoundManager.GetCategoryOutput`(카테고리 volume × masterVolume × SetMasterVolume, 음소거 0, 없는 이름은 Video)·`OutputChanged`. `MediaPlayer`·`MediaPlaylist` 에 `SoundCategory`(기본 Video)와 `Construct(…, soundManager)` 오버로드([Inject]는 IObjectResolver). 백엔드 `SetAudioDevice`: FFmpeg는 `FfmpegAudioOutput` 뒤에 `AudioOutputRouter`, Unity는 카테고리를 따를 때 Direct 대신 VideoPlayer 자식 오브젝트의 AudioSource. 라우터 `Apply`·`Remove`(Stop 후 Destroy).
+- Claude 확인(`file:` 로 연결한 검증 프로젝트 batchmode PlayMode):
+  - 전체 381건 중 379 통과, 2건 의도한 건너뜀(리뷰 반영 뒤). 마지막 두 수정(테스트 단언 1줄, Remove) 뒤 관련 24건 통과. 새 테스트 5건, 기존 2건 수정
+  - Unity VideoPlayer의 AudioSource 출력도 OnAudioFilterRead를 거침을 테스트로 확인(카테고리 볼륨·장치 필터 모두 Unity 백엔드에도 적용됨)
+  - 앞선 작업의 실기: 노트북 스피커와 블루투스 이어폰으로 두 장치 동시 출력, 블루투스 끊김 뒤 자동 복구, 5분 동안 시계 차이 보정, 검증 프로젝트의 옵션 패널에서 카테고리마다 장치를 골라 나눠 나는 것을 들어서 확인함
+- agy(neon-high SoundManager, neon-xhigh MediaPlayer·백엔드, 재확인 neon-high) / 서브에이전트(같은 세 묶음 교차 + 테스트 + 문서, 재확인 1회):
+  - SoundManager: agy 낮음 2(Awake 전 출력 없을 때 음소거·전체 볼륨 무시, 장치 null로 뗄 때 프레임 끝까지 옛 장치로 보냄) → 고침. 서브에이전트 낮음 1(출력을 못 여는 환경에서 볼륨 알림마다 다시 열고 로그 없음) → 장치가 바뀔 때만 다시 넘김
+  - MediaPlayer: 서브에이전트·agy 중간 1(켜진 적 없이 파괴된 재생기는 OnDestroy가 없어 SoundManager 구독이 남음) → 알림 때 `!this` 면 풂, 테스트 추가. agy 1(Open이 동기 오류를 알리는 중 구독자가 닫으면 NullReferenceException) → Open 직후 버전 검사. agy 1(`Construct(logger, null)` 리터럴은 오버로드가 겹쳐 CS0121) → 주석에 생략하라고 적음
+  - 백엔드: 서브에이전트 낮음 1(VideoPlayer 오브젝트가 먼저 지워지면 사용자 AudioSource의 라우터가 남음) → 조기 반환 앞에서 뗌. agy 1(켜진 적 없는 오브젝트의 라우터는 OnDestroy가 없어 네이티브 출력·이벤트가 남음) → `Remove` 가 Stop으로 닫음, 재확인에서 이미 파괴된 필터도 닫게 고침
+  - 테스트: 낮음 2(장치 테스트 프레임 수는 무음으로도 참, 볼륨 테스트는 기본 장치로 소리가 남) → 메시지·주석을 실제 범위로. 재확인 낮음 1(구독 풀기 테스트가 OnDestroy가 불리지 않는 전제를 확인하지 않음) → 단언 추가
+  - 문서: 낮음 6(재생 목록 Construct 시그니처, AudioSource 위치, AudioListener 필요, 테스트 클래스, 문장) → 고침
+- 남은 것: 장치로 보낸 영상 소리는 라우터 버퍼만큼(수십 ms) 늦고 FFmpeg 백엔드의 그림 대기에 넣지 않음. 출력을 열지 못하면 장치가 바뀌거나 다시 열 때까지 기본 장치로 남음(로그 없음). 전시 PC 사운드 카드로 영상 소리를 나눠 내는 실기는 하지 않음.
+
 ### [2026-12-17 10:20] Claude → agy·서브에이전트 · 소리 카테고리·출력 장치, Settings 서브 탭 (feat/sound-output-categories)
 - 요청: 소리가 많아 볼륨을 하나씩 맞추기 번거로움(일괄 조절), 사운드와 나머지 Settings를 역할별 서브 탭으로, BGM·효과음 등 카테고리마다 연결된 스피커(사운드 카드)를 골라 내보내기.
 - 변경: `masterVolume`·`soundCategories`(볼륨·`deviceId`·`deviceName`)·`sounds[].category`. 장치로 보내기는 새 네이티브 `HuliacAudio.dll`(WASAPI 공유 모드, 링 버퍼, 1초마다 다시 열기, 시계 차이는 한 프레임 버리기·되풀이, Unity 형식 거절 시 믹스 형식 폴백)과 AudioSource 필터 `AudioOutputRouter`. `SoundManager` 소스는 자식 오브젝트로. 옵션 패널 Settings 탭을 General·Window·Auto restart·Sound·Server·Fonts·Project 서브 탭으로 나누고 Sound에 장치 고르기(`AddChoice`)·시험음.
