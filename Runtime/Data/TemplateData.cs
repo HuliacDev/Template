@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace HuliacDev.Data
@@ -112,6 +113,89 @@ namespace HuliacDev.Data
         public string key;
         public string clipPath;
         public float volume = 1.0f;
+
+        /// <summary>
+        /// PlaySFX로 틀 때 쓰는 카테고리 이름(soundCategories[].name, 대소문자 무시). 카테고리가 출력 장치와 카테고리 볼륨을 정함.
+        /// 비우면 SFX이며, 없는 이름이면 경고를 남기고 SFX로 틂. PlayBGM은 이 값과 상관없이 늘 BGM 카테고리로 틂.
+        /// </summary>
+        public string category;
+    }
+
+    /// <summary>
+    /// 소리 카테고리(BGM, SFX, 프로젝트가 더한 나레이션 등). 카테고리마다 볼륨과 출력 장치(스피커·사운드 카드)를 정함.
+    /// BGM과 SFX는 늘 있으며, Settings.json에서 빼면 볼륨 1·기본 장치로 더해짐.
+    /// </summary>
+    [Serializable]
+    public class SoundCategorySetting
+    {
+        /// <summary>PlayBGM이 쓰는 카테고리 이름.</summary>
+        public const string Bgm = "BGM";
+
+        /// <summary>카테고리를 정하지 않은 PlaySFX가 쓰는 카테고리 이름.</summary>
+        public const string Sfx = "SFX";
+
+        /// <summary>카테고리 이름. sounds[].category에서 이 이름을 씀(대소문자 무시).</summary>
+        public string name;
+
+        /// <summary>이 카테고리 소리 전체에 곱하는 볼륨(0~1). 생략하면 1.</summary>
+        public float volume = 1.0f;
+
+        /// <summary>
+        /// 출력 장치의 Windows ID(옵션 패널 Sound 서브 탭에서 고르면 적힘). deviceName과 함께 비우면 Windows 기본 장치로 냄.
+        /// 앱을 켤 때 이 장치가 없으면 deviceName이 같은 장치를 쓰고(USB 장치를 다른 단자에 꽂으면 ID가 바뀔 수 있음),
+        /// 그것도 없으면 경고를 남기고 이 장치가 연결될 때까지 이 카테고리 소리를 내지 않음(다른 스피커로 새지 않게).
+        /// 앱이 켜진 뒤 장치를 뽑았다 다시 꽂으면 이어서 냄.
+        /// </summary>
+        public string deviceId;
+
+        /// <summary>
+        /// 출력 장치 이름. 사람이 알아보는 데 쓰고, deviceId가 없거나 그 장치가 없을 때 같은 이름의 장치를 찾는 데 씀.
+        /// deviceId 없이 이름만 적었는데 그 이름의 장치가 없으면 경고를 남기고 Windows 기본 장치로 냄.
+        /// </summary>
+        public string deviceName;
+
+        /// <summary>Windows 기본 장치가 아닌 장치를 골랐는지.</summary>
+        public bool HasDevice => !string.IsNullOrEmpty(deviceId) || !string.IsNullOrEmpty(deviceName);
+
+        /// <summary>
+        /// 이름이 없거나 겹치는 카테고리를 빼고(앞의 것을 씀), BGM·SFX가 없으면 맨 앞에 더한 새 배열을 돌려줌.
+        /// 빠진 항목은 skipped에 담아 부르는 쪽이 경고를 남기게 함. configured 배열 자체는 바꾸지 않음.
+        /// </summary>
+        public static SoundCategorySetting[] WithBuiltIns(SoundCategorySetting[] configured, List<string> skipped = null)
+        {
+            List<SoundCategorySetting> result = new List<SoundCategorySetting>();
+            if (configured != null)
+            {
+                for (int i = 0; i < configured.Length; i++)
+                {
+                    SoundCategorySetting category = configured[i];
+                    if (category == null || string.IsNullOrEmpty(category.name) || IndexOf(result, category.name) >= 0)
+                    {
+                        if (skipped != null) skipped.Add(category == null ? null : category.name);
+                        continue;
+                    }
+
+                    result.Add(category);
+                }
+            }
+
+            if (IndexOf(result, Sfx) < 0) result.Insert(0, new SoundCategorySetting { name = Sfx });
+            if (IndexOf(result, Bgm) < 0) result.Insert(0, new SoundCategorySetting { name = Bgm });
+            return result.ToArray();
+        }
+
+        /// <summary>
+        /// 이름이 같은(대소문자 무시) 카테고리의 번호. 없으면 -1.
+        /// </summary>
+        private static int IndexOf(List<SoundCategorySetting> categories, string name)
+        {
+            for (int i = 0; i < categories.Count; i++)
+            {
+                if (string.Equals(categories[i].name, name, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+
+            return -1;
+        }
     }
 
     [Serializable]
@@ -131,6 +215,18 @@ namespace HuliacDev.Data
         public int targetFrameRate;
 
         public FontSetting[] fonts;
+
+        /// <summary>
+        /// 모든 소리에 곱하는 전체 볼륨(0~1). 생략하면 1. 소리 하나의 최종 볼륨은 sounds[].volume × 카테고리 volume × masterVolume이며,
+        /// 여기에 프로젝트가 SoundManager.SetMasterVolume 등으로 정한 값을 한 번 더 곱함.
+        /// </summary>
+        public float masterVolume = 1.0f;
+
+        /// <summary>
+        /// 소리 카테고리별 볼륨과 출력 장치. 생략하면 BGM·SFX 둘이 볼륨 1·Windows 기본 장치로 쓰임.
+        /// </summary>
+        public SoundCategorySetting[] soundCategories;
+
         public SoundSetting[] sounds;
 
         /// <summary>

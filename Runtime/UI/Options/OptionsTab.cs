@@ -33,6 +33,10 @@ namespace HuliacDev.UI
         private const float PreviewLabelHeight = 32f;
         private const float PreviewMinHeight = 60f;
         private const string NoImageText = "(no image)";
+        private const string NoChoiceText = "(none)";
+        private const float ChoiceButtonWidth = 56f;
+        // 고르는 항목은 값 칸이 버튼 사이라 이름 칸을 넓혀도 장치 이름이 들어감. 키 경로 이름이 접히지 않게 넓힘
+        private const float ChoiceLabelWidth = 440f;
         private const char SecretChar = '●';
         /// <summary>슬라이더와 소수 간격 증감 항목이 보여 주고 setter에 넘기는 소수 자릿수. 형식 문자열과 반올림이 함께 씀.</summary>
         private const int ShownDecimals = 2;
@@ -43,6 +47,8 @@ namespace HuliacDev.UI
         private readonly Transform _content;
         private readonly Microsoft.Extensions.Logging.ILogger _logger;
         private readonly ScrollRect _pageScrollRect;
+        /// <summary>이 탭이 서브 탭이면 그 탭. 첫 항목이 생길 때 숨겨 둔 서브 탭 버튼을 보이게 하는 데 씀.</summary>
+        private OptionsTab _parentTab;
         private List<SubTabEntry> _subTabs;
         private RectTransform _subTabBar;
         private RectTransform _subPages;
@@ -72,6 +78,14 @@ namespace HuliacDev.UI
         /// </summary>
         public OptionsTab AddSubTab(string title)
         {
+            return AddSubTab(title, SubTabButtonWidth);
+        }
+
+        /// <summary>
+        /// 버튼 너비를 정해 서브 탭을 더함. Settings 탭이 서브 탭 버튼을 한 줄에 모두 보이려고 좁게 만드는 데 씀.
+        /// </summary>
+        internal OptionsTab AddSubTab(string title, float buttonWidth)
+        {
             if (string.IsNullOrEmpty(title)) throw new ArgumentException("title must not be empty.", nameof(title));
             if (!_pageScrollRect)
             {
@@ -85,7 +99,7 @@ namespace HuliacDev.UI
 
             int index = _subTabs.Count;
             Button button = OptionsUi.CreateButton("SubTab", _subTabBar, title, SubTabFontSize, () => SelectSubTab(index));
-            OptionsUi.AddLayout((RectTransform)button.transform, SubTabButtonWidth, SubTabButtonHeight);
+            OptionsUi.AddLayout((RectTransform)button.transform, buttonWidth, SubTabButtonHeight);
 
             RectTransform page = OptionsUi.CreateRect(title, _subPages);
             OptionsUi.AddVerticalLayout(page, 0, 8f);
@@ -96,6 +110,7 @@ namespace HuliacDev.UI
             buttonImage.color = isActive ? OptionsUi.ActiveTabColor : OptionsUi.ButtonColor;
 
             OptionsTab subTab = new OptionsTab(title, page, _logger);
+            subTab._parentTab = this;
             _subTabs.Add(new SubTabEntry(subTab, page.gameObject, buttonImage));
             return subTab;
         }
@@ -162,6 +177,42 @@ namespace HuliacDev.UI
             item.SetValueField(field);
             Button plus = OptionsUi.CreateButton("Plus", control, "+", 30, item.Increase);
             OptionsUi.AddLayout((RectTransform)plus.transform, 56f, 44f);
+            AddItem(item);
+        }
+
+        /// <summary>
+        /// 정해진 목록에서 하나를 고르는 항목을 더함(출력 장치, 모드 이름처럼 글자로 된 몇 가지 중 하나). 고른 글자 양옆의 &lt; &gt; 버튼으로
+        /// 앞뒤 항목으로 넘기며, 끝에서 넘기면 반대쪽 끝으로 돌아감. getter·setter는 options의 번호(0부터)를 주고받음.
+        /// getter가 범위 밖 번호를 주면 (none)으로 보이고, 그때 &gt;는 첫 항목, &lt;는 마지막 항목을 고름. options는 만들 때 복사해 둠.
+        /// </summary>
+        public void AddChoice(string label, IReadOnlyList<string> options, Func<int> getter, Action<int> setter)
+        {
+            ThrowIfNull(options, nameof(options));
+            ThrowIfNull(getter, nameof(getter));
+            ThrowIfNull(setter, nameof(setter));
+            if (options.Count == 0) throw new ArgumentException("options must not be empty.", nameof(options));
+
+            string[] copied = new string[options.Count];
+            for (int i = 0; i < copied.Length; i++) copied[i] = options[i];
+
+            RectTransform rowRect = CreateLabeledRow(label, OptionsUi.RowHeight, false, ChoiceLabelWidth);
+            ChoiceItem item = new ChoiceItem(rowRect.gameObject, copied, getter, setter);
+            Button previous = OptionsUi.CreateButton("Previous", rowRect, "<", OptionsUi.LabelFontSize, () => item.Step(-1));
+            OptionsUi.AddLayout((RectTransform)previous.transform, ChoiceButtonWidth, 44f);
+
+            RectTransform valueRect = OptionsUi.CreateRect("Value", rowRect);
+            OptionsUi.AddLayout(valueRect, 0f, 44f, 1f);
+            OptionsUi.AddImage(valueRect, OptionsUi.FieldColor, false);
+            RectTransform textRect = OptionsUi.CreateRect("Text", valueRect);
+            OptionsUi.Stretch(textRect, 8f);
+            Text valueText = OptionsUi.AddText(textRect, string.Empty, TextValueFontSize, TextAnchor.MiddleCenter, OptionsUi.TextColor);
+            valueText.resizeTextForBestFit = true;
+            valueText.resizeTextMinSize = TextValueMinFontSize;
+            valueText.resizeTextMaxSize = TextValueFontSize;
+            item.SetValueText(valueText);
+
+            Button next = OptionsUi.CreateButton("Next", rowRect, ">", OptionsUi.LabelFontSize, () => item.Step(1));
+            OptionsUi.AddLayout((RectTransform)next.transform, ChoiceButtonWidth, 44f);
             AddItem(item);
         }
 
@@ -342,6 +393,31 @@ namespace HuliacDev.UI
             }
         }
 
+        /// <summary>이 탭에 직접 더한 항목이 있는지. 서브 탭 항목은 세지 않음.</summary>
+        internal bool HasItems => _items.Count > 0;
+
+        /// <summary>
+        /// subTab의 서브 탭 버튼을 보이거나 숨김. 항목이 없는 서브 탭(Settings 탭의 Project)을 숨기는 데 씀.
+        /// 숨기는 서브 탭이 골라져 있으면 첫 서브 탭을 고름.
+        /// </summary>
+        internal void SetSubTabVisible(OptionsTab subTab, bool isVisible)
+        {
+            if (_subTabs == null) return;
+
+            for (int i = 0; i < _subTabs.Count; i++)
+            {
+                if (_subTabs[i].Tab != subTab) continue;
+
+                _subTabs[i].ButtonImage.gameObject.SetActive(isVisible);
+                if (!isVisible && i == _activeSubTabIndex && _subTabs.Count > 1)
+                {
+                    SelectSubTab(0);
+                }
+
+                return;
+            }
+        }
+
         /// <summary>
         /// 패널이 이 탭을 골랐는지 알림. 고른 탭의 서브 탭 줄만 보이게 함.
         /// </summary>
@@ -400,6 +476,12 @@ namespace HuliacDev.UI
         {
             _items.Add(item);
 
+            // 숨겨 둔 서브 탭(항목이 없던 Settings 탭의 Project)에 패널이 열린 동안 첫 항목을 더해도 바로 버튼이 보이게 함.
+            if (_items.Count == 1 && _parentTab != null)
+            {
+                _parentTab.SetSubTabVisible(this, true);
+            }
+
             if (_subPages)
             {
                 _subPages.SetAsLastSibling();
@@ -446,7 +528,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 왼쪽에 고정 너비 항목 이름을 두고 오른쪽을 남은 너비로 쓰는 줄을 만듦(입력 칸이 넓게 보이도록). isTall이면 이름을 위쪽에 붙임.
         /// </summary>
-        private RectTransform CreateLabeledRow(string label, float height, bool isTall)
+        private RectTransform CreateLabeledRow(string label, float height, bool isTall, float labelWidth = TextLabelWidth)
         {
             TextAnchor alignment = isTall ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
             RectTransform rowRect = OptionsUi.CreateRect("Row", _content);
@@ -454,7 +536,7 @@ namespace HuliacDev.UI
             OptionsUi.AddHorizontalLayout(rowRect, 12f, alignment);
 
             RectTransform labelRect = OptionsUi.CreateRect("Label", rowRect);
-            OptionsUi.AddLayout(labelRect, TextLabelWidth, isTall ? OptionsUi.RowHeight : height);
+            OptionsUi.AddLayout(labelRect, labelWidth, isTall ? OptionsUi.RowHeight : height);
             OptionsUi.AddText(labelRect, label, OptionsUi.LabelFontSize, TextAnchor.MiddleLeft, OptionsUi.TextColor);
             return rowRect;
         }
@@ -712,6 +794,61 @@ namespace HuliacDev.UI
                 _valueField.SetTextWithoutNotify(_getter().ToString(_format, CultureInfo.InvariantCulture));
                 // 칸의 글자 수 제한으로 잘릴 수 있어, 넣은 글자가 아니라 칸에 남은 글자를 기억함.
                 _shownText = _valueField.text;
+            }
+        }
+
+        /// <summary>
+        /// 목록에서 하나를 고르는 항목.
+        /// </summary>
+        private sealed class ChoiceItem : OptionItem
+        {
+            private readonly string[] _options;
+            private readonly Func<int> _getter;
+            private readonly Action<int> _setter;
+            private Text _valueText;
+
+            /// <summary>
+            /// 줄, 고를 목록, getter·setter로 구성함. 값 글자는 버튼 사이에 만든 뒤 SetValueText로 넘김.
+            /// </summary>
+            public ChoiceItem(GameObject row, string[] options, Func<int> getter, Action<int> setter) : base(row)
+            {
+                _options = options;
+                _getter = getter;
+                _setter = setter;
+            }
+
+            /// <summary>
+            /// 고른 항목을 보일 글자를 정함.
+            /// </summary>
+            public void SetValueText(Text valueText)
+            {
+                _valueText = valueText;
+            }
+
+            /// <summary>
+            /// 지금 번호에서 delta(1 또는 -1)만큼 넘긴 항목을 고르고 다시 그림. 끝을 넘으면 반대쪽 끝으로 돌아감.
+            /// </summary>
+            public void Step(int delta)
+            {
+                int count = _options.Length;
+                int index = _getter();
+                index = index < 0 || index >= count
+                    ? (delta > 0 ? 0 : count - 1)
+                    : ((index + delta) % count + count) % count;
+
+                _setter(index);
+                Refresh();
+            }
+
+            /// <summary>
+            /// getter 번호의 항목을 보임. 범위 밖이면 (none)을 보임.
+            /// </summary>
+            public override void Refresh()
+            {
+                if (!_valueText) return;
+
+                int index = _getter();
+                _valueText.text = index >= 0 && index < _options.Length ? _options[index] : NoChoiceText;
             }
         }
 

@@ -18,12 +18,13 @@ namespace HuliacDev.UI
     /// <summary>
     /// 운영자가 ToggleOptions 키(기본 O)로 여는 옵션 패널. SystemCanvas 아래에 코드로 만들어짐.
     /// <para>
-    /// 기본 Settings 탭은 열 때마다 Settings.json을 새로 읽어 값을 보여 주고, Save and restart를 누르면 파일에 저장한 뒤
+    /// 기본 Settings 탭은 역할별 서브 탭(General, Window, Auto restart, Sound, Server, Fonts)으로 나뉨.
+    /// 열 때마다 Settings.json을 새로 읽어 값을 보여 주고, Save and restart를 누르면 파일에 저장한 뒤
     /// AutoRestartWatchdog.TryRequestRestart로 앱을 다시 켬. 설정을 읽는 매니저들이 시작할 때 한 번만 읽으므로 다시 켜야 모든 값이 적용됨.
     /// 감시가 꺼져 있거나 에디터면 다시 켜지 않고 다시 켜 달라는 안내만 보여 줌.
     /// </para>
     /// <para>
-    /// 프로젝트는 GameManagerBase.ConfigureOptions를 override해 AddTab으로 탭을 더하거나 SettingsTab에 항목을 더함.
+    /// 프로젝트는 GameManagerBase.ConfigureOptions를 override해 AddTab으로 탭을 더하거나 SettingsTab(Settings 탭의 Project 서브 탭)에 항목을 더함.
     /// 항목이 많은 탭은 OptionsTab.AddSubTab으로 서브 탭을 나누고, 탭이 많아 탭 줄을 넘으면 줄을 좌우로 끌거나 휠을 굴려 넘김.
     /// 프로젝트 항목은 setter가 바로 적용·저장을 맡으며 Settings.json 저장에 포함되지 않음.
     /// </para>
@@ -32,6 +33,12 @@ namespace HuliacDev.UI
     {
         /// <summary>기본 탭 이름.</summary>
         public const string SettingsTabTitle = "Settings";
+
+        /// <summary>Settings 탭에서 SettingsTab(프로젝트 항목)을 담는 서브 탭 이름. 항목을 더해야 버튼이 보임.</summary>
+        public const string ProjectSubTabTitle = "Project";
+
+        // Settings 탭의 Settings.json 서브 탭. 순서대로 버튼이 놓이며 SettingsFileSection 값과 번호를 맞춤
+        private static readonly string[] SettingsFileSubTabTitles = { "General", "Window", "Auto restart", "Sound", "Server", "Fonts" };
 
         /// <summary>저장 뒤 재시작을 요청할 때 남기는 사유. ApiManagerBase 종료 로그에 "end (options saved)"로 남음.</summary>
         internal const string RestartReason = "options saved";
@@ -47,6 +54,11 @@ namespace HuliacDev.UI
         private const string RestartingMessage = "Saved. Restarting the app...";
         private const string RestartManuallyMessage = "Saved. Restart the app to apply.";
         private const string ClosingMessage = "The app is closing, so settings cannot be saved now.";
+        private const string DefaultDeviceText = "Default device";
+        private const string WindowsDefaultSuffix = " (Windows default)";
+        private const string NotConnectedSuffix = " (not connected)";
+        // Settings 탭의 서브 탭 7개(Project 포함)가 창 너비(1052) 안에 한 줄로 들어가는 버튼 너비
+        private const float SettingsSubTabButtonWidth = 140f;
 
         private readonly List<TabEntry> _tabs = new List<TabEntry>();
         private readonly Subject<bool> _openChanged = new Subject<bool>();
@@ -58,9 +70,11 @@ namespace HuliacDev.UI
         private ScrollRect _scrollRect;
         private Text _statusText;
         private Button _saveButton;
-        private OptionsTab _settingsFileSection;
+        private OptionsTab _settingsRoot;
+        private OptionsTab[] _settingsFileSections;
         private Settings _editingSettings;
         private CancellationTokenSource _loadCts;
+        private CancellationTokenSource _testToneCts;
         private JsonStorageLocation _settingsLocation;
         private int _activeTabIndex;
         private bool _isOpen;
@@ -68,7 +82,8 @@ namespace HuliacDev.UI
         private bool _hasShownCursor;
 
         /// <summary>
-        /// 기본 Settings 탭에서 프로젝트가 항목을 더하는 곳. Settings.json 기본 항목 아래에 보이며, 저장 버튼과 상관없이 setter가 바로 불림.
+        /// 기본 Settings 탭에서 프로젝트가 항목을 더하는 곳. Settings 탭 맨 끝의 Project 서브 탭이며, 항목을 더하면 서브 탭 버튼이 보임.
+        /// 저장 버튼과 상관없이 setter가 바로 불림. 서브 탭이라 여기에는 AddSubTab을 쓸 수 없으므로, 서브 탭이 필요하면 AddTab으로 탭을 더함.
         /// </summary>
         public OptionsTab SettingsTab { get; private set; }
 
@@ -203,6 +218,7 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// 패널을 닫음. 저장하지 않은 Settings 탭 변경은 버리고(다음에 열 때 파일을 다시 읽음), 열 때 보이게 한 커서는 다시 숨김.
+        /// 내고 있던 시험음도 멈춤.
         /// </summary>
         public void Close()
         {
@@ -210,6 +226,7 @@ namespace HuliacDev.UI
 
             _isOpen = false;
             CancelLoading();
+            CancelTestTone();
             // 화면을 끌 때 적던 입력 칸이 적용(setter)되므로, 닫힘은 그 뒤에 알림.
             _root.SetActive(false);
             RestoreCursor();
@@ -239,6 +256,10 @@ namespace HuliacDev.UI
             {
                 settings.sounds = Array.Empty<SoundSetting>();
             }
+
+            // SoundManager와 같은 카테고리 목록(BGM·SFX가 늘 있고, 이름 없음·겹침은 뺌)을 보여 주고 저장함.
+            settings.masterVolume = Mathf.Clamp01(settings.masterVolume);
+            settings.soundCategories = SoundCategorySetting.WithBuiltIns(settings.soundCategories);
         }
 
         /// <summary>
@@ -248,7 +269,11 @@ namespace HuliacDev.UI
         internal async UniTask<bool> ReloadSettingsFileAsync(CancellationToken cancellationToken)
         {
             _editingSettings = null;
-            _settingsFileSection.Clear();
+            for (int i = 0; i < _settingsFileSections.Length; i++)
+            {
+                _settingsFileSections[i].Clear();
+            }
+
             RefreshSaveButton();
             ShowStatus(LoadingMessage);
 
@@ -264,7 +289,8 @@ namespace HuliacDev.UI
 
             ApplyEffectiveDefaults(result.data);
             _editingSettings = result.data;
-            BuildSettingsFileItems(result.data);
+            // 장치를 꽂거나 뽑은 뒤 패널을 다시 열면 바뀐 목록이 보이도록 읽을 때마다 새로 읽음.
+            BuildSettingsFileItems(result.data, AudioOutputDevices.GetDevices());
             RefreshSaveButton();
             ShowStatus(IdleMessage);
             return true;
@@ -292,6 +318,7 @@ namespace HuliacDev.UI
         private void OnDestroy()
         {
             CancelLoading();
+            CancelTestTone();
             _openChanged.Dispose();
 
             if (_isOpen)
@@ -349,21 +376,25 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// Settings 탭을 만듦. 파일에서 만드는 기본 항목 칸과 프로젝트가 더하는 항목 칸을 나눠, 파일을 다시 읽어도 프로젝트 항목은 남게 함.
+        /// Settings 탭을 만듦. Settings.json 항목은 역할별 서브 탭에 두고 파일을 다시 읽을 때마다 새로 만들며,
+        /// 프로젝트 항목은 맨 끝 Project 서브 탭에 둬 파일을 다시 읽어도 남게 함. Project 서브 탭은 항목이 생겨야 버튼이 보임.
         /// </summary>
         private void BuildSettingsTab()
         {
             RectTransform page = CreatePage(SettingsTabTitle);
 
-            RectTransform fileSection = OptionsUi.CreateRect("Settings.json", page);
-            OptionsUi.AddVerticalLayout(fileSection, 0, 8f);
+            _settingsRoot = new OptionsTab(SettingsTabTitle, page, _logger, _scrollRect);
+            _tabs[0].Tab = _settingsRoot;
+            _settingsRoot.SetSelected(_activeTabIndex == 0);
 
-            RectTransform projectSection = OptionsUi.CreateRect("Project", page);
-            OptionsUi.AddVerticalLayout(projectSection, 0, 8f);
+            _settingsFileSections = new OptionsTab[SettingsFileSubTabTitles.Length];
+            for (int i = 0; i < SettingsFileSubTabTitles.Length; i++)
+            {
+                _settingsFileSections[i] = _settingsRoot.AddSubTab(SettingsFileSubTabTitles[i], SettingsSubTabButtonWidth);
+            }
 
-            _settingsFileSection = new OptionsTab(SettingsTabTitle, fileSection, _logger);
-            SettingsTab = new OptionsTab(SettingsTabTitle, projectSection, _logger);
-            _tabs[0].Tab = SettingsTab;
+            SettingsTab = _settingsRoot.AddSubTab(ProjectSubTabTitle, SettingsSubTabButtonWidth);
+            _settingsRoot.SetSubTabVisible(SettingsTab, false);
         }
 
         /// <summary>
@@ -410,7 +441,8 @@ namespace HuliacDev.UI
 
             if (isSettingsTab)
             {
-                _settingsFileSection.Refresh();
+                // 프로젝트가 ConfigureOptions 뒤에 항목을 더할 수 있어 고를 때마다 확인함.
+                _settingsRoot.SetSubTabVisible(SettingsTab, SettingsTab.HasItems);
             }
 
             OptionsTab tab = _tabs[index].Tab;
@@ -423,30 +455,76 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// Settings.json 값을 조절하는 기본 항목을 만듦. 항목은 읽은 사본(settings)을 바꾸고, 저장 버튼을 눌러야 파일에 쓰임.
-        /// Settings에 키를 더하면 여기에도 항목을 더함(글꼴 주소는 패널에서 바꾸지 않음).
+        /// Settings.json 값을 조절하는 기본 항목을 역할별 서브 탭에 만듦. 항목은 읽은 사본(settings)을 바꾸고, 저장 버튼을 눌러야 파일에 쓰임.
+        /// Settings에 키를 더하면 여기에도 항목을 더함(글꼴 주소는 패널에서 바꾸지 않음). devices는 Sound 서브 탭에서 고를 출력 장치 목록.
         /// </summary>
-        private void BuildSettingsFileItems(Settings settings)
+        private void BuildSettingsFileItems(Settings settings, IReadOnlyList<AudioOutputDevice> devices)
         {
-            OptionsTab tab = _settingsFileSection;
+            OptionsTab general = _settingsFileSections[(int)SettingsFileSection.General];
+            general.AddToggle("useInactivityTimer", () => settings.useInactivityTimer, value => settings.useInactivityTimer = value);
+            general.AddStepper("resetTime (s)", 0f, 3600f, 5f, () => settings.resetTime, value => settings.resetTime = value);
+            general.AddStepper("targetFrameRate (0 = VSync)", 0f, 240f, 5f, () => settings.targetFrameRate, value => settings.targetFrameRate = Mathf.RoundToInt(value));
+            general.AddToggle("useHardwareDecoding", () => settings.useHardwareDecoding, value => settings.useHardwareDecoding = value);
 
-            tab.AddToggle("useInactivityTimer", () => settings.useInactivityTimer, value => settings.useInactivityTimer = value);
-            tab.AddStepper("resetTime (s)", 0f, 3600f, 5f, () => settings.resetTime, value => settings.resetTime = value);
-            tab.AddStepper("targetFrameRate (0 = VSync)", 0f, 240f, 5f, () => settings.targetFrameRate, value => settings.targetFrameRate = Mathf.RoundToInt(value));
-            tab.AddStepper("focusRestoreDelay (s)", FocusRestoreSchedule.MinIntervalSeconds, 60f, 1f,
+            OptionsTab window = _settingsFileSections[(int)SettingsFileSection.Window];
+            window.AddStepper("focusRestoreDelay (s)", FocusRestoreSchedule.MinIntervalSeconds, 60f, 1f,
                 () => settings.focusRestoreDelay, value => settings.focusRestoreDelay = value);
-            tab.AddStepper("focusRestoreRetryInterval (s)", FocusRestoreSchedule.MinIntervalSeconds, 60f, 1f,
+            window.AddStepper("focusRestoreRetryInterval (s)", FocusRestoreSchedule.MinIntervalSeconds, 60f, 1f,
                 () => settings.focusRestoreRetryInterval, value => settings.focusRestoreRetryInterval = value);
-            tab.AddToggle("alwaysOnTop", () => settings.alwaysOnTop, value => settings.alwaysOnTop = value);
-            tab.AddToggle("useHardwareDecoding", () => settings.useHardwareDecoding, value => settings.useHardwareDecoding = value);
+            window.AddToggle("alwaysOnTop", () => settings.alwaysOnTop, value => settings.alwaysOnTop = value);
 
+            OptionsTab autoRestartTab = _settingsFileSections[(int)SettingsFileSection.AutoRestart];
             AutoRestartSetting autoRestart = settings.autoRestart;
-            tab.AddToggle("autoRestart.enabled", () => autoRestart.enabled, value => autoRestart.enabled = value);
+            autoRestartTab.AddToggle("autoRestart.enabled", () => autoRestart.enabled, value => autoRestart.enabled = value);
             // 0(끔)과 최소값 10초 이상만 의미가 있으므로 10초 간격으로 바꿈.
-            tab.AddStepper("autoRestart.hangRestartSeconds (0 = off)", 0f, MaxHangRestartSeconds, AutoRestartPolicy.MinHangRestartSeconds,
+            autoRestartTab.AddStepper("autoRestart.hangRestartSeconds (0 = off)", 0f, MaxHangRestartSeconds, AutoRestartPolicy.MinHangRestartSeconds,
                 () => autoRestart.hangRestartSeconds, value => autoRestart.hangRestartSeconds = value);
-            tab.AddStepper("autoRestart.restartDelaySeconds", AutoRestartPolicy.MinRestartDelaySeconds, AutoRestartPolicy.MaxRestartDelaySeconds, 1f,
+            autoRestartTab.AddStepper("autoRestart.restartDelaySeconds", AutoRestartPolicy.MinRestartDelaySeconds, AutoRestartPolicy.MaxRestartDelaySeconds, 1f,
                 () => autoRestart.restartDelaySeconds, value => autoRestart.restartDelaySeconds = value);
+
+            BuildSoundItems(_settingsFileSections[(int)SettingsFileSection.Sound], settings, devices);
+
+            // 서버 로그 주소는 StreamingAssets를 열지 않고 고치게 글자 칸으로 둠. 뒤에 상태 글자를 바로 붙여 보내므로 앞뒤 공백은 지움.
+            _settingsFileSections[(int)SettingsFileSection.Server].AddInput("apiUrl", () => settings.apiUrl ?? string.Empty, value => settings.apiUrl = value.Trim());
+
+            // 글꼴 주소는 패널에서 바꾸지 않고 지금 파일에 적힌 값을 확인만 하게 함. 없으면 빈 서브 탭 대신 (empty)를 보임.
+            OptionsTab fontsTab = _settingsFileSections[(int)SettingsFileSection.Fonts];
+            FontSetting[] fonts = settings.fonts;
+            bool hasFont = false;
+            if (fonts != null)
+            {
+                for (int i = 0; i < fonts.Length; i++)
+                {
+                    FontSetting font = fonts[i];
+                    if (font == null) continue;
+
+                    fontsTab.AddText(ZString.Concat("fonts[", font.key, "]"), () => font.address);
+                    hasFont = true;
+                }
+            }
+
+            if (!hasFont)
+            {
+                fontsTab.AddText("fonts", () => string.Empty);
+            }
+        }
+
+        /// <summary>
+        /// Sound 서브 탭: 전체 볼륨, 카테고리마다 볼륨·출력 장치·시험음 버튼, 소리마다 볼륨을 만듦.
+        /// 전체·카테고리 볼륨으로 소리를 한꺼번에 키우고 줄이며, sounds[].volume은 소리끼리의 균형을 맞추는 데 씀.
+        /// </summary>
+        private void BuildSoundItems(OptionsTab tab, Settings settings, IReadOnlyList<AudioOutputDevice> devices)
+        {
+            tab.AddSlider("masterVolume", 0f, 1f, () => settings.masterVolume, value => settings.masterVolume = value);
+
+            SoundCategorySetting[] categories = settings.soundCategories;
+            for (int i = 0; i < categories.Length; i++)
+            {
+                SoundCategorySetting category = categories[i];
+                tab.AddSlider(ZString.Concat("soundCategories[", category.name, "].volume"), 0f, 1f, () => category.volume, value => category.volume = value);
+                AddDeviceChoice(tab, category, devices);
+                tab.AddButton(ZString.Concat("Test ", category.name, " output"), () => StartTestTone(category, devices));
+            }
 
             SoundSetting[] sounds = settings.sounds;
             for (int i = 0; i < sounds.Length; i++)
@@ -456,22 +534,129 @@ namespace HuliacDev.UI
 
                 tab.AddSlider(ZString.Concat("sounds[", sound.key, "].volume"), 0f, 1f, () => sound.volume, value => sound.volume = value);
             }
+        }
 
-            // 글꼴 주소는 패널에서 바꾸지 않고 지금 파일에 적힌 값을 확인만 하게 함.
-            FontSetting[] fonts = settings.fonts;
-            if (fonts != null)
+        /// <summary>
+        /// 카테고리의 출력 장치를 고르는 항목을 더함. 목록은 기본 장치, 연결된 장치, (저장한 장치가 없으면) 연결 안 됨 표시를 붙인 저장한 장치 순.
+        /// 연결 안 된 장치를 그대로 두면 저장한 값이 바뀌지 않음.
+        /// </summary>
+        private static void AddDeviceChoice(OptionsTab tab, SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices)
+        {
+            List<string> options = new List<string>(devices.Count + 2) { DefaultDeviceText };
+            for (int i = 0; i < devices.Count; i++)
             {
-                for (int i = 0; i < fonts.Length; i++)
-                {
-                    FontSetting font = fonts[i];
-                    if (font == null) continue;
-
-                    tab.AddText(ZString.Concat("fonts[", font.key, "]"), () => font.address);
-                }
+                options.Add(devices[i].IsDefault ? ZString.Concat(devices[i].Name, WindowsDefaultSuffix) : devices[i].Name);
             }
 
-            // 서버 로그 주소는 StreamingAssets를 열지 않고 고치게 글자 칸으로 둠. 뒤에 상태 글자를 바로 붙여 보내므로 앞뒤 공백은 지움.
-            tab.AddInput("apiUrl", () => settings.apiUrl ?? string.Empty, value => settings.apiUrl = value.Trim());
+            int missingIndex = -1;
+            string savedId = category.deviceId;
+            string savedName = category.deviceName;
+            if (category.HasDevice && AudioOutputDevices.FindIndex(devices, savedId, savedName) < 0)
+            {
+                missingIndex = options.Count;
+                options.Add(ZString.Concat(string.IsNullOrEmpty(savedName) ? savedId : savedName, NotConnectedSuffix));
+            }
+
+            tab.AddChoice(ZString.Concat("soundCategories[", category.name, "].device"), options,
+                () =>
+                {
+                    if (!category.HasDevice) return 0;
+
+                    int index = AudioOutputDevices.FindIndex(devices, category.deviceId, category.deviceName);
+                    return index >= 0 ? index + 1 : missingIndex;
+                },
+                index =>
+                {
+                    if (index == missingIndex)
+                    {
+                        category.deviceId = savedId;
+                        category.deviceName = savedName;
+                    }
+                    else if (index >= 1 && index <= devices.Count)
+                    {
+                        category.deviceId = devices[index - 1].Id;
+                        category.deviceName = devices[index - 1].Name;
+                    }
+                    else
+                    {
+                        category.deviceId = string.Empty;
+                        category.deviceName = string.Empty;
+                    }
+                });
+        }
+
+        /// <summary>
+        /// 카테고리에서 지금 고른(저장 전 포함) 장치로 시험음을 냄. 이름만 저장한 장치는 이름으로 찾은 장치로 냄. 앞의 시험음이 나는 중이면 멈추고 새로 냄.
+        /// </summary>
+        private void StartTestTone(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices)
+        {
+            CancelTestTone();
+
+            string deviceId = null;
+            string deviceName = DefaultDeviceText;
+            if (category.HasDevice)
+            {
+                int index = AudioOutputDevices.FindIndex(devices, category.deviceId, category.deviceName);
+                deviceId = index >= 0 ? devices[index].Id : category.deviceId;
+                deviceName = index >= 0 ? devices[index].Name : category.deviceName;
+            }
+
+            if (!AudioOutputDevices.IsSupported)
+            {
+                ShowStatus(ZString.Concat("Test tone needs Windows (", AudioOutputNative.UnavailableReason, ")."));
+                return;
+            }
+
+            if (category.HasDevice && string.IsNullOrEmpty(deviceId))
+            {
+                ShowStatus(ZString.Concat(deviceName, " is not connected."));
+                return;
+            }
+
+            _testToneCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
+            PlayTestToneAsync(deviceId, deviceName, _testToneCts).Forget();
+        }
+
+        /// <summary>
+        /// 시험음을 내고 결과를 상태 글자로 알림. 그사이 다른 시험음을 눌렀거나 패널을 닫았으면 결과를 보이지 않음.
+        /// </summary>
+        private async UniTaskVoid PlayTestToneAsync(string deviceId, string deviceName, CancellationTokenSource cts)
+        {
+            ShowStatus(ZString.Concat("Playing a test tone on ", deviceName, "..."));
+            try
+            {
+                bool isPlayed = await AudioOutputTestTone.PlayAsync(deviceId, cts.Token);
+                if (_testToneCts != cts) return;
+
+                ShowStatus(isPlayed
+                    ? ZString.Concat("Played a test tone on ", deviceName, ".")
+                    : ZString.Concat("Could not play a test tone on ", deviceName, ". Check that it is connected."));
+            }
+            catch (OperationCanceledException)
+            {
+                // 다른 시험음을 눌렀거나 패널이 파괴됨.
+            }
+            finally
+            {
+                if (_testToneCts == cts)
+                {
+                    _testToneCts.Dispose();
+                    _testToneCts = null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 나는 중인 시험음을 멈춤. Cancel이 finally를 동기로 실행해 필드를 비울 수 있으므로 지역 변수로 옮긴 뒤 취소함.
+        /// </summary>
+        private void CancelTestTone()
+        {
+            CancellationTokenSource cts = _testToneCts;
+            if (cts == null) return;
+
+            _testToneCts = null;
+            cts.Cancel();
+            cts.Dispose();
         }
 
         /// <summary>
@@ -490,6 +675,8 @@ namespace HuliacDev.UI
         {
             if (_isSaving || QuitReason.IsQuitRequested || _editingSettings == null) return;
 
+            // 시험음 결과가 저장·재시작 안내를 덮지 않게 함.
+            CancelTestTone();
             _isSaving = true;
             RefreshSaveButton();
             ShowStatus(SavingMessage);
@@ -601,6 +788,19 @@ namespace HuliacDev.UI
 
             _hasShownCursor = false;
             Cursor.visible = false;
+        }
+
+        /// <summary>
+        /// Settings 탭의 Settings.json 서브 탭 번호. SettingsFileSubTabTitles 순서와 맞춤.
+        /// </summary>
+        private enum SettingsFileSection
+        {
+            General = 0,
+            Window,
+            AutoRestart,
+            Sound,
+            Server,
+            Fonts,
         }
 
         /// <summary>

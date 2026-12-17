@@ -35,3 +35,15 @@ target_link_libraries(HuliacVideo PRIVATE
     d3d11 dxgi ole32 bcrypt
 )
 set_target_properties(HuliacVideo PROPERTIES PREFIX "" OUTPUT_NAME "HuliacVideo")
+
+# 소리를 고른 출력 장치로 내보내는 HuliacAudio.dll(SoundManager 의 카테고리별 출력). FFmpeg·Unity 헤더 없이 Windows 오디오 API 만 쓴다.
+add_library(HuliacAudio SHARED
+    src/audio/ha_output.cpp
+)
+
+target_include_directories(HuliacAudio PRIVATE src/audio)
+target_compile_definitions(HuliacAudio PRIVATE HA_EXPORTS WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(HuliacAudio PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_options(HuliacAudio PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--exclude-all-symbols)
+target_link_libraries(HuliacAudio PRIVATE ole32 avrt)
+set_target_properties(HuliacAudio PROPERTIES PREFIX "" OUTPUT_NAME "HuliacAudio")

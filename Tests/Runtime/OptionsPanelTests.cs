@@ -180,6 +180,11 @@ namespace HuliacDev.Tests
             _panel.SettingsTab.AddToggle("broken", () => isBroken ? throw new System.InvalidOperationException("broken getter") : false, _ => { });
             _panel.SettingsTab.AddToggle("after", () => isAfterOn, _ => { });
 
+            // 프로젝트 항목은 Settings 탭의 Project 서브 탭에 있으므로, 그 서브 탭을 보던 채로 다시 열어 열 때 다시 그리게 함.
+            _panel.Open();
+            FindTabButton("SubTab", OptionsPanel.ProjectSubTabTitle).onClick.Invoke();
+            _panel.Close();
+
             isBroken = true;
             isAfterOn = true;
             LogAssert.Expect(LogType.Exception, new Regex("broken getter"));
@@ -471,7 +476,8 @@ namespace HuliacDev.Tests
             rear.AddToggle("rear wide", () => isWide, _ => { });
             camera.AddToggle("common", () => isCommon, _ => { });
 
-            GameObject strip = FindChild("SubTabs");
+            // Settings 탭의 서브 탭 줄이 먼저 만들어지므로 Camera 탭 페이지 안과 그 서브 탭 줄을 찾음.
+            GameObject strip = FindSubTabStrips()[1];
             Toggle frontFlip = FindControlInRow<Toggle>("front flip");
             Toggle rearWide = FindControlInRow<Toggle>("rear wide");
             Toggle common = FindControlInRow<Toggle>("common");
@@ -484,7 +490,7 @@ namespace HuliacDev.Tests
             Assert.IsTrue(frontFlip.gameObject.activeInHierarchy, "첫 서브 탭이 먼저 보이지 않음");
             Assert.IsFalse(rearWide.gameObject.activeInHierarchy, "고르지 않은 서브 탭 항목이 보임");
             Assert.IsTrue(common.gameObject.activeInHierarchy, "탭에 직접 더한 항목이 보이지 않음");
-            Assert.Less(common.transform.parent.parent.GetSiblingIndex(), FindChild("SubPages").transform.GetSiblingIndex(),
+            Assert.Less(common.transform.parent.parent.GetSiblingIndex(), FindChildIn(FindChild("Camera"), "SubPages").transform.GetSiblingIndex(),
                 "탭에 직접 더한 항목이 서브 탭 내용 아래에 있음");
 
             isWide = true;
@@ -853,7 +859,8 @@ namespace HuliacDev.Tests
             });
 
             FindControlInRow<Toggle>("alwaysOnTop").isOn = false;
-            FindButton("Button").onClick.Invoke();
+            // Settings 탭 Sound 서브 탭의 시험음 버튼도 이름이 Button이라 글자로 찾음.
+            FindTabButton("Button", "Run").onClick.Invoke();
 
             Assert.AreEqual(1, CountTexts("done"), "콜백이 바꾼 글자가 다시 그려지지 않음");
             Assert.IsTrue(FindControlInRow<Toggle>("enabled").isOn, "보이는 서브 탭의 항목이 다시 그려지지 않음");
@@ -1047,6 +1054,130 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// Settings 탭의 Settings.json 항목은 역할별 서브 탭에 나뉘어 고른 서브 탭의 항목만 보여야 함.
+        /// 프로젝트 항목을 담는 Project 서브 탭은 항목이 생겨야 버튼이 보이고, 그 항목은 Project 서브 탭에서 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Settings_탭은_역할별_서브_탭으로_나뉜다() => UniTask.ToCoroutine(async () =>
+        {
+            File.WriteAllText(_filePath, "{\"alwaysOnTop\":true,\"apiUrl\":\"http://log.example/\"}");
+            // 열면 패널이 파일을 새로 읽으므로 그 읽기가 끝나기를 기다림.
+            _panel.Open();
+            await UniTask.WaitUntil(() => _panel.EditingSettings != null).AwaitWithRealtimeTimeout(3f, "열 때 Settings 파일을 읽지 못함");
+
+            GameObject settingsStrip = FindSubTabStrips()[0];
+            Assert.IsTrue(settingsStrip.activeInHierarchy, "Settings 탭인데 서브 탭 줄이 보이지 않음");
+            Toggle useInactivityTimer = FindControlInRow<Toggle>("useInactivityTimer");
+            Toggle alwaysOnTop = FindControlInRow<Toggle>("alwaysOnTop");
+            Assert.IsTrue(useInactivityTimer.gameObject.activeInHierarchy, "첫 서브 탭(General) 항목이 보이지 않음");
+            Assert.IsFalse(alwaysOnTop.gameObject.activeInHierarchy, "고르지 않은 Window 서브 탭 항목이 보임");
+
+            FindTabButton("SubTab", "Window").onClick.Invoke();
+            Assert.IsTrue(alwaysOnTop.gameObject.activeInHierarchy, "Window 서브 탭을 골랐는데 항목이 보이지 않음");
+            Assert.IsTrue(alwaysOnTop.isOn, "Window 서브 탭 항목에 파일 값이 보이지 않음");
+            Assert.IsFalse(useInactivityTimer.gameObject.activeInHierarchy, "다른 서브 탭을 골랐는데 General 항목이 남음");
+            Assert.IsNotNull(FindControlInRow<InputField>("apiUrl"), "Server 서브 탭에 apiUrl이 없음");
+            Assert.IsNotNull(FindControlInRow<Slider>("masterVolume"), "Sound 서브 탭에 masterVolume이 없음");
+
+            Button projectButton = FindTabButton("SubTab", OptionsPanel.ProjectSubTabTitle);
+            Assert.IsFalse(projectButton.gameObject.activeSelf, "프로젝트 항목이 없는데 Project 서브 탭이 보임");
+
+            bool isProjectOn = true;
+            _panel.SettingsTab.AddToggle("project option", () => isProjectOn, value => isProjectOn = value);
+            _panel.Close();
+            _panel.Open();
+            Assert.IsTrue(projectButton.gameObject.activeSelf, "프로젝트 항목을 더했는데 Project 서브 탭이 보이지 않음");
+
+            Toggle projectOption = FindControlInRow<Toggle>("project option");
+            Assert.IsFalse(projectOption.gameObject.activeInHierarchy, "프로젝트 항목이 Project 서브 탭 밖에 보임");
+            projectButton.onClick.Invoke();
+            Assert.IsTrue(projectOption.gameObject.activeInHierarchy, "Project 서브 탭을 골랐는데 프로젝트 항목이 보이지 않음");
+            Assert.IsTrue(projectOption.isOn);
+        });
+
+        /// <summary>
+        /// Sound 서브 탭은 전체 볼륨과 카테고리(빠진 BGM 포함)마다 볼륨·출력 장치를 보이고, 바꾼 값이 저장한 파일에 남아야 함.
+        /// 저장한 장치가 연결돼 있지 않으면 (not connected)로 보이고, 다른 장치를 골랐다가 다시 고르면 저장한 장치 값으로 돌아와야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Sound_서브_탭에서_전체와_카테고리_볼륨과_장치를_고른다() => UniTask.ToCoroutine(async () =>
+        {
+            const string missingId = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
+            File.WriteAllText(_filePath,
+                "{\"masterVolume\":0.5,\"soundCategories\":[{\"name\":\"SFX\",\"volume\":0.4,\"deviceId\":\"" + missingId +
+                "\",\"deviceName\":\"Gone Speaker\"}],\"sounds\":[{\"key\":\"click\",\"clipPath\":\"Sounds/click.wav\",\"volume\":0.7}]}");
+            bool isLoaded = await _panel.ReloadSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isLoaded, "Settings 파일을 읽지 못함");
+
+            Assert.AreEqual(0.5f, FindControlInRow<Slider>("masterVolume").value, 0.001f, "전체 볼륨 파일 값이 보이지 않음");
+            Assert.AreEqual(1f, FindControlInRow<Slider>("soundCategories[BGM].volume").value, 0.001f, "빠진 BGM 카테고리를 보이지 않음");
+            Assert.AreEqual(0.4f, FindControlInRow<Slider>("soundCategories[SFX].volume").value, 0.001f, "카테고리 볼륨 파일 값이 보이지 않음");
+            Assert.AreEqual("Default device", FindChoiceText("soundCategories[BGM].device").text);
+            Text sfxDevice = FindChoiceText("soundCategories[SFX].device");
+            Assert.AreEqual("Gone Speaker (not connected)", sfxDevice.text, "연결 안 된 저장 장치를 알리지 않음");
+
+            // 연결 안 된 장치는 목록 맨 끝이므로 > 를 누르면 처음(기본 장치)으로 돌아감.
+            FindButtonInRow("soundCategories[SFX].device", "Next").onClick.Invoke();
+            Assert.AreEqual("Default device", sfxDevice.text);
+            SoundCategorySetting sfx = _panel.EditingSettings.soundCategories[1];
+            Assert.AreEqual("SFX", sfx.name);
+            Assert.IsFalse(sfx.HasDevice, "기본 장치를 골랐는데 장치 값이 남음");
+
+            FindButtonInRow("soundCategories[SFX].device", "Previous").onClick.Invoke();
+            Assert.AreEqual("Gone Speaker (not connected)", sfxDevice.text);
+            Assert.AreEqual(missingId, sfx.deviceId, "저장한 장치를 다시 골랐는데 ID가 돌아오지 않음");
+
+            FindControlInRow<Slider>("masterVolume").value = 0.8f;
+            FindControlInRow<Slider>("soundCategories[BGM].volume").value = 0.6f;
+
+            bool isSaved = await _panel.SaveSettingsFileAsync(default).AwaitWithRealtimeTimeout();
+            Assert.IsTrue(isSaved, "저장하지 못함");
+
+            Settings saved = JsonUtility.FromJson<Settings>(File.ReadAllText(_filePath));
+            Assert.AreEqual(0.8f, saved.masterVolume, 0.001f);
+            Assert.AreEqual(2, saved.soundCategories.Length);
+            Assert.AreEqual("BGM", saved.soundCategories[0].name);
+            Assert.AreEqual(0.6f, saved.soundCategories[0].volume, 0.001f);
+            Assert.AreEqual(0.4f, saved.soundCategories[1].volume, 0.001f);
+            Assert.AreEqual(missingId, saved.soundCategories[1].deviceId);
+            Assert.AreEqual("Gone Speaker", saved.soundCategories[1].deviceName);
+            Assert.AreEqual(0.7f, saved.sounds[0].volume, 0.001f);
+        });
+
+        /// <summary>
+        /// 고르는 항목은 &lt; &gt; 버튼으로 앞뒤 항목을 고르고 끝에서 반대쪽 끝으로 돌아가야 함. 범위 밖 값은 (none)으로 보이고,
+        /// 만든 뒤 목록을 바꿔도 항목은 바뀌지 않아야 함.
+        /// </summary>
+        [Test]
+        public void 고르는_항목은_앞뒤로_넘기고_끝에서_돌아간다()
+        {
+            int index = 5;
+            List<string> options = new List<string> { "A", "B", "C" };
+            OptionsTab tab = _panel.AddTab("Choice");
+            tab.AddChoice("mode", options, () => index, value => index = value);
+            options[0] = "changed";
+
+            Text valueText = FindChoiceText("mode");
+            Assert.AreEqual("(none)", valueText.text, "범위 밖 값을 (none)으로 보이지 않음");
+
+            Button next = FindButtonInRow("mode", "Next");
+            Button previous = FindButtonInRow("mode", "Previous");
+            next.onClick.Invoke();
+            Assert.AreEqual(0, index, "범위 밖에서 > 는 첫 항목을 골라야 함");
+            Assert.AreEqual("A", valueText.text, "만든 뒤 바꾼 목록이 보임");
+
+            previous.onClick.Invoke();
+            Assert.AreEqual(2, index, "첫 항목에서 < 는 마지막 항목으로 돌아가야 함");
+            next.onClick.Invoke();
+            Assert.AreEqual(0, index, "마지막 항목에서 > 는 첫 항목으로 돌아가야 함");
+            next.onClick.Invoke();
+            Assert.AreEqual("B", valueText.text);
+
+            Assert.Throws<System.ArgumentException>(() => tab.AddChoice("empty", new string[0], () => 0, _ => { }));
+            Assert.Throws<System.ArgumentNullException>(() => tab.AddChoice("null", null, () => 0, _ => { }));
+        }
+
+        /// <summary>
         /// 항목 이름 글자가 label인 줄에서 T 컴포넌트를 찾음. 꺼진 탭 페이지도 찾도록 비활성 오브젝트를 포함함.
         /// </summary>
         private T FindControlInRow<T>(string label) where T : Component
@@ -1123,6 +1254,51 @@ namespace HuliacDev.Tests
             }
 
             Assert.Fail(label + " 글자의 " + name + " 버튼이 없음");
+            return null;
+        }
+
+        /// <summary>
+        /// 서브 탭 줄을 만든 순서대로 모음. 첫째는 Settings 탭의 줄임. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private List<GameObject> FindSubTabStrips()
+        {
+            List<GameObject> strips = new List<GameObject>();
+            foreach (Transform child in _panel.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name == "SubTabs") strips.Add(child.gameObject);
+            }
+
+            return strips;
+        }
+
+        /// <summary>
+        /// parent 아래에서 이름이 name인 오브젝트를 찾음. 비활성 오브젝트를 포함함.
+        /// </summary>
+        private static GameObject FindChildIn(GameObject parent, string name)
+        {
+            foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name == name) return child.gameObject;
+            }
+
+            Assert.Fail(parent.name + " 아래에 " + name + " 오브젝트가 없음");
+            return null;
+        }
+
+        /// <summary>
+        /// 고르는 항목(AddChoice)에서 항목 이름이 label인 줄의 고른 값 글자를 찾음.
+        /// </summary>
+        private Text FindChoiceText(string label)
+        {
+            foreach (Text text in _panel.GetComponentsInChildren<Text>(true))
+            {
+                if (text.text != label) continue;
+
+                Transform value = text.transform.parent.Find("Value/Text");
+                if (value && value.TryGetComponent(out Text valueText)) return valueText;
+            }
+
+            Assert.Fail(label + " 고르는 항목이 없음");
             return null;
         }
 

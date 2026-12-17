@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
+using UnityEngine;
 using HuliacDev.Data;
 using HuliacDev.UI;
 using ZLogger.Unity;
@@ -23,6 +24,20 @@ namespace HuliacDev.Tests
             FieldInfo field = typeof(SoundManager).GetField("_soundSettings", Nonpublic);
             Dictionary<string, SoundSetting> settings = (Dictionary<string, SoundSetting>)field.GetValue(soundManager);
             settings[key] = new SoundSetting { key = key, clipPath = clipPath, volume = 1f };
+        }
+
+        /// <summary>
+        /// 카테고리와 볼륨을 정해 사운드 키를 등록하고, 파일을 읽지 않도록 클립을 캐시에 넣음.
+        /// </summary>
+        public static void SetCachedSound(SoundManager soundManager, string key, AudioClip clip, float volume, string category)
+        {
+            FieldInfo settingsField = typeof(SoundManager).GetField("_soundSettings", Nonpublic);
+            Dictionary<string, SoundSetting> settings = (Dictionary<string, SoundSetting>)settingsField.GetValue(soundManager);
+            settings[key] = new SoundSetting { key = key, clipPath = key + ".wav", volume = volume, category = category };
+
+            FieldInfo cacheField = typeof(SoundManager).GetField("_clipCache", Nonpublic);
+            Dictionary<string, AudioClip> cache = (Dictionary<string, AudioClip>)cacheField.GetValue(soundManager);
+            cache[key] = clip;
         }
 
         /// <summary>

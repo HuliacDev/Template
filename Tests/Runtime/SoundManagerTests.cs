@@ -282,11 +282,11 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
-        /// SoundManager가 만든 두 AudioSource 중 루프 재생하는 BGM용 소스를 반환함.
+        /// SoundManager가 자식 오브젝트에 만든 AudioSource 중 루프 재생하는 BGM용 소스를 반환함.
         /// </summary>
         private AudioSource GetBgmSource()
         {
-            foreach (AudioSource source in _go.GetComponents<AudioSource>())
+            foreach (AudioSource source in _go.GetComponentsInChildren<AudioSource>())
             {
                 if (source.loop) return source;
             }

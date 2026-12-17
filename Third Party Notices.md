@@ -11,6 +11,8 @@
 | mingw-w64 winpthreads·런타임 시작 코드 | MSYS2 CLANG64 | MIT 계열(런타임 시작 코드는 퍼블릭 도메인·ZPL) | `Native~/licenses/winpthreads-COPYING.txt` |
 | LLVM libc++ / libc++abi / libunwind / compiler-rt | MSYS2 CLANG64 | Apache 2.0 with LLVM Exception | `Native~/licenses/libc++-LICENSE.txt` |
 
+`Runtime/Plugins/Windows/x86_64/HuliacAudio.dll`(소리 출력 장치 고르기)에는 위 표의 mingw-w64 런타임과 LLVM libc++ 만 정적으로 링크돼 있습니다(FFmpeg 등 코덱 라이브러리는 없음).
+
 ## FFmpeg (LGPL)
 
 - FFmpeg는 `--enable-gpl`·`--enable-nonfree` 없이 빌드해 LGPL 2.1 이상 조건만 적용됩니다. 켠 구성 요소는 `Native~/ffmpeg/build-ffmpeg.sh` 에 있습니다.
