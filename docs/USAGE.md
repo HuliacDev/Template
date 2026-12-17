@@ -433,6 +433,7 @@ public class GameManager : GameManagerBase
 - `Refresh()`: 그 탭의 항목을 getter로 다시 그립니다. 버튼·토글 콜백이나 비동기 작업이 같은 탭의 다른 값(`AddText` 상태 글 등)을 바꾼 뒤 부르면 패널을 닫지 않고도 바뀐 값이 보입니다. 적는 중인 입력 칸은 덮지 않고, 보이는 서브 탭도 함께 다시 그립니다. `options.SettingsTab.Refresh()` 는 Project 서브 탭의 프로젝트 항목만 다시 그려 `Settings.json` 항목의 저장 안 한 값이 그대로 남습니다
 - 글자 입력 칸에 적는 중인지는 `TextInputFocus.IsTyping` 으로 압니다. 프로젝트의 한 글자 단축키도 이 값이 true면 무시하면 적는 글자와 함께 실행되지 않습니다
 - `AddSubTab(title)`: 탭 아래에 서브 탭을 더하고 `OptionsTab` 을 돌려줍니다. 서브 탭 버튼은 탭 줄 아래에 한 줄 더 생기고, 고른 서브 탭의 항목만 보입니다(처음 더한 서브 탭이 먼저 보임). 탭에 직접 더한 항목은 어느 서브 탭에서든 그 위에 늘 보입니다. `AddTab` 으로 만든 탭에서만 쓸 수 있고, `SettingsTab`(Settings 탭의 Project 서브 탭)이나 서브 탭에서 부르면 `InvalidOperationException` 을 던집니다
+- `options.AddFooterButton(tab, label, onClick)`: `AddTab` 으로 만든 탭에 아래 줄 버튼을 하나 더하고 그 `Button` 을 돌려줍니다. 그 탭을 골랐을 때만 닫기 버튼 바로 왼쪽(Settings 탭의 **Save and restart** 자리)에 보입니다. 프로젝트 탭의 저장 버튼을 Settings 탭과 같은 자리에 둘 때 쓰고, 누를 수 있는지는 돌려받은 `Button.interactable` 로 정합니다. `SettingsTab`·서브 탭이면 `ArgumentException`, 한 탭에 두 번 더하면 `InvalidOperationException` 을 던집니다
 - 탭이나 서브 탭이 줄 너비를 넘으면 줄이 창 밖으로 나가지 않고 잘려 보이며, 줄 아래에 얇은 가로 스크롤바가 나타납니다. 줄을 좌우로 끌거나 마우스 휠을 굴리거나 스크롤바를 끌어 넘깁니다
 
 ```csharp
@@ -464,6 +465,9 @@ device.AddButton("Test connection", () =>
     status = TestConnection() ? "Connected" : "Failed";
     device.Refresh();
 });
+
+// 저장 버튼을 닫기 버튼 옆(아래 줄)에 두기
+options.AddFooterButton(device, "Save and restart", SaveAndRestart);
 
 // 열 때 저장된 값을 읽고, 저장하지 않고 닫으면 바꾼 값을 버리기
 editing = LoadSavedValues(); // 항목을 더할 때도 getter가 불리므로 먼저 채움

@@ -542,6 +542,61 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 탭의 아래 줄 버튼은 그 탭을 골랐을 때만 보이고 닫기 버튼 바로 왼쪽에 있어야 하며, 누르면 넘긴 동작이 불려야 함.
+        /// </summary>
+        [Test]
+        public void 탭의_아래_줄_버튼은_그_탭에서만_닫기_버튼_왼쪽에_보인다()
+        {
+            OptionsTab camera = _panel.AddTab("Camera");
+            OptionsTab lights = _panel.AddTab("Lights");
+            int clicked = 0;
+            Button footer = _panel.AddFooterButton(camera, "Save camera", () => clicked++);
+            Button close = FindButton("Close");
+
+            Assert.AreEqual(close.transform.parent, footer.transform.parent, "아래 줄에 있지 않음");
+            Assert.AreEqual(close.transform.GetSiblingIndex() - 1, footer.transform.GetSiblingIndex(), "닫기 버튼 바로 왼쪽이 아님");
+            Assert.IsFalse(footer.gameObject.activeSelf, "Settings 탭인데 다른 탭의 아래 줄 버튼이 보임");
+
+            FindTabButton("Tab", "Camera").onClick.Invoke();
+            Assert.IsTrue(footer.gameObject.activeSelf, "그 탭을 골랐는데 아래 줄 버튼이 보이지 않음");
+            Assert.IsFalse(FindButton("Save").gameObject.activeSelf, "Settings 탭의 저장 버튼이 함께 보임");
+            footer.onClick.Invoke();
+            Assert.AreEqual(1, clicked, "누른 동작이 불리지 않음");
+
+            FindTabButton("Tab", "Lights").onClick.Invoke();
+            Assert.IsFalse(footer.gameObject.activeSelf, "다른 탭으로 갔는데 아래 줄 버튼이 남음");
+
+            // 이미 고른 탭에 나중에 더한 버튼도 바로 보여야 함.
+            Button lightsFooter = _panel.AddFooterButton(lights, "Save lights", () => { });
+            Assert.IsTrue(lightsFooter.gameObject.activeSelf, "고른 탭에 나중에 더한 아래 줄 버튼이 보이지 않음");
+            Assert.AreEqual(close.transform.GetSiblingIndex() - 1, lightsFooter.transform.GetSiblingIndex(), "나중에 더한 버튼이 닫기 버튼 바로 왼쪽이 아님");
+            Assert.IsFalse(footer.gameObject.activeSelf, "다른 탭의 아래 줄 버튼이 함께 보임");
+
+            FindTabButton("Tab", OptionsPanel.SettingsTabTitle).onClick.Invoke();
+            Assert.IsFalse(lightsFooter.gameObject.activeSelf, "Settings 탭으로 돌아왔는데 아래 줄 버튼이 남음");
+            Assert.IsTrue(FindButton("Save").gameObject.activeSelf, "Settings 탭으로 돌아왔는데 저장 버튼이 보이지 않음");
+        }
+
+        /// <summary>
+        /// Settings 탭과 서브 탭에는 아래 줄 버튼을 더할 수 없고, 한 탭에 두 번 더하거나 빈 이름·null 동작이면 예외를 던져야 함.
+        /// </summary>
+        [Test]
+        public void 아래_줄_버튼은_AddTab으로_더한_탭에_하나만_더할_수_있다()
+        {
+            OptionsTab camera = _panel.AddTab("Camera");
+            OptionsTab front = camera.AddSubTab("Front");
+
+            Assert.Throws<System.ArgumentException>(() => _panel.AddFooterButton(_panel.SettingsTab, "Save", () => { }));
+            Assert.Throws<System.ArgumentException>(() => _panel.AddFooterButton(front, "Save", () => { }));
+            Assert.Throws<System.ArgumentException>(() => _panel.AddFooterButton(camera, "", () => { }));
+            Assert.Throws<System.ArgumentNullException>(() => _panel.AddFooterButton(camera, "Save", null));
+            Assert.Throws<System.ArgumentNullException>(() => _panel.AddFooterButton(null, "Save", () => { }));
+
+            _panel.AddFooterButton(camera, "Save", () => { });
+            Assert.Throws<System.InvalidOperationException>(() => _panel.AddFooterButton(camera, "Again", () => { }));
+        }
+
+        /// <summary>
         /// 탭이 줄 너비보다 많아도 탭 줄은 창 너비 그대로이고, 넘친 탭은 줄을 끝까지 넘기면 줄 안에 들어와야 함.
         /// 가로 스크롤바는 넘칠 때만 보여야 함.
         /// </summary>

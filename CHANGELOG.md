@@ -1,6 +1,12 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [26.12.17-3] - 2026-12-17
+
+### Added
+
+- **OptionsPanel.AddFooterButton**(`Runtime/UI/Options/OptionsPanel.cs`): 프로젝트 탭의 저장 버튼을 탭 맨 위 항목으로만 둘 수 있어 Settings 탭의 **Save and restart**(닫기 버튼 옆)와 자리가 달랐던 것을 고침. `AddTab` 으로 만든 탭에 아래 줄 버튼을 하나 더하고 `Button` 을 돌려주며, 그 탭을 골랐을 때만 닫기 버튼 바로 왼쪽에 보임. `SettingsTab`·서브 탭이면 `ArgumentException`, 한 탭에 두 번이면 `InvalidOperationException`. 테스트 2건(`OptionsPanelTests`: 그 탭에서만 닫기 버튼 왼쪽에 보이고 누르면 불림, 쓸 수 없는 탭·중복·빈 값 예외).
+
 ## [26.12.17-2] - 2026-12-17
 
 ### Added
