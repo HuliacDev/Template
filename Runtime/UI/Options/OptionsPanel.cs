@@ -70,6 +70,8 @@ namespace HuliacDev.UI
         private ScrollRect _scrollRect;
         private Text _statusText;
         private Button _saveButton;
+        private RectTransform _footer;
+        private Button _closeButton;
         private OptionsTab _settingsRoot;
         private OptionsTab[] _settingsFileSections;
         private Settings _editingSettings;
@@ -133,6 +135,32 @@ namespace HuliacDev.UI
             entry.Tab = tab;
             tab.SetSelected(_tabs.Count - 1 == _activeTabIndex);
             return tab;
+        }
+
+        /// <summary>
+        /// AddTab으로 더한 탭에 아래 줄 버튼을 하나 더하고 돌려줌. 그 탭을 골랐을 때만 닫기 버튼 바로 왼쪽에 보임.
+        /// 프로젝트 탭의 저장 버튼을 Settings 탭의 저장 버튼과 같은 자리에 두는 데 씀. 버튼을 누를 수 있는지는 돌려받은 Button으로 정함.
+        /// Settings 탭과 서브 탭에는 쓸 수 없고, 탭마다 하나만 더할 수 있음.
+        /// </summary>
+        public Button AddFooterButton(OptionsTab tab, string label, Action onClick)
+        {
+            if (tab == null) throw new ArgumentNullException(nameof(tab));
+            if (string.IsNullOrEmpty(label)) throw new ArgumentException("label must not be empty.", nameof(label));
+            if (onClick == null) throw new ArgumentNullException(nameof(onClick));
+
+            int index = FindTabIndex(tab);
+            if (index <= 0) throw new ArgumentException("tab must be a tab added with AddTab.", nameof(tab));
+
+            TabEntry entry = _tabs[index];
+            if (entry.FooterButton) throw new InvalidOperationException(ZString.Concat("Tab '", tab.Title, "' already has a footer button."));
+
+            Button button = OptionsUi.CreateButton("FooterButton", _footer, label, 24, () => onClick());
+            OptionsUi.AddLayout((RectTransform)button.transform, 280f, 52f);
+            // 닫기 버튼 바로 왼쪽에 두어 Settings 탭의 저장 버튼과 같은 자리에 오게 함.
+            button.transform.SetSiblingIndex(_closeButton.transform.GetSiblingIndex());
+            button.gameObject.SetActive(index == _activeTabIndex);
+            entry.FooterButton = button;
+            return button;
         }
 
         /// <summary>
@@ -371,8 +399,9 @@ namespace HuliacDev.UI
             _saveButton = OptionsUi.CreateButton("Save", footer, "Save and restart", 24, OnSaveClicked);
             OptionsUi.AddLayout((RectTransform)_saveButton.transform, 280f, 52f);
 
-            Button close = OptionsUi.CreateButton("Close", footer, "Close", 24, Close);
-            OptionsUi.AddLayout((RectTransform)close.transform, 160f, 52f);
+            _closeButton = OptionsUi.CreateButton("Close", footer, "Close", 24, Close);
+            OptionsUi.AddLayout((RectTransform)_closeButton.transform, 160f, 52f);
+            _footer = footer;
         }
 
         /// <summary>
@@ -398,6 +427,19 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
+        /// 최상위 탭 목록에서 tab의 번호를 찾음. 서브 탭처럼 목록에 없으면 -1.
+        /// </summary>
+        private int FindTabIndex(OptionsTab tab)
+        {
+            for (int i = 0; i < _tabs.Count; i++)
+            {
+                if (_tabs[i].Tab == tab) return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
         /// 탭 버튼과 내용 페이지를 만들고 탭 목록에 넣은 뒤 페이지를 돌려줌. 탭의 OptionsTab은 부르는 쪽이 채움.
         /// </summary>
         private RectTransform CreatePage(string title)
@@ -416,7 +458,7 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 고른 탭의 페이지만 보이고 그 항목을 다시 그림. 저장 버튼과 상태 글자는 Settings 탭에서만 보임.
+        /// 고른 탭의 페이지만 보이고 그 항목을 다시 그림. 저장 버튼과 상태 글자는 Settings 탭에서만, 탭의 아래 줄 버튼은 그 탭에서만 보임.
         /// </summary>
         private void SelectTab(int index)
         {
@@ -431,6 +473,11 @@ namespace HuliacDev.UI
                 if (_tabs[i].Tab != null)
                 {
                     _tabs[i].Tab.SetSelected(isActive);
+                }
+
+                if (_tabs[i].FooterButton)
+                {
+                    _tabs[i].FooterButton.gameObject.SetActive(isActive);
                 }
             }
 
@@ -804,13 +851,14 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 탭 하나의 페이지, 탭 버튼 배경, 항목을 더하는 OptionsTab.
+        /// 탭 하나의 페이지, 탭 버튼 배경, 항목을 더하는 OptionsTab, 그 탭을 골랐을 때만 보이는 아래 줄 버튼(없으면 null).
         /// </summary>
         private sealed class TabEntry
         {
             public readonly GameObject Page;
             public readonly Image ButtonImage;
             public OptionsTab Tab;
+            public Button FooterButton;
 
             /// <summary>
             /// 페이지와 탭 버튼 배경으로 구성함. Tab은 만든 쪽이 채움.

@@ -4,6 +4,16 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-17 12:32] Claude → Antigravity + 서브에이전트 · 옵션 패널 탭별 아래 줄 버튼 (feat/options-footer-button)
+- 요청: 프로젝트 탭의 저장 후 재시작 버튼을 닫기 버튼 옆에 두기.
+- 변경: OptionsPanel.AddFooterButton(tab, label, onClick) 추가. AddTab 탭에만, 그 탭을 골랐을 때 닫기 버튼 바로 왼쪽에 보임. 테스트 2건. 26.12.17-3.
+- Claude 확인: Template_Dev 컴파일 에러 0, PlayMode 381/383(2건은 원래 Ignore), 테스트 보강 뒤 OptionsPanelTests 32/32.
+- agy (gemini-4-neon-high, 1묶음):
+  - 버튼 위치·탭 전환 표시·Settings 저장 버튼과 겹침·서브 탭 거르기, null 검사·summary·필드 순서·테스트 실효성 → 통과
+  - 참고: 나중에 더한 버튼의 위치와 Settings 탭 복귀까지 확인하면 좋음 → 테스트에 추가
+- 서브에이전트 (1묶음):
+  - USAGE·CHANGELOG가 코드와 맞는지, 예시 컴파일 형태, 공개 저장소 규칙·버전 형식 → 통과
+
 ### [2026-12-17 12:00] Claude → agy·서브에이전트 · 영상 소리 카테고리 (feat/video-sound-category)
 - 요청: 영상(MediaPlayer) 소리도 소리 카테고리에 넣기(전체 볼륨·출력 장치를 따르게).
 - 변경: 기본 `Video` 카테고리(SFX 뒤). `SoundManager.GetCategoryOutput`(카테고리 volume × masterVolume × SetMasterVolume, 음소거 0, 없는 이름은 Video)·`OutputChanged`. `MediaPlayer`·`MediaPlaylist` 에 `SoundCategory`(기본 Video)와 `Construct(…, soundManager)` 오버로드([Inject]는 IObjectResolver). 백엔드 `SetAudioDevice`: FFmpeg는 `FfmpegAudioOutput` 뒤에 `AudioOutputRouter`, Unity는 카테고리를 따를 때 Direct 대신 VideoPlayer 자식 오브젝트의 AudioSource. 라우터 `Apply`·`Remove`(Stop 후 Destroy).
