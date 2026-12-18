@@ -7,6 +7,7 @@ using MessagePipe;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using HuliacDev.App;
 using HuliacDev.Core;
@@ -45,6 +46,11 @@ namespace HuliacDev.Tests
         /// 초기화 기준으로는 넘기지 않아(0.6 &lt; 1.0), 양쪽 모두 0.4초의 여유가 있음.
         /// </summary>
         private const float DelayCheckWaitSeconds = 0.6f;
+
+        /// <summary>
+        /// 장치 보고를 계속 보내면서 발동을 기다리는 테스트의 타임아웃(초). 보고가 활동으로 잘못 잡히면 발동하지 않음.
+        /// </summary>
+        private const float ReportCheckTimeoutSeconds = 0.3f;
 
         private GameObject _go;
         private InactivityTimer _timer;
@@ -170,6 +176,183 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 값이 바뀐 입력만 활동으로 보게 바꾼 뒤에도, 전시물의 주 입력인 터치와 마우스 이동은 활동으로 봐야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 터치와_마우스_이동이_들어오면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            InputSystem.AddDevice<Touchscreen>();
+            Mouse mouse = InputSystem.AddDevice<Mouse>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            BeginTouch(1, new Vector2(50f, 50f));
+            EndTouch(1, new Vector2(50f, 50f));
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "터치했는데 원래 시간 기준으로 발동함");
+
+            Move(mouse.position, new Vector2(100f, 100f));
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "마우스를 움직였는데 터치 기준 시간으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "마우스를 움직인 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 마우스 휠을 같은 방향으로 한 칸씩 계속 굴려도 칸마다 활동으로 봐야 함. 휠 값은 이벤트 없이 프레임마다 0으로 돌아가므로,
+        /// 마지막 활동 값과 비교하면 두 번째 칸부터 놓침.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 마우스_휠을_같은_방향으로_계속_굴리면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Mouse mouse = InputSystem.AddDevice<Mouse>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Set(mouse.scroll, new Vector2(0f, 120f));
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Set(mouse.scroll, new Vector2(0f, 120f));
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "같은 방향 두 번째 휠 칸을 활동으로 보지 않아 첫 칸 기준으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "휠을 굴린 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 조이스틱이 아무도 만지지 않는 동안에도 같은 상태를 주기적으로 보내면, 값이 바뀌지 않았으므로 활동으로 보지 않고
+        /// 제한 시간이 지나 발동해야 함. 예전에는 보고마다 타이머가 초기화되어 조이스틱을 꽂아 두면 영영 발동하지 않았음.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 조이스틱이_같은_상태를_계속_보내도_발동한다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Joystick joystick = InputSystem.AddDevice<Joystick>();
+            SetTimeout(ReportCheckTimeoutSeconds, isEnabled: true);
+
+            // 실제 USB 조이스틱처럼 장치 전체 상태를 담은 보고(StateEvent)를 보냄. Set은 컨트롤 하나만 담은 DeltaStateEvent를 보냄.
+            await SendReportsUntilInvoked(() => QueueFullStateReport(joystick));
+
+            Assert.IsTrue(_invoked, "같은 상태 보고만 왔는데 타이머가 초기화되어 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 상태를 직접 해석하는 게임패드(DualShock4 등)도 같은 상태 보고만 오면 활동으로 보지 않아야 함.
+        /// 이 장치들은 손대지 않아도 보고를 계속 보내므로, 터치처럼 모든 이벤트를 활동으로 보면 무입력 복귀가 막힘.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator DualShock4가_같은_상태를_계속_보내도_발동한다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Gamepad gamepad = InputSystem.AddDevice<UnityEngine.InputSystem.DualShock.DualShock4GamepadHID>();
+            SetTimeout(ReportCheckTimeoutSeconds, isEnabled: true);
+
+            // DualShock4는 컨트롤 하나만 담은 DeltaStateEvent를 onEvent 전에 버리므로 장치 전체 상태 보고를 보냄.
+            await SendReportsUntilInvoked(() => QueueFullStateReport(gamepad));
+
+            Assert.IsTrue(_invoked, "DualShock4의 같은 상태 보고가 타이머를 초기화해 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 손대지 않은 축 값이 문턱보다 작게 흔들리는 것(아날로그 잡음)도 활동으로 보지 않아야 함.
+        /// 데드존이 없는 축을 쓰려고 게임패드 트리거로 확인함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 축_값이_조금씩_흔들리기만_하면_발동한다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Gamepad gamepad = InputSystem.AddDevice<Gamepad>();
+            SetTimeout(ReportCheckTimeoutSeconds, isEnabled: true);
+
+            bool isHigh = false;
+            await SendReportsUntilInvoked(() =>
+            {
+                isHigh = !isHigh;
+                Set(gamepad.leftTrigger, isHigh ? 0.05f : 0f);
+            });
+
+            Assert.IsTrue(_invoked, "문턱보다 작은 축 흔들림이 타이머를 초기화해 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 축을 천천히 움직여 보고 하나하나의 변화는 문턱보다 작아도, 마지막 활동 때보다 문턱 이상 움직였으면 활동으로 봐야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 축을_천천히_움직이면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Gamepad gamepad = InputSystem.AddDevice<Gamepad>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            for (int step = 1; step <= 15; step++)
+            {
+                Set(gamepad.leftTrigger, step * 0.02f);
+            }
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "축을 천천히 움직였는데 활동으로 보지 않아 원래 시간 기준으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "축을 움직인 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 키를 누른 채 장치가 리셋되면(포커스를 잃을 때 등) 다음에 같은 키를 누르는 순간도 활동으로 봐야 함.
+        /// 리셋은 onEvent 없이 상태만 바꾸므로, 기준값을 그대로 두면 눌림(1)과 기준값(1)이 같아 놓침.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 장치가_리셋된_뒤_같은_키를_다시_누르면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            // [UnityTest] 에서 Press는 이벤트를 큐에만 넣으므로, 눌림을 적용한 뒤 리셋해야 "누른 채 리셋"이 됨.
+            Press(keyboard.spaceKey);
+            InputSystem.Update();
+            Assert.IsTrue(keyboard.spaceKey.isPressed, "리셋 전에 키가 눌린 상태가 아님");
+            InputSystem.ResetDevice(keyboard);
+            Assert.IsFalse(keyboard.spaceKey.isPressed, "리셋 뒤에도 키가 눌린 상태임");
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Press(keyboard.spaceKey);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "리셋 뒤 다시 누른 키를 활동으로 보지 않아 처음 누른 기준으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "키를 누른 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 조이스틱 버튼을 누르면 활동으로 보고 발동이 늦춰져야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 조이스틱_버튼을_누르면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Joystick joystick = InputSystem.AddDevice<Joystick>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            PressAndRelease(joystick.trigger);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "조이스틱 버튼을 눌렀는데 원래 시간 기준으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "버튼을 누른 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
         /// Pause() 중에는 시간이 아무리 지나도(=영상 재생처럼 긴 무입력 구간) 발동하면 안 됨.
         /// </summary>
         [UnityTest]
@@ -224,6 +407,31 @@ namespace HuliacDev.Tests
             typeof(InactivityTimer).GetField("_timeoutSeconds", Nonpublic).SetValue(_timer, seconds);
             typeof(InactivityTimer).GetField("_isEnabled", Nonpublic).SetValue(_timer, isEnabled);
             _timer.ResetTimer();
+        }
+
+        /// <summary>
+        /// 장치의 지금 상태를 그대로 담은 전체 상태 보고(StateEvent)를 큐에 넣음. 손대지 않은 실제 장치가 주기적으로 보내는 보고를 흉내 냄.
+        /// QueueEvent가 이벤트를 큐로 복사하므로 버퍼는 바로 해제해도 됨.
+        /// </summary>
+        private static void QueueFullStateReport(InputDevice device)
+        {
+            using (StateEvent.From(device, out InputEventPtr eventPtr))
+            {
+                InputSystem.QueueEvent(eventPtr);
+            }
+        }
+
+        /// <summary>
+        /// 발동하거나 제한 시간이 지날 때까지 매 프레임 장치 보고를 보냄. 실제 장치가 상태를 주기적으로 보내는 것을 흉내 냄.
+        /// </summary>
+        private async UniTask SendReportsUntilInvoked(Action sendReport, float timeoutSeconds = 3f)
+        {
+            float deadline = Time.realtimeSinceStartup + timeoutSeconds;
+            while (!_invoked && Time.realtimeSinceStartup < deadline)
+            {
+                sendReport();
+                await UniTask.Yield();
+            }
         }
 
         /// <summary>

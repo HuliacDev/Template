@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MessagePipe;
 using Microsoft.Extensions.Logging;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 using VContainer;
 using HuliacDev.App;
@@ -22,9 +24,21 @@ namespace HuliacDev.Core
     /// Settings.json의 useInactivityTimer가 false거나 resetTime이 0 이하이면 동작하지 않음.
     /// 긴 영상 재생처럼 입력 없이도 사용자가 실제로는 콘텐츠를 보고 있는 구간에서는
     /// Pause()/Resume()으로 카운트를 일시 중지할 수 있음.
+    /// 조이스틱처럼 손대지 않아도 상태를 주기적으로 보내는 장치가 있으므로, 값이 실제로 바뀐 입력만 활동으로 봄.
     /// </summary>
     public class InactivityTimer : MonoBehaviour
     {
+        /// <summary>
+        /// 축 값이 마지막으로 활동으로 본 값에서 이만큼 이상 움직여야 활동으로 봄. 축 범위(-1~1, 0~1)에 비해 작게 잡아
+        /// 사람이 움직이면 바로 넘고, 손대지 않은 아날로그 축의 잡음은 넘지 않게 함.
+        /// </summary>
+        private const float AxisActivityThreshold = 0.1f;
+
+        /// <summary>
+        /// 축마다 마지막으로 활동으로 본 값. 보고마다 조금씩 움직이는 느린 조작도 누적해 잡으려고 직전 상태가 아니라 이 값과 비교함.
+        /// </summary>
+        private readonly Dictionary<InputControl, float> _axisBaselines = new Dictionary<InputControl, float>();
+
         private IPublisher<InactivityTimeoutEvent> _publisher;
         private ILogger<InactivityTimer> _logger;
         private AppSettingsProvider _settingsProvider;
@@ -69,13 +83,14 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 모든 입력 장치의 전역 이벤트 구독을 시작함.
+        /// 모든 입력 장치의 전역 이벤트와 장치 변경 알림 구독을 시작함.
         /// </summary>
         private void OnEnable()
         {
             if (!_isOriginal) return;
 
             InputSystem.onEvent += OnAnyInputEvent;
+            InputSystem.onDeviceChange += OnDeviceChange;
         }
 
         /// <summary>
@@ -84,6 +99,21 @@ namespace HuliacDev.Core
         private void OnDisable()
         {
             InputSystem.onEvent -= OnAnyInputEvent;
+            InputSystem.onDeviceChange -= OnDeviceChange;
+            _axisBaselines.Clear();
+        }
+
+        /// <summary>
+        /// 장치가 제거되거나 리셋되면 축 기준값을 모두 비움. 앱을 끄기 전까지 OnDisable이 불리지 않으므로, 제거 때 비우지 않으면
+        /// 뽑은 장치의 컨트롤이 사전에 남아 장치를 붙잡음. 리셋(포커스를 잃을 때 등)은 onEvent 없이 상태만 기본값으로 바꾸므로,
+        /// 비우지 않으면 누른 채 리셋된 키를 다시 누르는 순간을 기준값과 같아 놓침. 기준값은 다음 이벤트에서 그때 값으로 다시 잡힘.
+        /// </summary>
+        private void OnDeviceChange(InputDevice device, InputDeviceChange change)
+        {
+            if (change == InputDeviceChange.Removed || change == InputDeviceChange.SoftReset || change == InputDeviceChange.HardReset)
+            {
+                _axisBaselines.Clear();
+            }
         }
 
         /// <summary>
@@ -181,14 +211,72 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 마우스/터치/키보드 등 모든 입력 장치의 이벤트를 감지하여 활동으로 취급함.
+        /// 마우스/터치/키보드/조이스틱 등 모든 입력 장치의 이벤트 가운데 값이 실제로 바뀐 것을 활동으로 취급함.
         /// UI 레이캐스트 대상 여부와 무관하게 화면 어디를 눌러도 감지되도록 Input System의
         /// 전역 이벤트를 사용함(특정 UI 위에 전체 화면 캐처를 깔면 다른 UI의 입력을 가로채는
         /// 부작용이 생기므로 피함).
         /// </summary>
         private void OnAnyInputEvent(InputEventPtr eventPtr, InputDevice device)
         {
+            if (!HasActivity(eventPtr, device)) return;
+
             ResetTimer();
+        }
+
+        /// <summary>
+        /// 상태 이벤트에 사람이 조작한 변화가 있는지 판단함.
+        /// <para>
+        /// Input System은 값이 바뀌었는지 보지 않고 장치가 보낸 보고마다 onEvent를 부르므로, 조이스틱처럼 손대지 않아도
+        /// 상태를 주기적으로 보내는 장치를 꽂아 두면 보고마다 타이머가 초기화되어 시간 초과가 나지 않았음. 그래서 지금 상태와
+        /// 다른 컨트롤만 보고(잡음으로 표시된 컨트롤은 제외됨), 축은 마지막으로 활동으로 본 값에서 문턱 이상 움직였을 때만
+        /// 활동으로 봄. 장치 연결·해제 같은 상태 이벤트가 아닌 이벤트는 활동이 아님.
+        /// </para>
+        /// <para>
+        /// 마우스·펜·터치스크린(Pointer)은 예전처럼 모든 상태 이벤트를 활동으로 봄. 손대지 않으면 보고를 보내지 않고,
+        /// 터치스크린은 터치 하나씩(TouchState) 보내 장치 상태와 형식이 달라 바뀐 컨트롤을 세면 새 터치를 찾지 못하며,
+        /// 마우스는 휠·이동량을 이벤트 없이 프레임마다 0으로 되돌려 같은 방향으로 계속 굴리는 휠을 기준값 비교로는 놓침.
+        /// PlayStation·Switch 게임패드도 상태를 직접 해석하는 장치지만 onEvent 전에 이벤트를 장치 형식으로 바꿔 두므로 판정을 거침.
+        /// </para>
+        /// </summary>
+        private bool HasActivity(InputEventPtr eventPtr, InputDevice device)
+        {
+            if (!eventPtr.IsA<StateEvent>() && !eventPtr.IsA<DeltaStateEvent>()) return false;
+            if (device is Pointer) return true;
+
+            bool hasActivity = false;
+            foreach (InputControl control in eventPtr.EnumerateChangedControls(device))
+            {
+                if (control is AxisControl axis)
+                {
+                    if (HasAxisMoved(axis, eventPtr)) hasActivity = true;
+                }
+                else
+                {
+                    hasActivity = true;
+                }
+            }
+
+            return hasActivity;
+        }
+
+        /// <summary>
+        /// 축 값이 마지막으로 활동으로 본 값에서 문턱 이상 움직였는지 판단하고, 움직였으면 그 값을 새 기준으로 삼음.
+        /// 처음 보는 축은 이벤트를 받기 전의 현재 값을 기준으로 삼음. 버튼·키도 축(0·1)이라 누르고 뗄 때마다 문턱을 넘음.
+        /// </summary>
+        private bool HasAxisMoved(AxisControl axis, InputEventPtr eventPtr)
+        {
+            if (!axis.ReadValueFromEvent(eventPtr, out float value)) return false;
+
+            if (!_axisBaselines.TryGetValue(axis, out float baseline))
+            {
+                baseline = axis.ReadValue();
+                _axisBaselines[axis] = baseline;
+            }
+
+            if (Mathf.Abs(value - baseline) < AxisActivityThreshold) return false;
+
+            _axisBaselines[axis] = value;
+            return true;
         }
 
         /// <summary>
