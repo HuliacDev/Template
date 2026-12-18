@@ -104,12 +104,16 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 장치가 제거되면 축 기준값을 모두 비움. 앱을 끄기 전까지 OnDisable이 불리지 않으므로, 비우지 않으면 뽑은 장치의
-        /// 컨트롤이 사전에 남아 장치를 붙잡음. 남은 장치의 기준값은 다음 이벤트에서 그때 값으로 다시 잡힘.
+        /// 장치가 제거되거나 리셋되면 축 기준값을 모두 비움. 앱을 끄기 전까지 OnDisable이 불리지 않으므로, 제거 때 비우지 않으면
+        /// 뽑은 장치의 컨트롤이 사전에 남아 장치를 붙잡음. 리셋(포커스를 잃을 때 등)은 onEvent 없이 상태만 기본값으로 바꾸므로,
+        /// 비우지 않으면 누른 채 리셋된 키를 다시 누르는 순간을 기준값과 같아 놓침. 기준값은 다음 이벤트에서 그때 값으로 다시 잡힘.
         /// </summary>
         private void OnDeviceChange(InputDevice device, InputDeviceChange change)
         {
-            if (change == InputDeviceChange.Removed) _axisBaselines.Clear();
+            if (change == InputDeviceChange.Removed || change == InputDeviceChange.SoftReset || change == InputDeviceChange.HardReset)
+            {
+                _axisBaselines.Clear();
+            }
         }
 
         /// <summary>

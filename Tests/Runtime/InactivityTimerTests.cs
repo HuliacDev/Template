@@ -305,6 +305,34 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// 키를 누른 채 장치가 리셋되면(포커스를 잃을 때 등) 다음에 같은 키를 누르는 순간도 활동으로 봐야 함.
+        /// 리셋은 onEvent 없이 상태만 바꾸므로, 기준값을 그대로 두면 눌림(1)과 기준값(1)이 같아 놓침.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 장치가_리셋된_뒤_같은_키를_다시_누르면_발동이_늦춰진다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+
+            // [UnityTest] 에서 Press는 이벤트를 큐에만 넣으므로, 눌림을 적용한 뒤 리셋해야 "누른 채 리셋"이 됨.
+            Press(keyboard.spaceKey);
+            InputSystem.Update();
+            Assert.IsTrue(keyboard.spaceKey.isPressed, "리셋 전에 키가 눌린 상태가 아님");
+            InputSystem.ResetDevice(keyboard);
+            Assert.IsFalse(keyboard.spaceKey.isPressed, "리셋 뒤에도 키가 눌린 상태임");
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Press(keyboard.spaceKey);
+
+            await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "리셋 뒤 다시 누른 키를 활동으로 보지 않아 처음 누른 기준으로 발동함");
+
+            await AwaitInvocation();
+            Assert.IsTrue(_invoked, "키를 누른 뒤 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
         /// 조이스틱 버튼을 누르면 활동으로 보고 발동이 늦춰져야 함.
         /// </summary>
         [UnityTest]
