@@ -4,6 +4,18 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-18 15:20] Claude → Antigravity + 서브에이전트 · 입력 로그와 조이스틱 무입력 (feat/input-log-joystick-idle)
+- 요청: 키보드·마우스·조이스틱 버튼 입력을 로그에 남기고, 상태를 주기적으로 보내는 조이스틱이 무입력 타이머를 막지 않게.
+- 변경: `InputLogger`(누를 때만 한 줄, `ConfigureInputLog` 로 항상 등록). `InactivityTimer` 는 Pointer(마우스·펜·터치)를 뺀 장치에서 바뀐 컨트롤만, 축은 마지막 활동 값에서 0.1 이상일 때만 활동. 26.12.18-1.
+- Claude 확인: 고치기 전 코드에서 같은 상태 보고·축 흔들림 테스트 실패 재현. Template_Dev 컴파일 에러 0, 전체 PlayMode 392/394(2건은 원래 Ignore), 휠 테스트 추가 뒤 두 테스트 묶음 18/18. 직접 돌린 테스트에서 터치가 활동으로 안 잡히는 것을 찾아 고침.
+- 서브에이전트 (1묶음):
+  - 문서·CHANGELOG·버전 → 지적 3건(마우스·터치 예외, 게임패드 트리거도 버튼으로 남음, 경로 앞 장치 이름 설명) → 문구 고침
+- 교차 검증 (agy gemini-4-neon-high + 서브에이전트, 2묶음):
+  - InactivityTimer 판정 → 둘 다 지적: IInputStateCallbackReceiver 예외가 DualShock4·DualSense·Switch Pro까지 걸러 냄 → 고침. agy만 지적: 뽑은 장치의 축 기준값이 남음 → 장치 제거 때 비움. 둘 다 지적: 형식이 다른 상태 이벤트면 열거가 예외 → 반영 안 함(`stateFormat` 이 internal 이고 Input System도 버리는 비정상 이벤트, 실제 경로 못 찾음)
+  - InputLogger 판정·등록 → 둘 다 통과. 테스트 보강 제안(아날로그 트리거, 전체 상태 이벤트) → 2건 추가
+  - 재검증(12-18): 둘 다 지적: 마우스 휠을 같은 방향으로 계속 굴리면 두 번째 칸부터 놓침 → Pointer 전체를 예전처럼 활동으로 되돌리고 테스트 추가. DualShock4 테스트가 DeltaStateEvent라 onEvent 전에 버려짐 → 전체 상태 이벤트로 바꾸고 중간 구현에서 실패 확인
+- 남은 것: 실제 USB 조이스틱으로 현장 확인 안 함. 값이 그대로인 채 누르고 있는 버튼·스틱은 누른 순간만 활동(USAGE에 Pause 안내). Windows 터치가 마우스 클릭으로도 들어오면 터치마다 `/Mouse/leftButton` 이 남을 수 있음(실기 확인 필요). 조이스틱 hat 방향은 버튼이라 로그에 남음.
+
 ### [2026-12-17 12:32] Claude → Antigravity + 서브에이전트 · 옵션 패널 탭별 아래 줄 버튼 (feat/options-footer-button)
 - 요청: 프로젝트 탭의 저장 후 재시작 버튼을 닫기 버튼 옆에 두기.
 - 변경: OptionsPanel.AddFooterButton(tab, label, onClick) 추가. AddTab 탭에만, 그 탭을 골랐을 때 닫기 버튼 바로 왼쪽에 보임. 테스트 2건. 26.12.17-3.

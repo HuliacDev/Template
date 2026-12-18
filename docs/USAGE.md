@@ -67,6 +67,8 @@ public class PanelManager : MonoBehaviour
 
 `ApiManagerBase`를 함께 쓰는 프로젝트라면, 타임아웃으로 복귀했을 때 `move_idle_timeout` 로그가 자동으로 전송됩니다(`ApiManagerBase`가 `InactivityTimeoutEvent`를 직접 구독함). 종료 버튼처럼 사용자가 직접 첫 화면으로 돌아가는 일반적인 경우에는 `IPublisher<MoveIdleEvent>.Publish(new MoveIdleEvent())`를 호출하면 동일하게 `move_idle` 로그가 자동 전송됩니다(`ApiManagerBase`를 직접 참조할 필요 없음). 두 경우 모두 실제 화면 전환 로직과는 무관하므로, 위 `ReturnToFirstPanel` 같은 복귀 함수 안에서 로그를 직접 호출할 필요는 없습니다(아웃트로 등 특정 씬에서 타임아웃 시 정상 관람 완료로 집계하는 등 분기가 필요하면 `ApiManagerBase.OnInactivityTimeout()` / `OnMoveIdle()` 가상 메서드를 override).
 
+키보드·조이스틱·게임패드는 값이 실제로 바뀐 입력만 활동으로 봅니다. 조이스틱처럼 손대지 않아도 상태를 주기적으로 보내는 장치를 꽂아 둬도 타이머가 초기화되지 않으며, 축(스틱·트리거 등)은 마지막으로 활동으로 본 값에서 0.1 이상 움직여야 활동으로 봅니다(손대지 않은 축의 작은 흔들림은 무시). 마우스·펜·터치는 예전처럼 들어온 상태 이벤트를 모두 활동으로 봅니다. 값이 그대로인 채 누르고 있는 키나 끝까지 밀어 둔 스틱은 누른 순간 한 번만 활동으로 보므로, 오래 누르고 있는 조작이 있는 콘텐츠는 그동안 `Pause()` 를 씁니다.
+
 긴 영상 재생처럼 입력 없이도 사용자가 실제로는 콘텐츠를 보고 있는 구간에서는 재생 시작/종료 시점에 `Pause()`/`Resume()`을 호출해 그동안 카운트가 멈추도록 합니다.
 
 ```csharp
@@ -75,6 +77,12 @@ public class PanelManager : MonoBehaviour
 void OnVideoStarted() => _inactivityTimer?.Pause();
 void OnVideoFinished() => _inactivityTimer?.Resume();
 ```
+
+## InputLogger (입력 로그)
+
+키보드 키·마우스 버튼·조이스틱(게임패드 포함) 버튼을 누를 때마다 로그에 `[InputLogger] Pressed /Keyboard/space` 처럼 한 줄씩 남깁니다. 현장에서 버튼이 안 먹는다거나 무입력 복귀가 이상할 때 입력이 앱에 실제로 들어왔는지 로그 파일로 확인하는 용도입니다. 누를 때만 남기고 뗄 때·마우스 이동·스틱·터치는 남기지 않습니다(게임패드 트리거는 끝까지 당겨 눌림 기준을 넘으면 버튼으로 남김). 경로 앞부분이 장치 이름이라 조이스틱이 여러 대여도 어느 장치인지 알 수 있습니다.
+
+`RootLifetimeScope` 가 등록해 항상 켜져 있으며 씬 배치는 필요 없습니다. 남기지 않으려면 파생 스코프에서 `ConfigureInputLog` 를 빈 본문으로 override합니다.
 
 ## 효과음 미리 불러오기 (SoundManager.PreloadAsync)
 

@@ -6,7 +6,7 @@
 
 - 현장 설정: `StreamingAssets/Settings.json` 하나로 효과음·폰트·무입력 복귀·프레임레이트·자동 재시작을 빌드한 뒤에도 바꿉니다.
 - DI 구성: `RootLifetimeScope` 가 로깅·MessagePipe·설정·입력과 씬에 둔 공통 매니저(UI·Fade·Sound·Video, API 로그, Arduino, 무입력 타이머)를 등록하고, 프로젝트는 `GameManagerBase` 를 상속해 시작합니다.
-- 현장 운영: 무입력 복귀, 로그 파일 회전·30일 보관. Windows 빌드는 포커스를 잃은 창을 되찾고, 설정하면 창을 항상 위에 두거나(`alwaysOnTop`) 크래시·응답 없음·Alt+F4 뒤 자동으로 다시 켭니다(`autoRestart`).
+- 현장 운영: 무입력 복귀, 키·마우스·조이스틱 버튼 입력 로그, 로그 파일 회전·30일 보관. Windows 빌드는 포커스를 잃은 창을 되찾고, 설정하면 창을 항상 위에 두거나(`alwaysOnTop`) 크래시·응답 없음·Alt+F4 뒤 자동으로 다시 켭니다(`autoRestart`).
 - 장치·네트워크: 시리얼 아두이노(`ArduinoManager`), 랜 장치 UDP·TCP 클라이언트, 사내 로그 서버 전송(시작·종료·idle·외부 API)과 재시도, 인터넷 연결 상태 감시
 - 에디터 메뉴: 스택 패키지 한 번에 업데이트, Windows 빌드 뒤 zip 보관·복사
 
@@ -22,7 +22,7 @@
 ```
 Runtime/
 ├─ App/         RootLifetimeScope(DI 구성 진입점)
-├─ Core/        GameManagerBase, InactivityTimer, WindowFocusRestorer, AutoRestartWatchdog, StateMachine
+├─ Core/        GameManagerBase, InactivityTimer, InputLogger, WindowFocusRestorer, AutoRestartWatchdog, StateMachine
 ├─ Data/        Settings 스키마, AppSettingsProvider
 ├─ Hardware/    ArduinoManager
 ├─ Input/       TemplateInputActions

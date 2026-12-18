@@ -80,6 +80,7 @@ namespace HuliacDev.App
             ConfigureNetwork(builder);
             ConfigureWindowFocus(builder);
             ConfigureAutoRestart(builder);
+            ConfigureInputLog(builder);
             ConfigureCoreComponents(builder);
             ConfigureOptionalComponents(builder);
         }
@@ -115,6 +116,16 @@ namespace HuliacDev.App
             builder.RegisterEntryPoint<AutoRestartWatchdog>(
                 resolver => new AutoRestartWatchdog(LogDirectory, resolver.Resolve<AppSettingsProvider>(), resolver.Resolve<ILogger<AutoRestartWatchdog>>()),
                 Lifetime.Singleton);
+        }
+
+        /// <summary>
+        /// 키보드 키·마우스 버튼·조이스틱 버튼을 누를 때마다 로그에 한 줄씩 남기는 InputLogger를 엔트리포인트로 등록함.
+        /// 현장에서 입력이 앱에 들어왔는지 로그 파일로 확인하기 위한 것이며 항상 켜져 있음.
+        /// 남기지 않으려면 이 메서드를 빈 본문으로 override할 것.
+        /// </summary>
+        protected virtual void ConfigureInputLog(IContainerBuilder builder)
+        {
+            builder.RegisterEntryPoint<InputLogger>(Lifetime.Singleton);
         }
 
         /// <summary>
