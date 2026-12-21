@@ -4,6 +4,13 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 12:00] Claude → 서브에이전트 · PlayMode 테스트 결과와 InputLogger 테스트 수정 (feat/own-debug-tools, feat/overridable-managers)
+- 요청: 사용자가 Template_Dev Test Runner로 PlayMode 전체를 돌려 실패 1건(`누른_키에_묶인_켜진_액션을_붙인다`)을 알림.
+- 변경: 루트 스코프가 켠 템플릿 입력 액션 `System/ToggleInspector` 도 같은 줄에 붙어 정확 일치 단언이 실패한 것이라, 테스트 액션이 붙고 꺼진 액션이 안 붙는지만 확인하도록 단언을 고침(런타임 코드는 그대로).
+- Claude 확인: 사용자가 수정 뒤 `feat/overridable-managers`(#129 포함)에서 PlayMode 전체 통과를 확인.
+- 서브에이전트 (unity-reviewer): 단언이 원래 의도를 검증하는지, `List<string>`·StringAssert 사용 → 통과. 실패 때 실제 줄을 보여 주자는 제안 → 반영.
+- 남은 것: 실기 확인(I 키 창 모양·끌기·슬라이더, D 키 도구 모음·정보 화면, 로그 문구, 빌드 exe의 Build 줄), override 예시를 실제 프로젝트에서 써 보기.
+
 ### [2026-12-21 11:05] Claude → Antigravity + 서브에이전트 · 템플릿 매니저·서비스 override 가능하게 (feat/overridable-managers, feat/own-debug-tools 위)
 - 요청: 템플릿의 메서드를 프로젝트에서 override할 수 있게(범위: 템플릿 매니저 전반).
 - 변경: 매니저·서비스 19개의 sealed를 풀고 인스턴스 메서드 300곳을 public virtual / protected virtual로(스크립트로 기계적 변환). private 중첩 형식·백엔드를 주고받는 21곳은 private 유지(CS0050·CS0051). 인터페이스 명시 구현 6곳을 public virtual로. USAGE "템플릿 매니저·서비스 확장" 절.
