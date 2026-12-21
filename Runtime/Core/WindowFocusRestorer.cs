@@ -40,7 +40,7 @@ namespace HuliacDev.Core
     /// 점검하려고 앱을 끌 때는 이 키로 먼저 끔. 토글 키가 있을 때만 Alt+F4 재시작을 켬(없으면 끌 방법이 없기 때문).
     /// </para>
     /// </summary>
-    public sealed class WindowFocusRestorer : IStartable, ITickable, IDisposable
+    public class WindowFocusRestorer : IStartable, ITickable, IDisposable
     {
         /// <summary>
         /// 실제 포그라운드 창이 이 앱의 창인지 확인하고, 항상 위가 켜져 있으면 이 앱의 창이 모두 항상 위인지 다시 확인하는 간격(초).
@@ -88,7 +88,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// VContainer 컨테이너 빌드 완료 시 자동 호출됨. 토글 키를 연결하고 앱 종료와 연결된 토큰으로 설정 로드를 시작함.
         /// </summary>
-        void IStartable.Start()
+        public virtual void Start()
         {
             if (_inputActions != null)
             {
@@ -111,7 +111,7 @@ namespace HuliacDev.Core
         /// Settings.json에서 대기 시간·재시도 간격과 항상 위 사용 여부를 읽어, Windows 스탠드얼론 빌드에서만 감시를 시작함.
         /// Settings.json을 읽지 못하면 AppSettingsProvider가 대체 설정을 돌려주므로 기본 타이밍으로, 항상 위 없이 동작함.
         /// </summary>
-        private async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
         {
             Settings settings;
             try
@@ -138,7 +138,7 @@ namespace HuliacDev.Core
         /// 운영자 키 입력으로 포커스 복구(항상 위를 켰으면 항상 위도 함께)와 Alt+F4 재시작을 끄거나 켜고, 바뀐 상태를 화면에 잠깐 보여 줌.
         /// 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleFocusRestore(InputAction.CallbackContext _)
+        protected virtual void OnToggleFocusRestore(InputAction.CallbackContext _)
         {
             if (TextInputFocus.IsTyping) return;
 
@@ -229,7 +229,7 @@ namespace HuliacDev.Core
         /// 토글 키가 끄고 켜는 기능의 켜짐·꺼짐을 화면 위쪽에 잠깐 표시하고, 둘째 줄에 자동 재시작 감시 상태를 보여 줌. 상태가 로그에만 남으면
         /// 유지보수 중 꺼 둔 채 잊기 쉬워, 끌 때는 다시 켜는 키도 함께 보여 줌. 키 이름은 ConfigureInputBindings로 바꾼 바인딩을 그대로 따름.
         /// </summary>
-        private void ShowToggleStatus(string featureName, bool isPlural, string watchdogLine)
+        protected virtual void ShowToggleStatus(string featureName, bool isPlural, string watchdogLine)
         {
             if (!_statusOverlay)
             {
@@ -252,7 +252,7 @@ namespace HuliacDev.Core
         /// 다음 시도 시각이 되면 창을 앞으로 가져오도록 시도하고, 항상 위를 켰으면 주기적으로 다시 적용함.
         /// 키로 꺼져 있거나 앱 종료가 시작됐으면 둘 다 하지 않음.
         /// </summary>
-        void ITickable.Tick()
+        public virtual void Tick()
         {
             if (!_isActive || !_isRestoreOn || _cts == null || _cts.IsCancellationRequested) return;
 
@@ -287,7 +287,7 @@ namespace HuliacDev.Core
         /// 설정 값으로 시도 일정을 만들고 포커스 변경 이벤트 구독을 시작함.
         /// 시작 시점에 이미 포커스가 없으면(예: 부팅 직후 다른 창이 앞에 있음) 곧바로 대기를 시작함.
         /// </summary>
-        private void Activate(Settings settings)
+        protected virtual void Activate(Settings settings)
         {
             _schedule = new FocusRestoreSchedule(settings.focusRestoreDelay, settings.focusRestoreRetryInterval);
 
@@ -333,7 +333,7 @@ namespace HuliacDev.Core
         /// Unity가 포커스를 얻었다고 알려도 실제 포그라운드 창이 이 앱의 것이 아니면(복구 시도가 거부된 경우 등) 기다리기를 계속함.
         /// 대기를 끝냈다가 CheckForeground가 곧바로 다시 시작하면 실패 경고·로그가 되풀이되기 때문.
         /// </summary>
-        private void OnFocusChanged(bool hasFocus)
+        protected virtual void OnFocusChanged(bool hasFocus)
         {
             if (hasFocus)
             {
@@ -364,7 +364,7 @@ namespace HuliacDev.Core
         /// 보조 디스플레이 창 등 이 앱의 다른 창이 앞에 있으면 아무것도 하지 않고 Unity의 포커스 이벤트에 맡김. 키 입력이 그 창으로
         /// 들어가는지 여기서는 알 수 없어, 이 확인을 넣기 전과 같게 둠(Unity가 포커스를 잃었다고 알리면 대기 시간 뒤 되찾을 창을 앞으로 가져옴).
         /// </summary>
-        private void CheckForeground(double now)
+        protected virtual void CheckForeground(double now)
         {
             IntPtr foregroundWindow = NativeMethods.GetForegroundWindow();
             if (foregroundWindow != IntPtr.Zero && foregroundWindow == ResolveOwnWindow())
@@ -385,7 +385,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 포커스가 돌아왔음을 기록하고 창 핸들을 다시 기억함. 되찾으려고 시도했던 경우에만 몇 번 만에 돌아왔는지 남김.
         /// </summary>
-        private void MarkFocusReturned()
+        protected virtual void MarkFocusReturned()
         {
             RememberActiveWindow();
 
@@ -398,7 +398,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 앱 창을 앞으로 가져오도록 한 번 시도하고, 이번 포커스 이탈에서 처음 실패했을 때만 경고를 남김.
         /// </summary>
-        private void TryRestoreFocus()
+        protected virtual void TryRestoreFocus()
         {
             IntPtr windowHandle = ResolveOwnWindow();
             bool succeeded = windowHandle != IntPtr.Zero && NativeMethods.BringToForeground(windowHandle);
@@ -419,7 +419,7 @@ namespace HuliacDev.Core
         /// 이 앱의 창을 모두 항상 위로 두거나 풀고, 상태가 바뀐 창이 있을 때만 로그를 남김.
         /// 이미 항상 위인 창은 건드리지 않으므로, 나중에 항상 위로 뜬 다른 창(화상 키보드 등)과 순서를 다투지 않음.
         /// </summary>
-        private void SetAlwaysOnTop(bool isOnTop)
+        protected virtual void SetAlwaysOnTop(bool isOnTop)
         {
             int changedCount = NativeMethods.SetOwnWindowsTopmost(isOnTop);
             if (changedCount == 0 || _logger == null) return;
@@ -430,7 +430,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 포커스가 있을 때 현재 스레드의 활성 창(이 앱의 창)을 기억함.
         /// </summary>
-        private void RememberActiveWindow()
+        protected virtual void RememberActiveWindow()
         {
             IntPtr activeWindow = NativeMethods.GetActiveWindow();
             if (activeWindow != IntPtr.Zero)
@@ -443,7 +443,7 @@ namespace HuliacDev.Core
         /// 기억한 창 핸들이 유효하면 그대로 쓰고, 없거나 무효하면 이 프로세스의 Unity 창을 찾아 기억함.
         /// 앱이 한 번도 포커스를 얻지 못한 채 시작된 경우를 위한 대체 경로임.
         /// </summary>
-        private IntPtr ResolveOwnWindow()
+        protected virtual IntPtr ResolveOwnWindow()
         {
             if (_windowHandle != IntPtr.Zero && NativeMethods.IsWindow(_windowHandle))
             {
@@ -657,7 +657,7 @@ namespace HuliacDev.Core
         /// 컨테이너 파기 시 VContainer가 자동 호출함. 포커스 이벤트·키 입력 구독과 설정 로드, 상태 표시 오버레이를 정리하고,
         /// 이 서비스가 켠 항상 위를 풂.
         /// </summary>
-        void IDisposable.Dispose()
+        public virtual void Dispose()
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             Application.focusChanged -= OnFocusChanged;

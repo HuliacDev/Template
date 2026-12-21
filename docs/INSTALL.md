@@ -133,7 +133,7 @@ Debug.Log(injector.GetType().Name);
 
 씬을 바꾸는 프로젝트는 `RootLifetimeScope` 를 상속한 스코프를 씬에 두지 말고 프리팹으로 만들어 VContainer의 루트 스코프로 지정합니다. 앱이 시작될 때 한 번 만들어져 씬이 바뀌어도 남습니다.
 
-1. 빈 오브젝트에 프로젝트 스코프(`RootLifetimeScope` 파생 클래스, 코드는 아래 [씬 구성](#씬-구성)의 `TestLifetimeScope` 와 같음)를 붙이고, 그 아래에 `GameManager`·`SystemCanvas.prefab`·`Reporter` 와 앱 내내 쓰는 매니저(`SoundManager`, `InactivityTimer` 등)를 자식으로 둡니다. `GameManager` 의 `reporter`·`inspectorContainer` 를 이 안의 오브젝트로 연결하고 프리팹으로 저장합니다. 씬에 있던 같은 오브젝트는 지웁니다(스코프는 자기와 함께 있는 오브젝트만 찾아 등록함).
+1. 빈 오브젝트에 프로젝트 스코프(`RootLifetimeScope` 파생 클래스, 코드는 아래 [씬 구성](#씬-구성)의 `TestLifetimeScope` 와 같음)를 붙이고, 그 아래에 `GameManager`·`SystemCanvas.prefab`·`LogViewer` 와 앱 내내 쓰는 매니저(`SoundManager`, `InactivityTimer` 등)를 자식으로 둡니다. `GameManager` 의 `logViewer`·`inspectorContainer`(SystemCanvas의 `Container`) 를 이 안의 오브젝트로 연결하고 프리팹으로 저장합니다. 씬에 있던 같은 오브젝트는 지웁니다(스코프는 자기와 함께 있는 오브젝트만 찾아 등록함).
 2. **Assets > Create > VContainer > VContainer Settings** 로 설정 에셋을 만듭니다(Player Settings의 Preloaded Assets에 자동으로 들어감).
 3. 에셋의 **Root Lifetime Scope** 에 1번 프리팹을 넣습니다.
 
@@ -166,7 +166,7 @@ SampleScene
 ├─ GameManager        : GameManagerBase를 상속한 프로젝트 고유 클래스
 ├─ TestLifetimeScope  : RootLifetimeScope를 상속한 씬 스코프
 ├─ SystemCanvas       : Runtime/Prefabs/SystemCanvas.prefab (필수)
-├─ Reporter           : Reporter + ReporterMessageReceiver
+├─ LogViewer          : LogViewer (화면을 그리는 LogViewerGUI는 없으면 저절로 붙음)
 ├─ Managers           : UIManager + SoundManager
 └─ EventSystem        : InputSystemUIInputModule
 ```

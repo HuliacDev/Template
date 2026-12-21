@@ -35,7 +35,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 페이드 진행 중 캔버스에 적용될 sortingOrder를 설정함.
         /// </summary>
-        public void SetSortingOrder(int order)
+        public virtual void SetSortingOrder(int order)
         {
             _activeSortingOrder = order;
         }
@@ -45,7 +45,7 @@ namespace HuliacDev.UI
         /// ZLogger 할당.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<FadeManager> logger)
+        public virtual void Construct(ILogger<FadeManager> logger)
         {
             _logger = logger;
         }
@@ -54,7 +54,7 @@ namespace HuliacDev.UI
         /// 씬 전환 시 페이드 UI 상태 유지를 위해 파괴를 방지하고 초기화함.
         /// 중복 생성 시 기존 객체를 보존하고 새로 생성된 객체를 파괴함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<FadeManager>.CheckDuplicate(this, out _isOriginal))
             {
@@ -67,7 +67,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 원본 객체 파괴 시 정적 플래그를 해제하여 다음 번 생성이 가능하게 함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<FadeManager>.Release(_isOriginal);
         }
@@ -76,7 +76,7 @@ namespace HuliacDev.UI
         /// 동적으로 캔버스와 페이드용 검은 이미지를 생성함.
         /// 하드코딩된 UI 의존성을 줄이고 런타임에 독립적으로 동작하기 위함.
         /// </summary>
-        private void CreateFadeUI()
+        protected virtual void CreateFadeUI()
         {
             GameObject canvasObj = new GameObject("FadeCanvas");
             canvasObj.transform.SetParent(transform);
@@ -117,7 +117,7 @@ namespace HuliacDev.UI
         /// 화면을 점진적으로 어둡게(또는 지정된 색상으로) 처리함.
         /// 끝까지 어두워졌으면 true. 다른 페이드가 진행 중이라 무시됐거나 취소됐으면 false이므로, 뒤이어 씬을 바꾸는 호출자는 이 값을 확인함.
         /// </summary>
-        public async UniTask<bool> FadeOutAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
+        public virtual async UniTask<bool> FadeOutAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
         {
             // 진행 중이면 요청을 무시함. 호출자는 await가 끝나면 페이드가 완료된 줄 알기 때문에,
             // 무음으로 넘기면 "화면이 검은 채로 멈췄다" 같은 증상의 원인을 추적할 수 없음.
@@ -147,7 +147,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 화면을 점진적으로 밝게(투명하게) 처리함. 끝까지 밝아졌으면 true, 무시됐거나 취소됐으면 false.
         /// </summary>
-        public async UniTask<bool> FadeInAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
+        public virtual async UniTask<bool> FadeInAsync(float duration, Color? color = null, CancellationToken cancellationToken = default)
         {
             // FadeOut과 동일한 이유로 무시 사유를 남김.
             // 특히 FadeIn이 무시되면 화면이 검은 상태로 남아 증상이 심각함.
@@ -178,7 +178,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 페이드 이미지의 RGB 색상을 변경함 (기존 알파값은 유지).
         /// </summary>
-        private void SetFadeColor(Color color)
+        protected virtual void SetFadeColor(Color color)
         {
             if (_fadeImage)
             {
@@ -189,7 +189,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 페이드 효과의 핵심 알파값 보간 로직.
         /// </summary>
-        private async UniTask<bool> FadeAsync(float startAlpha, float endAlpha, float duration, bool isFadeOut, CancellationToken cancellationToken)
+        protected virtual async UniTask<bool> FadeAsync(float startAlpha, float endAlpha, float duration, bool isFadeOut, CancellationToken cancellationToken)
         {
             _isTransitioning = true;
 

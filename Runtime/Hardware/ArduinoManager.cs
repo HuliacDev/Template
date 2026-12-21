@@ -171,7 +171,7 @@ namespace HuliacDev.Hardware
         /// VContainer 의존성 주입으로 로거를 할당함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<ArduinoManager> logger)
+        public virtual void Construct(ILogger<ArduinoManager> logger)
         {
             _logger = logger;
         }
@@ -179,7 +179,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 중복 생성 시 기존 객체를 보존하고 새로 생성된 객체를 파괴함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<ArduinoManager>.CheckDuplicate(this, out _isOriginal))
             {
@@ -195,7 +195,7 @@ namespace HuliacDev.Hardware
         /// 앞선 ConnectAsync는 멈추고, 앞선 스캔이나 진행 중인 자동 재연결 스캔이 끝난 뒤 스캔함. 기다리는 사이 더 새 ConnectAsync가 오거나
         /// Disconnect가 불리면 스캔하지 않고 끝나므로, 끝난 뒤 연결됐는지는 IsConnected로 확인함.
         /// </summary>
-        public async UniTask ConnectAsync(int baudRate, string expectedHandshake,
+        public virtual async UniTask ConnectAsync(int baudRate, string expectedHandshake,
             int maxRetries = DefaultMaxRetries, int retryDelayMs = DefaultRetryDelayMs)
         {
             if (string.IsNullOrEmpty(expectedHandshake))
@@ -237,7 +237,7 @@ namespace HuliacDev.Hardware
         /// 스캔 차례를 얻은 뒤 실제로 포트를 스캔해 연결함. 기다리는 사이 더 새 ConnectAsync가 왔거나 수동 해제됐거나
         /// 이미 연결됐으면 스캔하지 않으며, 이번 연결은 수동 해제(Disconnect)나 새 ConnectAsync로도 멈출 수 있게 함.
         /// </summary>
-        private async UniTask ConnectWithGateAsync(int generation, int baudRate, string expectedHandshake, int maxRetries, int retryDelayMs,
+        protected virtual async UniTask ConnectWithGateAsync(int generation, int baudRate, string expectedHandshake, int maxRetries, int retryDelayMs,
             CancellationToken destroyToken)
         {
             // 차례를 얻은 직후 파괴됐으면 OnDestroy가 수동 해제 표시를 세워도 파괴 취소로 전달함(예전처럼 OCE).
@@ -285,7 +285,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 진행 중인 첫 연결(ConnectAsync)의 스캔과 대기를 멈춤. 해제는 ConnectAsync가 끝날 때 맡음.
         /// </summary>
-        private void StopConnect()
+        protected virtual void StopConnect()
         {
             CancellationTokenSource cts = Interlocked.Exchange(ref _connectCts, null);
             if (cts == null) return;
@@ -304,7 +304,7 @@ namespace HuliacDev.Hardware
         /// 지정된 횟수만큼 포트 스캔과 대기를 반복하고, 실패하면 마지막 스캔의 포트별 실패 이유를 돌려줌.
         /// 시도마다 로그를 남기지 않고 결과만 남김(통신 로그는 상태가 바뀔 때만 남기는 규칙).
         /// </summary>
-        private async UniTask<(bool isSuccess, string lastFailures)> ExecuteConnectionRetriesAsync(int baudRate, string expectedHandshake,
+        protected virtual async UniTask<(bool isSuccess, string lastFailures)> ExecuteConnectionRetriesAsync(int baudRate, string expectedHandshake,
             int maxRetries, int delayMs, CancellationToken cancellationToken)
         {
             string lastFailures = string.Empty;
@@ -337,7 +337,7 @@ namespace HuliacDev.Hardware
         /// 스캔하는 사이 취소(파괴, 수동 해제로 인한 재연결 중단)되면 찾은 포트가 있어도 닫고 연결하지 않으며,
         /// OperationCanceledException을 던져 재시도를 멈춤(파괴면 호출자에게 전달되고, 수동 해제면 중단 로그로 끝남).
         /// </summary>
-        private async UniTask<(bool isEstablished, string failures)> TryEstablishConnectionAsync(int baudRate, string expectedHandshake,
+        protected virtual async UniTask<(bool isEstablished, string failures)> TryEstablishConnectionAsync(int baudRate, string expectedHandshake,
             CancellationToken cancellationToken)
         {
             // 스레드 풀에서 속성을 읽지 않도록 메인 스레드에서 값을 정해 넘김.
@@ -721,7 +721,7 @@ namespace HuliacDev.Hardware
         /// 검증 완료된 시리얼 포트를 인스턴스에 할당하고 수신 스레드를 가동함.
         /// 메인 스레드 점유율을 낮추기 위해 우선순위를 BelowNormal로 설정함.
         /// </summary>
-        private void EstablishConnection(SerialPort validPort, string portName)
+        protected virtual void EstablishConnection(SerialPort validPort, string portName)
         {
             lock (_connectionLock)
             {
@@ -737,7 +737,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 수신 스레드를 새로 만들어 시작함. 호출자가 _connectionLock을 잡은 상태에서 부름.
         /// </summary>
-        private void StartReadThread()
+        protected virtual void StartReadThread()
         {
             _readThread = new Thread(ReadSerialLoop)
             {
@@ -753,7 +753,7 @@ namespace HuliacDev.Hardware
         /// 스케치가 부팅 때 보내는 줄(핸드셰이크 등)도 OnDataReceived로 옴.
         /// 비동기 대기 중 오브젝트가 파괴되면 작업을 안전하게 취소함.
         /// </summary>
-        public async UniTask RebootDeviceAsync()
+        public virtual async UniTask RebootDeviceAsync()
         {
             if (!IsConnected)
             {
@@ -825,7 +825,7 @@ namespace HuliacDev.Hardware
         /// 재부팅을 기다리는 사이 연결이 끊겼는지(수동 해제, 다른 연결로 바뀜) 확인하고, 끊겼으면 로그를 남김.
         /// 끊긴 뒤 읽기 스레드를 다시 띄우거나 해제된 포트를 만지지 않게 하기 위함.
         /// </summary>
-        private bool IsDisconnectedDuringReboot(SerialPort port)
+        protected virtual bool IsDisconnectedDuringReboot(SerialPort port)
         {
             if (_serialPort == port) return false;
 
@@ -852,7 +852,7 @@ namespace HuliacDev.Hardware
         /// 메인 스레드와 읽기 스레드 양쪽에서 호출되어도 안전함.
         /// 사용자가 명시적으로 호출한 경우 자동 재연결 루틴은 중지됨.
         /// </summary>
-        public void Disconnect()
+        public virtual void Disconnect()
         {
             DisconnectInternal(true);
         }
@@ -860,7 +860,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 읽기 스레드를 정지하고 시리얼 포트를 해제함. 수동 해제일 때는 자동 재연결도 함께 중단함.
         /// </summary>
-        private void DisconnectInternal(bool isManual)
+        protected virtual void DisconnectInternal(bool isManual)
         {
             if (isManual)
             {
@@ -917,7 +917,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 백그라운드 스레드에서도 안전하게 자동 재연결 절차를 요청함.
         /// </summary>
-        private void TriggerAutoReconnect()
+        protected virtual void TriggerAutoReconnect()
         {
             DispatchAutoReconnectAsync().Forget();
         }
@@ -925,7 +925,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 메인 스레드로 전환한 뒤 중복 실행을 걸러내고 자동 재연결 루프를 시작함.
         /// </summary>
-        private async UniTaskVoid DispatchAutoReconnectAsync()
+        protected virtual async UniTaskVoid DispatchAutoReconnectAsync()
         {
             try
             {
@@ -948,7 +948,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 진행 중인 자동 재연결 루프를 취소하고 토큰 소스를 정리함.
         /// </summary>
-        private void StopAutoReconnect()
+        protected virtual void StopAutoReconnect()
         {
             // Disconnect는 어느 스레드에서도 부를 수 있어, 두 호출이 같은 토큰 소스를 함께 정리하지 않도록 원자적으로 꺼냄.
             CancellationTokenSource cts = Interlocked.Exchange(ref _reconnectCts, null);
@@ -962,7 +962,7 @@ namespace HuliacDev.Hardware
         /// 연결에 성공하거나 취소될 때까지 간격을 두 배씩 늘려 가며(상한 AutoReconnectMaxIntervalMs) 재연결을 반복 시도함.
         /// 로그는 시작과 결과(몇 번 만에, 얼마나 걸렸는지), 그리고 스캔이 예외로 실패한 시도만 남김.
         /// </summary>
-        private async UniTaskVoid AutoReconnectLoopAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid AutoReconnectLoopAsync(CancellationToken cancellationToken)
         {
             _isReconnecting = true;
             int attemptCount = 0;
@@ -1035,7 +1035,7 @@ namespace HuliacDev.Hardware
         /// 연결되지 않았으면 아무것도 하지 않고, 수동으로 끊을 때(Disconnect, 파괴, 앱 종료)는 기다리던 메시지를 잠깐 기다려 내보낸 뒤 닫음.
         /// 기다리는 메시지가 MaxPendingSends개면 새 메시지를 버리고, 읽기 오류로 끊기거나 재부팅을 시작하면 기다리던 메시지를 버림.
         /// </summary>
-        public void Send(string msg)
+        public virtual void Send(string msg)
         {
             // IsConnected와 같은 이유로 필드를 지역 변수에 고정한 뒤 검사·사용함.
             // 끊긴 동안 매 프레임 보내는 프로젝트가 있어, 연결되지 않은 경우는 자주 생기는 no-op으로 보고 로그를 남기지 않음.
@@ -1060,7 +1060,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 기다리던 메시지를 순서대로 포트에 씀. 스레드 풀에서 한 번에 하나만 돎.
         /// </summary>
-        private void DrainSendQueue()
+        protected virtual void DrainSendQueue()
         {
             while (true)
             {
@@ -1088,7 +1088,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 메시지 하나를 지금 연결된 포트에 씀. 끊겼으면 버림.
         /// </summary>
-        private void WriteMessage(string msg)
+        protected virtual void WriteMessage(string msg)
         {
             SerialPort port = _serialPort;
             if (port == null || !port.IsOpen) return;
@@ -1109,7 +1109,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 기다리던 메시지가 모두 나갈 때까지 제한 시간 안에서 기다림. 메인 스레드를 멈출 수 있어 마커로 감쌈.
         /// </summary>
-        private void FlushSends()
+        protected virtual void FlushSends()
         {
             if (_sendQueue.IsEmpty && Volatile.Read(ref _isSendDraining) == 0) return;
 
@@ -1126,7 +1126,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 기다리던 메시지를 모두 버림.
         /// </summary>
-        private void ClearSendQueue()
+        protected virtual void ClearSendQueue()
         {
             while (_sendQueue.TryDequeue(out _))
             {
@@ -1137,7 +1137,7 @@ namespace HuliacDev.Hardware
         /// 시리얼 데이터 수신 메인 루프. 받은 바이트를 직접 줄로 나누므로 줄이 들어오는 도중에 읽기 시간이 초과돼도 앞부분을 잃지 않음
         /// (Mono의 ReadLine은 시간 초과 때 읽던 줄을 버림).
         /// </summary>
-        private void ReadSerialLoop()
+        protected virtual void ReadSerialLoop()
         {
             // DisconnectInternal()이 다른 스레드에서 _serialPort를 null로 만들 수 있으므로
             // 루프가 사용할 참조는 시작 시점에 지역 변수로 고정함.
@@ -1156,7 +1156,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 시리얼 포트가 읽기 가능한 상태인지 검증함.
         /// </summary>
-        private bool IsSerialPortReady(SerialPort port)
+        protected virtual bool IsSerialPortReady(SerialPort port)
         {
             return _isRunning && port != null && port.IsOpen;
         }
@@ -1203,7 +1203,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 읽기 중 발생한 예외를 기록하고 연결을 해제함. 정상 종료 중이면 무시함.
         /// </summary>
-        private void HandleReadException(Exception e)
+        protected virtual void HandleReadException(Exception e)
         {
             try
             {
@@ -1224,7 +1224,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 유니티 생명주기 종료 시 시리얼 포트 연결과 R3 리소스를 해제해 메모리 누수를 막음.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<ArduinoManager>.Release(_isOriginal);
             if (!_isOriginal) return;
@@ -1239,7 +1239,7 @@ namespace HuliacDev.Hardware
         /// <summary>
         /// 애플리케이션 종료 시 다음 실행에서 포트가 충돌하지 않도록 시리얼 포트 점유를 즉시 해제함.
         /// </summary>
-        private void OnApplicationQuit()
+        protected virtual void OnApplicationQuit()
         {
             StopAutoReconnect();
             DisconnectInternal(true);

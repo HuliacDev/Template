@@ -20,6 +20,28 @@ public class GameManager : GameManagerBase
 }
 ```
 
+## 템플릿 매니저·서비스 확장 (override)
+
+매니저·서비스(`GameManagerBase`, `InactivityTimer`, `InputLogger`, `AutoRestartWatchdog`, `WindowFocusRestorer`, `UIManager`, `SoundManager`, `FadeManager`, `ArduinoManager`, `ApiManagerBase`, `NetworkStatusService`, `TcpLineClient`, `UdpCommandClient`, `MediaPlayer`, `MediaPlaylist`, `SystemCanvas`, `LogRetentionService`, `AppSettingsProvider`)는 상속할 수 있고, 인스턴스 메서드는 모두 `virtual`(내부 단계는 `protected virtual`, Unity 메시지 포함)입니다. 템플릿 안쪽 형식(private 중첩 형식·백엔드)을 주고받는 메서드만 private으로 남았습니다.
+
+```csharp
+public class ProjectSoundManager : SoundManager
+{
+    protected override void Awake()
+    {
+        base.Awake(); // 템플릿 동작을 이어 가려면 base를 부름
+        // 프로젝트 고유 초기화
+    }
+}
+```
+
+- 씬에 두는 컴포넌트(`SoundManager`, `UIManager` 등)는 원래 컴포넌트를 파생 클래스로 바꿔 두면 `RegisterComponentInHierarchy<SoundManager>()` 가 파생 컴포넌트를 찾아 그대로 주입합니다.
+- 씬 컴포넌트는 원래 형식(`SoundManager`)으로 등록되므로 다른 클래스는 계속 `SoundManager` 로 주입받습니다. `[Inject] Construct` 를 override하면 `base.Construct(...)` 를 꼭 부르세요(템플릿 필드가 비지 않게).
+- 형식으로 등록하는 서비스(`InputLogger`, `WindowFocusRestorer`, `AutoRestartWatchdog`, `LogRetentionService`)는 `RootLifetimeScope` 의 해당 `Configure…` 메서드를 override해 파생 클래스를 등록합니다(예: `ConfigureInputLog` 에서 `builder.RegisterEntryPoint<ProjectInputLogger>(Lifetime.Singleton)`). 다른 클래스가 형식으로 주입받는 서비스는 원래 형식으로도 등록합니다: `NetworkStatusService` 는 `ConfigureNetwork` 에서 `builder.RegisterEntryPoint<ProjectNetworkStatusService>(Lifetime.Singleton).WithParameter(1.0f).As<NetworkStatusService>()`, `AppSettingsProvider` 는 `ConfigureSettings` 에서 `builder.Register<AppSettingsProvider, ProjectAppSettingsProvider>(Lifetime.Singleton)`.
+- `ArduinoManager` 의 수신·송신 단계(`ReadSerialLoop`, `DrainSendQueue`, `HandleReadException` 등)와 `TcpLineClient`·`UdpCommandClient` 의 수신 단계는 작업 스레드에서 불립니다. override에서 Unity API를 부르지 마세요.
+- `OptionsPanel` 은 `SystemCanvas` 가 직접 만들어 파생 클래스로 바꿀 수 없습니다. 탭과 줄은 `ConfigureOptions` 로 더합니다.
+- 파생 클래스에서 같은 이름의 Unity 메시지(`Awake`·`Start` 등)를 `private void Awake()` 로 새로 만들면 템플릿 쪽이 불리지 않습니다(경고 CS0114). `protected override` 로 쓰고 `base` 를 부르세요. 특히 `Awake`·`OnEnable`·`OnDisable`·`OnDestroy`·`Construct` 는 base가 중복 인스턴스 걸러내기, 입력·이벤트 구독과 해제, 정리를 하므로 통째로 바꾸지 말고 base를 부른 뒤 덧붙이세요.
+
 ## 프로젝트 이벤트 브로커 등록
 
 프로젝트 고유 MessagePipe 이벤트는 `RootLifetimeScope` 파생 클래스에서 `ConfigureProjectMessageBrokers`를 override해 등록합니다. 템플릿 브로커를 모두 등록한 뒤 `RegisterMessagePipe()`가 돌려준 `options`를 그대로 넘겨 주므로, 템플릿 목록을 복사할 필요가 없습니다.
@@ -80,7 +102,7 @@ void OnVideoFinished() => _inactivityTimer?.Resume();
 
 ## InputLogger (입력 로그)
 
-키보드 키·마우스 버튼·조이스틱(게임패드 포함) 버튼을 누를 때마다 로그에 `[InputLogger] Pressed /Keyboard/space` 처럼 한 줄씩 남깁니다. 현장에서 버튼이 안 먹는다거나 무입력 복귀가 이상할 때 입력이 앱에 실제로 들어왔는지 로그 파일로 확인하는 용도입니다. 누를 때만 남기고 뗄 때·마우스 이동·스틱·터치는 남기지 않습니다(게임패드 트리거는 끝까지 당겨 눌림 기준을 넘으면 버튼으로 남김). 경로 앞부분이 장치 이름이라 조이스틱이 여러 대여도 어느 장치인지 알 수 있습니다.
+키보드 키·마우스 버튼·조이스틱(게임패드 포함) 버튼을 누를 때마다 로그에 `[InputLogger] Pressed /Keyboard/space` 처럼 한 줄씩 남깁니다. 현장에서 버튼이 안 먹는다거나 무입력 복귀가 이상할 때 입력이 앱에 실제로 들어왔는지 로그 파일로 확인하는 용도입니다. 누를 때만 남기고 뗄 때·마우스 이동·스틱·터치는 남기지 않습니다(게임패드 트리거는 끝까지 당겨 눌림 기준을 넘으면 버튼으로 남김). 경로 앞부분이 장치 이름이라 조이스틱이 여러 대여도 어느 장치인지 알 수 있습니다. 그 버튼에 켜진 입력 액션이 묶여 있으면 `(action: System/ToggleInspector)` 처럼, 마우스로 uGUI를 눌렀으면 맨 위 오브젝트를 `(UI: 장면/Canvas/StartButton)` 처럼 같은 줄 끝에 붙여 무엇을 하려고 누른 것인지 보입니다. 눌러서 바뀐 결과는 그 기능 쪽 로그(로그 뷰어·인스펙터 열고 닫기, 인스펙터의 고르기·값 바꾸기)에 남습니다.
 
 `RootLifetimeScope` 가 등록해 항상 켜져 있으며 씬 배치는 필요 없습니다. 남기지 않으려면 파생 스코프에서 `ConfigureInputLog` 를 빈 본문으로 override합니다.
 
@@ -489,8 +511,8 @@ options.OpenChanged.Subscribe(_ => editing = LoadSavedValues()).AddTo(this);
 
 | 키 | 동작 (System 맵 액션) |
 |---|---|
-| `D` | Reporter 로그 뷰어 토글 (ToggleDebug) |
-| `I` | 런타임 인스펙터 토글 (ToggleInspector) |
+| `D` | [로그 뷰어](#로그-뷰어와-런타임-인스펙터-d-i-키) 토글 (ToggleDebug) |
+| `I` | [런타임 인스펙터](#로그-뷰어와-런타임-인스펙터-d-i-키) 토글 (ToggleInspector) |
 | `M` | 커서 표시 토글 (ToggleMouse) |
 | `F` | 창 포커스 복구 끄기/켜기, `alwaysOnTop`을 켰으면 항상 위도, 자동 재시작 감시가 있으면 Alt+F4 재시작도 함께 (ToggleFocusRestore) |
 | `O` | [옵션 패널](#옵션-패널-o-키) 열기/닫기 (ToggleOptions) |
@@ -516,6 +538,37 @@ public class GameLifetimeScope : RootLifetimeScope
 ```
 
 > `RootLifetimeScope`를 쓰지 않거나 `ConfigureCoreComponents`에서 `TemplateInputActions` 등록을 뺀 프로젝트는 `GameManagerBase`가 입력 액션을 직접 만들므로 이 override가 적용되지 않고, 포커스 복구 토글 키(`F`)와 옵션 패널 토글 키(`O`)도 동작하지 않습니다(포커스 복구는 켜진 채로 동작, 옵션 패널은 코드에서 `SystemCanvas.Options` 로만 열 수 있음). 이때 `alwaysOnTop`을 켜면 항상 위도 끌 수 없으므로 시작할 때 경고 로그가 남습니다.
+
+## 로그 뷰어와 런타임 인스펙터 (D, I 키)
+
+둘 다 서드파티 없이 IMGUI로 그리며, 닫아 둔 동안에는 그리지 않습니다. 열어 둔 화면의 글자 입력 칸에 적는 동안에는 D·I·M 등 한 글자 단축키가 동작하지 않습니다(`TextInputFocus.IsTyping`).
+
+**로그 뷰어(`LogViewer`, D 키)** — 화면 전체에 Unity 로그를 보여 줍니다.
+
+- 위 도구 모음: `Clear`(지우기), `Collapse`(같은 로그 묶기), `Clear On Load`(켜 두면 Single 모드로 장면을 바꿀 때마다 지워 지금 장면의 로그만 보임. Additive로 더할 때는 그대로), `Time`·`Scene`·`Memory`·`FPS`(줄마다 그 로그가 들어온 순간의 값 표시, 버튼 아이콘 아래 글은 지금 값), `Graph`(아래 칸을 로그별 FPS·메모리 그래프로. FPS는 초록 점, 메모리는 파란 점, 맨 아래 작은 막대는 로그 종류 색이며 칸을 누르면 그 로그를 고름), 검색 칸, `Copy`(고른 로그를 클립보드로), `Save`(`persistentDataPath/logs.txt` 로 저장), `Info`(앱 버전, 빌드한 컴퓨터와 시각(`Build`, 빌드할 때 `StreamingAssets/build_info` 에 저절로 씀), 기기·그래픽·메모리·OS·시각 정보, 도구 모음 버튼 숨기기, 화면 크기(한 줄 높이 16~64, 글자는 그 절반)), 오른쪽에 로그·경고·오류 거르기와 개수, `Close`. 도구 모음 버튼은 아이콘을 위에, 이름(`Time`·`Scene`·`Memory`·`FPS` 는 지금 값, 거르기 버튼은 개수)을 아래에 두어 폭을 줄였고, 켜진 토글은 파란 바탕이 됨.
+- 줄을 누르면 아래 칸에 스택 추적, 맨 아래 줄에 그 로그의 시각·장면·메모리·FPS가 보입니다. 누른 채 끌면 스크롤됩니다(터치 화면).
+- 로그와 기록이 20MB(`maxSizeMb`)를 넘으면 모두 지우고 그 사실을 첫 줄에 남깁니다. 보기 설정은 PlayerPrefs(`HuliacDev.LogViewer.*`)에 남고, 열림 상태는 남기지 않아 앱을 켜면 늘 닫혀 있습니다.
+- 정보 화면의 `User` 줄에는 `LogViewer.UserData` 에 넣은 글(설치 장소 등)이 보입니다. 코드에서는 `Show`·`Hide`·`Toggle`·`Clear`·`SaveToFile` 을 부를 수 있습니다.
+
+**런타임 인스펙터(`RuntimeInspectorPanel`, I 키)** — `SystemCanvas` 의 `Container` 자리(오른쪽)에 위는 하이어라키, 아래는 인스펙터를 Unity 에디터(어두운 테마)처럼 그립니다. 캔버스 배율을 따릅니다.
+
+- 창 크기: 왼쪽 가장자리를 끌면 폭, 아래 가장자리를 끌면 높이, 왼쪽 아래 모서리는 둘 다 바뀝니다(오른쪽·위는 그대로). `Inspector` 탭을 위아래로 끌면 하이어라키와 인스펙터의 나눔이 바뀝니다. 가장자리나 탭을 두 번 누르면 처음 크기로 돌아갑니다. `Hierarchy` 탭 줄 오른쪽 `Aa` 슬라이더로 글자·줄 크기(한 줄 높이 16~64)를 바꿉니다. 모두 PlayerPrefs(`HuliacDev.RuntimeInspector.*`)에 남고, 해상도가 바뀌어 창이 화면 밖으로 나가면 안으로 들입니다.
+- 로그: 고른 오브젝트(`Selected 장면/경로`), 바꾼 값(`Set 오브젝트.컴포넌트.멤버 = 값`, 글자 입력·끌기는 멈춘 뒤 한 줄), 켜고 끄기, 컴포넌트 더하기·빼기, 버튼 메서드를 `[RuntimeInspector]` 로 남깁니다. I 키로 열고 닫은 것은 `[GameManagerBase]` 가 남깁니다.
+
+- 하이어라키: 불러온 장면과 DontDestroyOnLoad. 누르면 고르고, Ctrl은 더하기·빼기, Shift는 범위. 검색 칸에 이름 일부를 적으면 맞는 오브젝트만 보입니다. 길게 누른 뒤 끌어서 인스펙터의 오브젝트 참조 칸에 놓으면 그 오브젝트(또는 그 형식의 컴포넌트)가 들어갑니다. 맨 아래 줄은 고른 오브젝트의 경로입니다.
+- 인스펙터: GameObject의 켜기·이름·태그·레이어, 컴포넌트 켜기·`Remove`·`Add Component`. public이거나 `[SerializeField]` 인 필드와 getter가 public이고 setter가 있는(읽고 쓰는) 속성을 보이며, `[HideInInspector]`·`[NonSerialized]`·`[Obsolete]` 는 뺍니다. Transform은 Local Position·Local Euler Angles·Local Scale만 보입니다.
+- 값 칸: 숫자는 이름을 누른 채 좌우로 끌어도 바뀌고 `[Range]` 는 슬라이더, enum(플래그 포함)·레이어·오브젝트 참조는 고르기 창, Color는 색 고르기 창, 배열·List는 `Size` 로 크기 바꾸기, `[Serializable]` 클래스·구조체는 5단계까지 펼칩니다. 참조 칸의 `→` 는 그 오브젝트로 갑니다. `[Tooltip]` 은 이름 위에 마우스를 두면 보입니다.
+- 매개변수 없는 메서드에 `[InspectorButton("라벨")]`(`HuliacDev.Debugging`)을 붙이면 그 컴포넌트 아래에 버튼이 생깁니다. 예외가 나면 로그로 남깁니다.
+
+```csharp
+using HuliacDev.Debugging;
+
+public class QuizController : MonoBehaviour
+{
+    [InspectorButton("Reset Score")]
+    private void ResetScore() { ... }
+}
+```
 
 ## 에디터 메뉴
 

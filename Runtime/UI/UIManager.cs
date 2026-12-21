@@ -73,7 +73,7 @@ namespace HuliacDev.UI
         /// 버튼 클릭 시 사운드 재생만 건너뜀(<see cref="OnButtonClicked"/> 참고).
         /// </summary>
         [Inject]
-        public void Construct(ILogger<UIManager> logger, ILogger<MediaPlayer> mediaPlayerLogger, AppSettingsProvider settingsProvider,
+        public virtual void Construct(ILogger<UIManager> logger, ILogger<MediaPlayer> mediaPlayerLogger, AppSettingsProvider settingsProvider,
             IObjectResolver resolver)
         {
             _logger = logger;
@@ -86,7 +86,7 @@ namespace HuliacDev.UI
         /// 씬 전환 시 UI 매니저 파괴를 방지함.
         /// 중복 생성 시 기존 객체를 보존하고 새로 생성된 객체를 파괴함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<UIManager>.CheckDuplicate(this, out _isOriginal))
             {
@@ -98,7 +98,7 @@ namespace HuliacDev.UI
         /// 설정 로드 및 폰트 프리로드를 시작함.
         /// 의존성 주입은 Awake 이후에 완료되므로 Start에서 호출함.
         /// </summary>
-        private void Start()
+        protected virtual void Start()
         {
             if (!_isOriginal) return;
             // 주입 없이 컴포넌트만 붙인 경우 원인을 알기 어려운 NullReferenceException이 발생하므로
@@ -122,7 +122,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 환경 설정을 비동기 로드하여 폰트 주소를 캐싱하고 프리로드를 시작함.
         /// </summary>
-        private async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
         {
             try
             {
@@ -156,7 +156,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 설정의 폰트 목록을 키-주소 딕셔너리로 변환하여 캐싱함.
         /// </summary>
-        private void CacheFontAddresses(FontSetting[] fonts)
+        protected virtual void CacheFontAddresses(FontSetting[] fonts)
         {
             if (fonts == null) return;
 
@@ -181,7 +181,7 @@ namespace HuliacDev.UI
         /// 설정 로드 전에 검증 없이 대기열에 등록됐던 항목 중,
         /// 실제 설정에 존재하지 않는 폰트 키를 정리하고 경고를 남김.
         /// </summary>
-        private void DiscardUnknownPendingFonts()
+        protected virtual void DiscardUnknownPendingFonts()
         {
             DiscardUnknownFromDictionary(_pendingLabels);
             DiscardUnknownFromDictionary(_pendingTMPLabels);
@@ -190,7 +190,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 대기열 딕셔너리에서 설정에 없는 폰트 키 항목을 제거하고 경고를 남김.
         /// </summary>
-        private void DiscardUnknownFromDictionary<TLabel>(Dictionary<string, HashSet<TLabel>> dict)
+        protected virtual void DiscardUnknownFromDictionary<TLabel>(Dictionary<string, HashSet<TLabel>> dict)
         {
             if (dict.Count == 0) return;
 
@@ -219,7 +219,7 @@ namespace HuliacDev.UI
         /// 설정된 모든 폰트를 병렬로 비동기 로드함.
         /// 로딩 속도 최적화 목적.
         /// </summary>
-        private async UniTask PreloadFontsAsync(CancellationToken cancellationToken)
+        protected virtual async UniTask PreloadFontsAsync(CancellationToken cancellationToken)
         {
             if (_fontAddresses.Count == 0) return;
 
@@ -237,7 +237,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// Addressable 시스템을 통해 단일 폰트 에셋(Font 또는 TMP_FontAsset)을 비동기 로드함.
         /// </summary>
-        private async UniTask LoadSingleFontAsync(string key, string address, CancellationToken cancellationToken)
+        protected virtual async UniTask LoadSingleFontAsync(string key, string address, CancellationToken cancellationToken)
         {
             if (string.IsNullOrEmpty(address)) return;
 
@@ -284,7 +284,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드된 폰트를 딕셔너리에 보관함.
         /// </summary>
-        private void CacheFont(string key, Font loadedFont)
+        protected virtual void CacheFont(string key, Font loadedFont)
         {
             if (!_loadedFonts.ContainsKey(key))
             {
@@ -295,7 +295,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드된 TMP 폰트를 딕셔너리에 보관함.
         /// </summary>
-        private void CacheTMPFont(string key, TMP_FontAsset loadedFont)
+        protected virtual void CacheTMPFont(string key, TMP_FontAsset loadedFont)
         {
             if (!_loadedTMPFonts.ContainsKey(key))
             {
@@ -306,7 +306,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드 이전에 폰트를 요청하고 대기 중이던 텍스트 컴포넌트들에 폰트를 일괄 적용함.
         /// </summary>
-        private void ApplyPendingFonts(string key, Font loadedFont)
+        protected virtual void ApplyPendingFonts(string key, Font loadedFont)
         {
             ApplyPendingFontsGeneric(key, loadedFont, _pendingLabels, (txt, font) => txt.font = font);
             // 같은 키를 기다리던 다른 종류의 텍스트는 이 폰트를 쓸 수 없으므로 대기열에서 빼고 알림
@@ -319,7 +319,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드 이전에 TMP 폰트를 요청하고 대기 중이던 컴포넌트들에 폰트를 일괄 적용함.
         /// </summary>
-        private void ApplyPendingTMPFonts(string key, TMP_FontAsset loadedFont)
+        protected virtual void ApplyPendingTMPFonts(string key, TMP_FontAsset loadedFont)
         {
             ApplyPendingFontsGeneric(key, loadedFont, _pendingTMPLabels, (txt, font) => txt.font = font);
             if (_pendingLabels.Remove(key) && _logger != null)
@@ -331,7 +331,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 대기열에 있던 컴포넌트에 로드된 폰트를 적용하고 해당 키의 대기열을 비움.
         /// </summary>
-        private void ApplyPendingFontsGeneric<TComponent, TFontAsset>(
+        protected virtual void ApplyPendingFontsGeneric<TComponent, TFontAsset>(
             string key,
             TFontAsset loadedFont,
             Dictionary<string, HashSet<TComponent>> pendingDict,
@@ -355,7 +355,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 이미지 UI 요소 속성 설정 및 비동기 텍스처 로드 적용.
         /// </summary>
-        public void SetImage(GameObject target, ImageSetting setting, bool compress = false)
+        public virtual void SetImage(GameObject target, ImageSetting setting, bool compress = false)
         {
             if (!target)
             {
@@ -389,7 +389,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 텍스트 UI 요소의 속성, 변환 및 폰트를 설정함.
         /// </summary>
-        public void SetText(GameObject target, TextSetting setting)
+        public virtual void SetText(GameObject target, TextSetting setting)
         {
             if (!target)
             {
@@ -420,7 +420,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// TextMeshPro UI 요소의 속성, 변환 및 폰트를 설정함.
         /// </summary>
-        public void SetTMPText(GameObject target, TextSetting setting)
+        public virtual void SetTMPText(GameObject target, TextSetting setting)
         {
             if (!target)
             {
@@ -456,7 +456,7 @@ namespace HuliacDev.UI
         /// 버튼 UI 요소의 위치, 배경, 텍스트 및 이벤트를 설정함.
         /// 버튼의 onClick 리스너를 모두 지우고 다시 붙이므로, 프로젝트 코드의 AddListener는 SetButton 뒤에 부름(Inspector에 연결한 것은 남음).
         /// </summary>
-        public void SetButton(GameObject target, ButtonSetting setting)
+        public virtual void SetButton(GameObject target, ButtonSetting setting)
         {
             if (!target)
             {
@@ -487,7 +487,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 버튼의 배경 이미지와 색상을 적용함.
         /// </summary>
-        private void ApplyButtonBackground(GameObject target, ImageSetting bgSetting)
+        protected virtual void ApplyButtonBackground(GameObject target, ImageSetting bgSetting)
         {
             if (bgSetting == null) return;
 
@@ -504,7 +504,7 @@ namespace HuliacDev.UI
         /// 배경 Image가 이미 붙어 있으면 Graphic 컴포넌트는 한 오브젝트에 둘을 둘 수 없어
         /// AddComponent가 null을 반환하고 텍스트가 사라짐.
         /// </summary>
-        private void ApplyButtonText(GameObject target, TextSetting textSetting)
+        protected virtual void ApplyButtonText(GameObject target, TextSetting textSetting)
         {
             if (textSetting == null) return;
 
@@ -582,7 +582,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 버튼의 클릭 이벤트 리스너를 초기화하고 재설정함.
         /// </summary>
-        private void ConfigureButtonListener(GameObject target, string buttonName, string buttonSound)
+        protected virtual void ConfigureButtonListener(GameObject target, string buttonName, string buttonSound)
         {
             if (!target.TryGetComponent(out Button btn))
             {
@@ -613,7 +613,7 @@ namespace HuliacDev.UI
         /// buttonSound가 설정돼 있고 SoundManager가 씬에 존재하면 해당 키의 효과음을 재생함.
         /// SoundManager는 선택 매니저라 씬에 없을 수 있으므로 null 방어함.
         /// </summary>
-        private void OnButtonClicked(string buttonName, string buttonSound)
+        protected virtual void OnButtonClicked(string buttonName, string buttonSound)
         {
             if (_logger != null) _logger.ZLogInformation($"[UIManager] Button Clicked: {buttonName}");
 
@@ -629,7 +629,7 @@ namespace HuliacDev.UI
         /// 그림은 setting.size(RectTransform)에 맞춰 늘려 보이므로(비율을 맞추지 않음) size를 영상 비율과 같게 둘 것.
         /// 첫 그림 전이나 열지 못했을 때는 빈 기본 텍스처(Texture2D.blackTexture)로 RawImage(버튼이면 클릭)를 켜 둠.
         /// </summary>
-        public void SetVideo(GameObject target, VideoSetting setting)
+        public virtual void SetVideo(GameObject target, VideoSetting setting)
         {
             if (!target)
             {
@@ -670,7 +670,7 @@ namespace HuliacDev.UI
         /// Settings.json의 useHardwareDecoding에 맞춰 영상을 엶. 설정을 이미 읽었거나 설정 제공자가 없으면 부른 자리에서 바로 열고,
         /// 아직 읽는 중이면 끝날 때까지 기다렸다가 엶(그동안 호출자가 재생기에 넣은 반복·음량은 열 때 옵션 값으로 바뀜).
         /// </summary>
-        private async UniTaskVoid OpenVideoAsync(MediaPlayer player, VideoSetting setting, CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid OpenVideoAsync(MediaPlayer player, VideoSetting setting, CancellationToken cancellationToken)
         {
             bool useHardwareDecoding = _useHardwareDecoding;
             if (_settingsProvider != null && !_isSettingsLoaded)
@@ -711,7 +711,7 @@ namespace HuliacDev.UI
         /// 한 오브젝트에 Graphic을 둘 둘 수 없어 AddComponent가 null을 돌려주므로, 붙이지 않고 경고를 남긴 뒤 false를 돌려줌.
         /// 이미 있던 컴포넌트의 raycastTarget은 프로젝트가 정한 값이라 바꾸지 않음.
         /// </summary>
-        private bool TryGetOrAddGraphic<T>(GameObject target, bool raycastTarget, out T graphic) where T : Graphic
+        protected virtual bool TryGetOrAddGraphic<T>(GameObject target, bool raycastTarget, out T graphic) where T : Graphic
         {
             // TextMeshProUGUI는 꺼진 오브젝트에 붙이면 켜질 때 Awake에서 글자 크기가 지정되지 않았을 경우 raycastTarget을
             // TMP 설정값으로 다시 덮어씀. 그 경우는 TMP Settings의 Enable Raycast Target을 따름.
@@ -740,7 +740,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 비동기 이미지 로드 완료 후 컴포넌트에 할당함.
         /// </summary>
-        private async UniTaskVoid ApplySpriteAsync(Image img, string sourceImage, CancellationToken cancellationToken, bool compress = false)
+        protected virtual async UniTaskVoid ApplySpriteAsync(Image img, string sourceImage, CancellationToken cancellationToken, bool compress = false)
         {
             // 같은 Image에 연달아 요청하면 마지막 요청만 적용함. 먼저 요청한 그림이 늦게 읽혀 나중 그림을 덮어쓰지 않게 함
             _latestSpriteSources[img] = sourceImage;
@@ -758,7 +758,7 @@ namespace HuliacDev.UI
             }
         }
 
-        private bool IsLatestSpriteRequest(Image img, string sourceImage)
+        protected virtual bool IsLatestSpriteRequest(Image img, string sourceImage)
         {
             return _latestSpriteSources.TryGetValue(img, out string latest) && string.Equals(latest, sourceImage, StringComparison.Ordinal);
         }
@@ -767,7 +767,7 @@ namespace HuliacDev.UI
         /// 텍스트 컴포넌트의 텍스트, 크기, 정렬 및 폰트를 설정함.
         /// fontSize가 0 이하면 미지정으로 보고 기존 글자 크기를 유지함(JSON에서 빠지면 0이 되어 글자가 사라지는 것을 막기 위함).
         /// </summary>
-        private void ApplyTextSettings(Text txt, TextSetting setting)
+        protected virtual void ApplyTextSettings(Text txt, TextSetting setting)
         {
             if (!txt || setting == null) return;
 
@@ -789,7 +789,7 @@ namespace HuliacDev.UI
         /// TMP_Text 컴포넌트의 텍스트, 크기, 정렬 및 폰트를 설정함.
         /// fontSize가 0 이하면 미지정으로 보고 기존 글자 크기를 유지함(JSON에서 빠지면 0이 되어 글자가 사라지는 것을 막기 위함).
         /// </summary>
-        private void ApplyTMPTextSettings(TMP_Text txt, TextSetting setting)
+        protected virtual void ApplyTMPTextSettings(TMP_Text txt, TextSetting setting)
         {
             if (!txt || setting == null) return;
 
@@ -825,7 +825,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드된 폰트가 있으면 즉시 적용하고, 없다면 대기열에 등록함.
         /// </summary>
-        private void AssignOrQueueFont(Text txt, string fontName)
+        protected virtual void AssignOrQueueFont(Text txt, string fontName)
         {
             // 키가 TMP 폰트로 로드됐으면 기다려도 적용되지 않으므로 대기열에 넣지 않고 알림
             if (!string.IsNullOrEmpty(fontName) && _loadedTMPFonts.ContainsKey(fontName))
@@ -840,7 +840,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 로드된 TMP 폰트가 있으면 즉시 적용하고, 없다면 대기열에 등록함.
         /// </summary>
-        private void AssignOrQueueTMPFont(TMP_Text txt, string fontName)
+        protected virtual void AssignOrQueueTMPFont(TMP_Text txt, string fontName)
         {
             if (!string.IsNullOrEmpty(fontName) && _loadedFonts.ContainsKey(fontName))
             {
@@ -854,7 +854,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 폰트가 이미 로드되어 있으면 적용하고, 아니면 로드 완료까지 대기열에 넣음.
         /// </summary>
-        private void AssignOrQueueFontGeneric<TComponent, TFontAsset>(
+        protected virtual void AssignOrQueueFontGeneric<TComponent, TFontAsset>(
             TComponent component,
             string fontName,
             Dictionary<string, TFontAsset> loadedFonts,
@@ -875,7 +875,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 비동기 로딩 중인 폰트를 대기하는 리스트에 텍스트 컴포넌트를 추가함.
         /// </summary>
-        private void QueuePendingGeneric<TComponent>(
+        protected virtual void QueuePendingGeneric<TComponent>(
             TComponent component,
             string fontName,
             Dictionary<string, HashSet<TComponent>> pendingDict) where TComponent : Component
@@ -903,7 +903,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// UI 요소의 기본 RectTransform 속성을 적용함.
         /// </summary>
-        private void ApplyTransform(RectTransform rt, UISettingBase setting)
+        protected virtual void ApplyTransform(RectTransform rt, UISettingBase setting)
         {
             if (!rt) return;
 
@@ -918,7 +918,7 @@ namespace HuliacDev.UI
         /// URL 기반 플랫폼(Android)에서는 UnityWebRequest, 그 외에는 파일 I/O를 사용함.
         /// 메모리 최적화를 위해 이미 로드된 이미지는 캐싱하여 재사용함.
         /// </summary>
-        private async UniTask<Sprite> LoadSpriteAsync(string fileName, CancellationToken cancellationToken, bool compress = false)
+        protected virtual async UniTask<Sprite> LoadSpriteAsync(string fileName, CancellationToken cancellationToken, bool compress = false)
         {
             if (string.IsNullOrEmpty(fileName)) return null;
 
@@ -979,7 +979,7 @@ namespace HuliacDev.UI
         /// 실제 바이트 읽기와 스프라이트 생성을 수행함. 캐시/중복 방지는 호출자가 담당하며,
         /// 캐시 키도 호출자가 계산한 것을 그대로 받아 중복 문자열 생성을 피함.
         /// </summary>
-        private async UniTask<Sprite> DecodeSpriteAsync(string path, string cacheKey, CancellationToken cancellationToken, bool compress = false)
+        protected virtual async UniTask<Sprite> DecodeSpriteAsync(string path, string cacheKey, CancellationToken cancellationToken, bool compress = false)
         {
             try
             {
@@ -1014,7 +1014,7 @@ namespace HuliacDev.UI
         /// 경로 유형에 맞춰 이미지 바이트 데이터를 읽어옴.
         /// URL 경로(Android)는 UnityWebRequest, 로컬 경로는 파일 I/O를 사용함.
         /// </summary>
-        private async UniTask<byte[]> ReadSpriteBytesAsync(string path, CancellationToken cancellationToken)
+        protected virtual async UniTask<byte[]> ReadSpriteBytesAsync(string path, CancellationToken cancellationToken)
         {
             if (path.Contains("://"))
             {
@@ -1058,7 +1058,7 @@ namespace HuliacDev.UI
         /// 따라서 캐시 해제 시점은 씬 전환 등 안전한 지점에서 호출자가 명시적으로 결정해야 함.
         /// </para>
         /// </summary>
-        public void ClearSpriteCache()
+        public virtual void ClearSpriteCache()
         {
             // 동적으로 생성한 텍스처와 스프라이트를 VRAM에서 완전 삭제하여 누수 방지
             foreach (Sprite sprite in _cachedSprites.Values)
@@ -1076,7 +1076,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 유니티 생명주기 종료 시 Addressables 및 동적 텍스처 메모리를 해제함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<UIManager>.Release(_isOriginal);
             if (!_isOriginal) return;

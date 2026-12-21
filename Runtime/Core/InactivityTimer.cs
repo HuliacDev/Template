@@ -62,7 +62,7 @@ namespace HuliacDev.Core
         /// 메시지 파이프 퍼블리셔, ZLogger 및 설정 제공자 할당.
         /// </summary>
         [Inject]
-        public void Construct(IPublisher<InactivityTimeoutEvent> publisher, ILogger<InactivityTimer> logger,
+        public virtual void Construct(IPublisher<InactivityTimeoutEvent> publisher, ILogger<InactivityTimer> logger,
             AppSettingsProvider settingsProvider)
         {
             _publisher = publisher;
@@ -74,7 +74,7 @@ namespace HuliacDev.Core
         /// 씬 전환 후에도 비활동 상태를 계속 추적할 수 있도록 파괴를 방지함.
         /// 중복 생성 시 기존 인스턴스를 유지하고 새로 생성된 객체를 파괴함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<InactivityTimer>.CheckDuplicate(this, out _isOriginal))
             {
@@ -85,7 +85,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 모든 입력 장치의 전역 이벤트와 장치 변경 알림 구독을 시작함.
         /// </summary>
-        private void OnEnable()
+        protected virtual void OnEnable()
         {
             if (!_isOriginal) return;
 
@@ -96,7 +96,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 입력 이벤트 구독을 해제함.
         /// </summary>
-        private void OnDisable()
+        protected virtual void OnDisable()
         {
             InputSystem.onEvent -= OnAnyInputEvent;
             InputSystem.onDeviceChange -= OnDeviceChange;
@@ -108,7 +108,7 @@ namespace HuliacDev.Core
         /// 뽑은 장치의 컨트롤이 사전에 남아 장치를 붙잡음. 리셋(포커스를 잃을 때 등)은 onEvent 없이 상태만 기본값으로 바꾸므로,
         /// 비우지 않으면 누른 채 리셋된 키를 다시 누르는 순간을 기준값과 같아 놓침. 기준값은 다음 이벤트에서 그때 값으로 다시 잡힘.
         /// </summary>
-        private void OnDeviceChange(InputDevice device, InputDeviceChange change)
+        protected virtual void OnDeviceChange(InputDevice device, InputDeviceChange change)
         {
             if (change == InputDeviceChange.Removed || change == InputDeviceChange.SoftReset || change == InputDeviceChange.HardReset)
             {
@@ -119,7 +119,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 의존성 주입을 검증하고 설정 로드를 시작함.
         /// </summary>
-        private void Start()
+        protected virtual void Start()
         {
             if (!_isOriginal) return;
             // 주입 없이 컴포넌트만 붙인 경우 원인을 알기 어려운 NullReferenceException이 발생하므로
@@ -143,7 +143,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// Settings.json에서 useInactivityTimer/resetTime을 읽어와 타이머 동작 여부와 제한 시간을 결정함.
         /// </summary>
-        private async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid LoadSettingsAsync(CancellationToken cancellationToken)
         {
             try
             {
@@ -188,7 +188,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 마지막 활동 이후 경과 시간을 검사해 타임아웃 시 이벤트를 1회 발행함.
         /// </summary>
-        private void Update()
+        protected virtual void Update()
         {
             if (!_isOriginal || !_isEnabled || _hasTimedOut || _isPaused)
             {
@@ -216,7 +216,7 @@ namespace HuliacDev.Core
         /// 전역 이벤트를 사용함(특정 UI 위에 전체 화면 캐처를 깔면 다른 UI의 입력을 가로채는
         /// 부작용이 생기므로 피함).
         /// </summary>
-        private void OnAnyInputEvent(InputEventPtr eventPtr, InputDevice device)
+        protected virtual void OnAnyInputEvent(InputEventPtr eventPtr, InputDevice device)
         {
             if (!HasActivity(eventPtr, device)) return;
 
@@ -238,7 +238,7 @@ namespace HuliacDev.Core
         /// PlayStation·Switch 게임패드도 상태를 직접 해석하는 장치지만 onEvent 전에 이벤트를 장치 형식으로 바꿔 두므로 판정을 거침.
         /// </para>
         /// </summary>
-        private bool HasActivity(InputEventPtr eventPtr, InputDevice device)
+        protected virtual bool HasActivity(InputEventPtr eventPtr, InputDevice device)
         {
             if (!eventPtr.IsA<StateEvent>() && !eventPtr.IsA<DeltaStateEvent>()) return false;
             if (device is Pointer) return true;
@@ -263,7 +263,7 @@ namespace HuliacDev.Core
         /// 축 값이 마지막으로 활동으로 본 값에서 문턱 이상 움직였는지 판단하고, 움직였으면 그 값을 새 기준으로 삼음.
         /// 처음 보는 축은 이벤트를 받기 전의 현재 값을 기준으로 삼음. 버튼·키도 축(0·1)이라 누르고 뗄 때마다 문턱을 넘음.
         /// </summary>
-        private bool HasAxisMoved(AxisControl axis, InputEventPtr eventPtr)
+        protected virtual bool HasAxisMoved(AxisControl axis, InputEventPtr eventPtr)
         {
             if (!axis.ReadValueFromEvent(eventPtr, out float value)) return false;
 
@@ -282,7 +282,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 타이머의 카운트를 0부터 다시 시작함.
         /// </summary>
-        public void ResetTimer()
+        public virtual void ResetTimer()
         {
             _lastActivityTime = Time.unscaledTime;
             _hasTimedOut = false;
@@ -292,7 +292,7 @@ namespace HuliacDev.Core
         /// 비활동 시간 측정을 일시 중지함.
         /// 긴 동영상 재생 등 사용자 입력 없이 화면을 봐야 하는 상황에서 호출함.
         /// </summary>
-        public void Pause()
+        public virtual void Pause()
         {
             _isPaused = true;
         }
@@ -302,7 +302,7 @@ namespace HuliacDev.Core
         /// 곧바로(또는 얼마 안 가) 타임아웃되므로, 재개 시점을 새 활동으로 취급해 ResetTimer로
         /// 카운트를 처음부터 다시 시작함.
         /// </summary>
-        public void Resume()
+        public virtual void Resume()
         {
             _isPaused = false;
             ResetTimer();
@@ -311,7 +311,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 원본 인스턴스일 때만 싱글톤 점유를 해제함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<InactivityTimer>.Release(_isOriginal);
         }

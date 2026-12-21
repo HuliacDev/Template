@@ -41,7 +41,7 @@ namespace HuliacDev.Utils
         /// ResolveOrDefault로 조회하며, 없으면 키 없이 Options로만 패널을 쓸 수 있음.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<SystemCanvas> logger, IObjectResolver resolver)
+        public virtual void Construct(ILogger<SystemCanvas> logger, IObjectResolver resolver)
         {
             _logger = logger;
             _optionsLogger = resolver.ResolveOrDefault<ILogger<OptionsPanel>>();
@@ -61,7 +61,7 @@ namespace HuliacDev.Utils
         /// <summary>
         /// 중복 생성을 방지하고 캔버스를 초기화함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<SystemCanvas>.CheckDuplicate(this, out _isOriginal))
             {
@@ -74,7 +74,7 @@ namespace HuliacDev.Utils
         /// <summary>
         /// 원본 객체가 파괴될 때만 정적 플래그를 해제하여 다음 번 생성이 가능하게 함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<SystemCanvas>.Release(_isOriginal);
 
@@ -89,7 +89,7 @@ namespace HuliacDev.Utils
         /// 옵션 패널 토글 키를 누르면 패널을 열거나 닫음. 곧 파괴될 중복 인스턴스는 패널을 만들지 않음.
         /// 패널이나 화면의 다른 글자 입력 칸에 적는 중이면 무시해, 적는 글자(기본 O)로 패널이 열리거나 닫히지 않게 함.
         /// </summary>
-        private void OnToggleOptions(InputAction.CallbackContext _)
+        protected virtual void OnToggleOptions(InputAction.CallbackContext _)
         {
             if (!_isOriginal) return;
             if ((_options && _options.IsEditingText) || TextInputFocus.IsTyping) return;
@@ -100,7 +100,7 @@ namespace HuliacDev.Utils
         /// <summary>
         /// 캔버스의 렌더 모드와 Sorting Order를 설정하여 최상단 렌더링을 보장함.
         /// </summary>
-        private void InitializeCanvas()
+        protected virtual void InitializeCanvas()
         {
             if (!TryGetComponent(out Canvas canvas))
             {

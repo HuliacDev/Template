@@ -24,7 +24,7 @@ namespace HuliacDev.Utils
     /// 독립적으로 이뤄질 수 있음.
     /// </para>
     /// </summary>
-    public sealed class LogRetentionService : IStartable, IDisposable
+    public class LogRetentionService : IStartable, IDisposable
     {
         /// <summary>
         /// 회전 로그 파일 이름의 공통 접두사. RootLifetimeScope의 AddZLoggerRollingFile
@@ -55,7 +55,7 @@ namespace HuliacDev.Utils
         /// <summary>
         /// VContainer 컨테이너 빌드 완료 시 자동 호출됨. 정리 루프를 시작함.
         /// </summary>
-        void IStartable.Start()
+        public virtual void Start()
         {
             // 앱 종료 시 루프가 함께 정리되도록 Application.exitCancellationToken에 연결함.
             _cts = CancellationTokenSource.CreateLinkedTokenSource(Application.exitCancellationToken);
@@ -67,7 +67,7 @@ namespace HuliacDev.Utils
         /// 재시작 없이 장기간 도는 키오스크에서도 디스크 사용량을 최근 N일치로 유지하기 위해
         /// startup-only 정리가 아닌 주기 반복으로 구현함.
         /// </summary>
-        private async UniTaskVoid RunRetentionLoopAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid RunRetentionLoopAsync(CancellationToken cancellationToken)
         {
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -148,7 +148,7 @@ namespace HuliacDev.Utils
         /// <summary>
         /// 컨테이너 파기 시 VContainer가 자동 호출함. 정리 루프를 취소하고 토큰 소스를 해제함.
         /// </summary>
-        void IDisposable.Dispose()
+        public virtual void Dispose()
         {
             if (_cts == null) return;
 

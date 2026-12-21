@@ -1,6 +1,29 @@
 # Changelog
 모든 주요 변경 사항을 이 파일에 기록합니다.
 
+## [Unreleased]
+
+## [26.12.21-1] - 2026-12-21
+
+### Added
+
+- **LogViewer**(`Runtime/Debugging/LogViewer.cs`, `LogViewerGUI.cs`, `LogStore.cs`, `DebugGui.cs`): 서드파티 Reporter를 대신하는 앱 안 로그 뷰어(D 키)를 템플릿 코드로 직접 만듦. Reporter의 기능(지우기, 같은 로그 묶기, 장면을 바꾸면 지우기, 줄마다 시각·장면·메모리·FPS, 검색, 복사, `persistentDataPath/logs.txt` 저장, 기기 정보 화면, 로그·경고·오류 거르기와 개수, 글자 크기, 끌어서 스크롤)을 IMGUI로 다시 만들고, 원본에서 켤 방법이 없던 FPS·메모리 그래프를 도구 모음 `Graph` 로 켤 수 있게 함(FPS 초록 점, 메모리 파란 점, 위·아래 줄의 같은 색 글자가 최댓값·최솟값). 도구 모음 버튼(아이콘 위, 이름·지금 값·개수 아래)·로그 줄·정보 화면에는 직접 그린 흰색 아이콘(`Runtime/Debugging/Resources/HuliacDev/LogViewer/*.png`, `LogViewerIcons`)을 상태 색으로 칠해 붙임(같은 이름의 64px PNG로 바꿔 넣을 수 있고, 다시 그리는 스크립트는 `Runtime/Debugging/Icons~/make_icons.py`). 같은 문장·스택이라도 로그 종류가 다르면 따로 묶음. 로그는 다른 스레드에서 받아 Update에서 넣고, 기록이 20MB(`maxSizeMb`)를 넘으면 모두 지움. 화면 맨 위에 그리지 않는 Graphic(`RaycastBlocker`)을 깔아 열려 있는 동안 뒤의 uGUI가 눌리지 않음. 공개 API `Show`·`Hide`·`Toggle`·`Clear`·`SaveToFile`·`UserData`. 테스트 8건(`LogStoreTests`: 종류별 개수, 묶어 보기, 종류가 다르면 따로 묶기, 종류·검색 거르기, 메모리 상한, 다른 스레드 로그, Clear, Clear가 넣기 전 로그도 버림).
+- **BuildInfoWriter**(`Editor/BuildInfoWriter.cs`): Reporter처럼 빌드할 때마다 `Assets/StreamingAssets/build_info` 에 `Build from <컴퓨터 이름> at <빌드 시각>` 을 씀(예전 Reporter는 컴파일할 때마다 썼음). 로그 뷰어 정보 화면의 `Build` 줄이 이 파일을 읽어 현장 빌드가 언제 어느 컴퓨터에서 만들어졌는지 보여 줌(Editor에서는 `Editor` 와 마지막 빌드 정보). 빌드마다 바뀌는 파일이라 소비 프로젝트 `.gitignore` 에 `/Assets/StreamingAssets/build_info` 와 그 `.meta` 를 둘 것(0_Startup 기준 `.gitignore` 에는 이미 있음).
+- **RuntimeInspectorPanel**(`Runtime/Debugging/RuntimeInspectorPanel.cs`, `HierarchyView.cs`, `InspectorView.cs`, `InspectorMembers.cs`, `InspectorPopup.cs`): 서드파티 RuntimeInspector·RuntimeHierarchy를 대신하는 런타임 하이어라키·인스펙터(I 키)를 IMGUI로 직접 만듦. `SystemCanvas` 의 `Container` 자리에 위는 하이어라키(장면·DontDestroyOnLoad, 검색, Ctrl·Shift 여러 개 고르기, 길게 눌러 끌어서 참조 넣기), 아래는 인스펙터(GameObject 켜기·이름·태그·레이어, 컴포넌트 켜기·Remove·Add Component, 숫자·문자열·enum·플래그·Color(색 고르기 창)·벡터·Rect·Bounds·오브젝트 참조·배열·List·중첩 클래스 편집, `[Range]` 슬라이더, `[Tooltip]`)를 그리고 캔버스 배율을 따름. 보이는 멤버 규칙은 플러그인과 같음(public·`[SerializeField]` 필드, getter가 public인 읽고 쓰는 속성, Transform은 위치·회전·크기만, `Renderer.material` 등 사본을 만드는 속성 숨김). Unity 에디터 어두운 테마처럼 그림(Hierarchy·Inspector 탭, 테두리 있는 입력 칸, 체크박스, 접기 삼각형, 오른쪽 ▼가 있는 고르는 칸, 컴포넌트 사이 선). 왼쪽·아래 가장자리를 끌어 창 크기를, `Inspector` 탭을 끌어 나눔을, `Aa` 슬라이더로 글자·줄 크기(16~64)를 바꾸고 PlayerPrefs `HuliacDev.RuntimeInspector.*` 에 남김(두 번 누르면 처음 크기). 고르기·값 바꾸기(같은 칸을 이어 바꾸면 멈춘 뒤 한 줄)·켜고 끄기·컴포넌트 더하기/빼기·버튼 메서드를 `[RuntimeInspector]` 로그로 남김. 테스트 12건(`InspectorMembersTests`: 노출 규칙, 숨은 필드, 속성이 안 보이면 같은 이름 필드를 보임, Transform, Renderer, 버튼 메서드, 기반 클래스의 private 버튼, 값 읽고 쓰기, 이름 띄어 쓰기 4건).
+- **InspectorButtonAttribute**(`Runtime/Debugging/InspectorButtonAttribute.cs`): 매개변수 없는 메서드에 `[InspectorButton("라벨")]` 을 붙이면 런타임 인스펙터의 그 컴포넌트 아래에 버튼이 생김.
+
+### Changed
+- **템플릿 매니저·서비스 19개**(`GameManagerBase`, `InactivityTimer`, `InputLogger`, `AutoRestartWatchdog`, `WindowFocusRestorer`, `UIManager`, `SoundManager`, `FadeManager`, `OptionsPanel`(SystemCanvas가 직접 만들어 아직 바꿔 끼울 수 없음), `ArduinoManager`, `ApiManagerBase`, `NetworkStatusService`, `TcpLineClient`, `UdpCommandClient`, `MediaPlayer`, `MediaPlaylist`, `SystemCanvas`, `LogRetentionService`, `AppSettingsProvider`): 프로젝트에서 동작을 바꿀 수 있게 `sealed` 를 풀고 인스턴스 메서드를 모두 `virtual` 로 바꿈(public은 `public virtual`, private 단계와 Unity 메시지는 `protected virtual`). `WindowFocusRestorer`·`LogRetentionService`·`AutoRestartWatchdog` 의 인터페이스 명시 구현(`IStartable.Start`·`ITickable.Tick`·`IDisposable.Dispose`)도 `public virtual` 로 바꿈. private 중첩 형식·내부 백엔드를 주고받는 메서드 21개만 private으로 남김. 파생 클래스에 같은 이름의 private Unity 메시지(`Awake` 등)가 있으면 경고 CS0114가 나며 동작은 예전과 같음(`protected override` 로 바꾸고 `base` 를 부를 것). docs/USAGE.md에 "템플릿 매니저·서비스 확장" 절을 더함.
+- **InputLogger**(`Runtime/Core/InputLogger.cs`): 누른 버튼에 묶인 켜진 입력 액션(`(action: 맵/액션)`)과 마우스로 누른 자리의 맨 위 uGUI 오브젝트(`(UI: 장면/경로)`)를 `Pressed` 줄 끝에 붙여, 키·클릭이 무엇을 하려던 것인지 로그만 보고 알 수 있게 함. 해당하는 것이 없으면 예전과 같은 줄. `GameManagerBase` 는 D·I 키로 로그 뷰어·인스펙터를 열고 닫을 때 그 결과를 남김. 테스트 1건(`InputLoggerTests`: 켜진 액션만 붙임).
+
+- **D 키**(`Runtime/Core/GameManagerBase.cs`): **동작 변경:** 예전에는 Reporter의 작은 조작 막대를 켜고 끄던 것을, 이제 로그 뷰어 화면 전체를 바로 열고 닫음.
+- **GameManagerBase.reporter**(`Runtime/Core/GameManagerBase.cs`): Inspector 필드가 `LogViewer logViewer` 로 바뀜. `[FormerlySerializedAs("reporter")]` 이고 Reporter 스크립트 GUID를 `LogViewer` 가 이어받아 기존 씬·프리팹의 연결은 그대로 유지됨(private 필드라 코드 수정은 필요 없음).
+- **TextInputFocus.IsTyping**(`Runtime/UI/TextInputFocus.cs`): 로그 뷰어 검색 칸이나 인스펙터 입력 칸에 적는 동안에도 참을 돌려줘 D·I 같은 한 글자 단축키가 동작하지 않음.
+
+### Removed
+
+- **Runtime/ThirdParty**: **Breaking:** 서드파티 Reporter(LogViewer)와 RuntimeInspector·RuntimeHierarchy를 패키지에서 뺌. `SystemCanvas.prefab` 의 `Container` 아래 RuntimeHierarchy·RuntimeInspector 프리팹 대신 `RuntimeInspectorPanel` 이 붙음. Reporter·ReporterMessageReceiver 스크립트의 GUID를 `LogViewer`·`LogViewerGUI` 가 이어받아 기존 씬·프리팹의 Reporter 오브젝트는 그대로 새 로그 뷰어가 됨. 소비 프로젝트 코드에서 `Reporter`·`RuntimeInspectorNamespace`(`RuntimeInspectorButton` 등)를 쓰면 `HuliacDev.Debugging` 의 `LogViewer`·`InspectorButton` 으로 바꿀 것. 로그 뷰어 보기 설정은 PlayerPrefs 키가 `HuliacDev.LogViewer.*` 로 바뀌어 한 번 기본값으로 돌아가고, 열림 상태는 저장하지 않아 앱을 켜면 늘 닫혀 있음.
+
 ## [26.12.18-1] - 2026-12-18
 
 ### Added

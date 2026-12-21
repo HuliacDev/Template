@@ -1,0 +1,840 @@
+using System;
+using System.Globalization;
+using UnityEngine;
+
+namespace HuliacDev.Debugging
+{
+    /// <summary>
+    /// <see cref="LogViewer"/> 의 화면. 위에 도구 모음, 가운데 로그 목록(보이는 줄만 그림), 아래에 고른 로그의 스택 추적 또는 그래프,
+    /// 맨 아래에 고른 로그의 시각·장면·메모리·FPS를 그림. 정보 화면에서는 시스템 정보와 도구 모음 버튼 표시, 글자 크기를 정함.
+    /// LogViewer가 화면을 띄울 때만 켜므로 닫아 둔 동안에는 OnGUI가 불리지 않음. 열어 둔 동안의 할당은 보이는 줄의 숫자 글자 정도임.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(LogViewer))]
+    public sealed class LogViewerGUI : MonoBehaviour
+    {
+        /// <summary>DebugGui.SetEditing에 쓰는 이 화면의 비트.</summary>
+        internal const int EditingBit = 1;
+
+        private const string SearchControlName = "HuliacDev.LogViewer.Search";
+        private const float GraphColumnWidth = 4f;
+        private const float GraphPointSize = 4f;
+        private const int CachedNumberCount = 1000;
+
+        // 묶어 보기 개수처럼 자주 그리는 작은 정수의 글자. 처음 쓸 때 만들어 다시 씀.
+        private static readonly string[] NumberCache = new string[CachedNumberCount];
+
+        private static readonly ToolItem[] LeftItems =
+        {
+            ToolItem.Clear, ToolItem.Collapse, ToolItem.ClearOnLoad, ToolItem.Time, ToolItem.Scene, ToolItem.Memory,
+            ToolItem.Fps, ToolItem.Graph, ToolItem.Search, ToolItem.Copy, ToolItem.Save, ToolItem.Info
+        };
+
+        // 정보 화면 줄 이름. 값은 _infoValues의 같은 자리.
+        private static readonly string[] InfoLabels =
+        {
+            "App", "Build", "Device", "Graphics", "Screen", "System memory", "Log memory", "GC memory", "OS", "Date", "Started",
+            "Running", "FPS", "Scene", "User", "Unity"
+        };
+
+        private readonly string[] _infoValues = new string[InfoLabels.Length];
+        private readonly GUIContent _content = new GUIContent();
+        private readonly string[] _countTexts = new string[3];
+        private readonly int[] _shownCounts = { -1, -1, -1 };
+        private readonly GUIContent _stackContent = new GUIContent();
+        private readonly GUIContent _conditionContent = new GUIContent();
+        private LogViewer _viewer;
+        private DebugGuiSkin _skin;
+        private GUIStyle _rowText;
+        private GUIStyle _columnText;
+        private GUIStyle _countBadge;
+        private GUIStyle _infoKey;
+        private GUIStyle _infoValue;
+        private GUIStyle _infoHeading;
+        private GUIStyle _fpsLabel;
+        private GUIStyle _memoryLabel;
+        private GUIStyle _iconButton;
+        private GUIStyle _iconActiveButton;
+        // 도구 모음 버튼: 아이콘을 위에, 글자를 아래 가운데에 둠.
+        private GUIStyle _topButton;
+        private GUIStyle _topActiveButton;
+        private LogEntry _selected;
+        private LogEntry _detailEntry;
+        private LogSample _detailSample;
+        private string _detailText = string.Empty;
+        private string _graphMaxFpsText = string.Empty;
+        private string _graphMaxMemoryText = string.Empty;
+        private string _graphMinFpsText = string.Empty;
+        private string _graphMinMemoryText = string.Empty;
+        private string _sizeText = string.Empty;
+        private Vector2 _listScroll;
+        private Vector2 _stackScroll;
+        private Vector2 _graphScroll;
+        private Vector2 _infoScroll;
+        private Vector2 _toolbarScroll;
+        private Rect _searchRect;
+        private float _skinSize;
+        private float _iconSize;
+        private float _infoKeyWidth;
+        private float _stackHeight;
+        private float _stackWidth;
+        private float _infoRefreshTime;
+        private int _lastVisibleCount;
+        private int _graphFirst = -1;
+        private int _graphSampleCount = -1;
+        private int _selectedSample = -1;
+        private bool _showInfo;
+        private bool _stickToBottom = true;
+
+        private enum ToolItem
+        {
+            Clear,
+            Collapse,
+            ClearOnLoad,
+            Time,
+            Scene,
+            Memory,
+            Fps,
+            Graph,
+            Search,
+            Copy,
+            Save,
+            Info
+        }
+
+        private void Awake()
+        {
+            _viewer = GetComponent<LogViewer>();
+        }
+
+        private void OnDisable()
+        {
+            DebugGui.SetEditing(EditingBit, false);
+            if (GUI.GetNameOfFocusedControl() == SearchControlName) GUIUtility.keyboardControl = 0;
+        }
+
+        private void OnDestroy()
+        {
+            _skin?.Dispose();
+            _skin = null;
+        }
+
+        private void OnGUI()
+        {
+            if (!_viewer || !_viewer.IsVisible) return;
+
+            EnsureSkin();
+            GUISkin previousSkin = GUI.skin;
+            GUI.skin = _skin.Skin;
+            int previousDepth = GUI.depth;
+            GUI.depth = -1000;
+
+            // 검색 칸 밖을 누르면 검색 칸에서 빠져나옴. 버튼이 누름 이벤트를 먼저 쓰기 전에 확인함.
+            Event e = Event.current;
+            if (e.type == EventType.MouseDown && GUI.GetNameOfFocusedControl() == SearchControlName &&
+                !_searchRect.Contains(GUIUtility.GUIToScreenPoint(e.mousePosition)))
+            {
+                GUI.FocusControl(null);
+            }
+
+            Rect screen = new Rect(0f, 0f, Screen.width, Screen.height);
+            GUI.DrawTexture(screen, _skin.BackgroundTexture);
+
+            if (_showInfo) DrawInfo(screen);
+            else DrawLogsView(screen);
+
+            HandleFocus();
+
+            // 화면 전체를 덮으므로, 어느 칸도 쓰지 않은 마우스 이벤트가 뒤의 런타임 인스펙터(IMGUI)로 넘어가지 않게 씀.
+            EventType type = e.type;
+            if (type == EventType.MouseDown || type == EventType.MouseUp || type == EventType.MouseDrag || type == EventType.ScrollWheel)
+            {
+                e.Use();
+            }
+
+            GUI.depth = previousDepth;
+            GUI.skin = previousSkin;
+        }
+
+        /// <summary>글자 크기가 바뀌었으면 스킨을 다시 만듦.</summary>
+        private void EnsureSkin()
+        {
+            float size = _viewer.Size;
+            if (_skin != null && Mathf.Abs(_skinSize - size) < 0.01f) return;
+
+            _skin?.Dispose();
+            _skin = new DebugGuiSkin(size);
+            _skinSize = size;
+            _sizeText = "Size " + size.ToString("0", CultureInfo.InvariantCulture);
+            _rowText = new GUIStyle(_skin.Label)
+            {
+                alignment = TextAnchor.UpperLeft,
+                padding = new RectOffset(_skin.Label.padding.left, 0, Mathf.RoundToInt(size * 0.2f), 0)
+            };
+            _columnText = new GUIStyle(_skin.Label) { alignment = TextAnchor.MiddleRight };
+            _countBadge = new GUIStyle(_skin.Label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                normal = { background = _skin.BarTexture, textColor = Color.white }
+            };
+            // 그래프 위·아래 줄의 글자를 점 색과 맞춰 범례를 겸함.
+            _fpsLabel = new GUIStyle(_skin.Label) { normal = { textColor = DebugGui.FpsColor } };
+            _memoryLabel = new GUIStyle(_skin.Label) { normal = { textColor = DebugGui.MemoryColor } };
+            // 정보 화면은 이름 칸 폭을 맞춰 값이 같은 자리에서 시작하게 함. 왼쪽 여백은 DrawInfo가 한 번만 둠.
+            _infoKey = new GUIStyle(_skin.Label) { padding = new RectOffset(0, 0, 0, 0), normal = { textColor = DebugGui.DimText } };
+            _infoValue = new GUIStyle(_skin.Label) { padding = new RectOffset(0, 0, 0, 0), wordWrap = true, alignment = TextAnchor.MiddleLeft };
+            _infoHeading = new GUIStyle(_skin.BoldLabel) { padding = new RectOffset(0, 0, 0, 0) };
+            _infoKeyWidth = 0f;
+            for (int i = 0; i < InfoLabels.Length; i++)
+            {
+                _content.text = InfoLabels[i];
+                _infoKeyWidth = Mathf.Max(_infoKeyWidth, _infoKey.CalcSize(_content).x);
+            }
+
+            _infoKeyWidth += size;
+            _iconSize = Mathf.Round(size * 0.9f);
+            int iconPadding = _skin.Button.padding.left + Mathf.RoundToInt(_iconSize + size * 0.25f);
+            _iconButton = new GUIStyle(_skin.Button) { padding = new RectOffset(iconPadding, _skin.Button.padding.right, 0, 0) };
+            _iconActiveButton = new GUIStyle(_skin.ActiveButton) { padding = new RectOffset(iconPadding, _skin.ActiveButton.padding.right, 0, 0) };
+            int side = Mathf.RoundToInt(size * 0.2f);
+            int bottom = Mathf.RoundToInt(size * 0.15f);
+            _topButton = new GUIStyle(_skin.Button) { alignment = TextAnchor.LowerCenter, padding = new RectOffset(side, side, 0, bottom), clipping = TextClipping.Clip };
+            _topActiveButton = new GUIStyle(_skin.ActiveButton) { alignment = TextAnchor.LowerCenter, padding = new RectOffset(side, side, 0, bottom), clipping = TextClipping.Clip };
+            _stackWidth = -1f;
+        }
+
+        /// <summary>
+        /// 적는 중이면 단축키가 무시되게 알리고, Enter·Esc로 검색 칸에서 빠져나오게 함.
+        /// </summary>
+        private void HandleFocus()
+        {
+            bool editing = GUI.GetNameOfFocusedControl() == SearchControlName;
+            Event e = Event.current;
+            if (editing && e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape))
+            {
+                GUI.FocusControl(null);
+                editing = false;
+                e.Use();
+            }
+
+            DebugGui.SetEditing(EditingBit, editing);
+        }
+
+        private void DrawLogsView(Rect screen)
+        {
+            float size = _skin.Size;
+            float height = screen.height;
+            Rect toolbar = new Rect(0f, 0f, screen.width, size * 2f);
+            Rect list = new Rect(0f, toolbar.yMax, screen.width, Mathf.Max(size, height * 0.75f - toolbar.yMax));
+            Rect detail = new Rect(0f, list.yMax, screen.width, Mathf.Max(0f, height - list.yMax - size));
+            Rect bottom = new Rect(0f, height - size, screen.width, size);
+
+            DrawToolbar(toolbar);
+            DrawList(list);
+            if (_viewer.ShowGraph) DrawGraph(detail);
+            else DrawStack(detail);
+            DrawBottomBar(bottom);
+        }
+
+        // ---------- 도구 모음 ----------
+
+        private void DrawToolbar(Rect area)
+        {
+            GUI.DrawTexture(area, _skin.BarTexture);
+            float size = _skin.Size;
+            float buttonHeight = area.height;
+
+            float leftWidth = 0f;
+            for (int i = 0; i < LeftItems.Length; i++) leftWidth += MeasureItem(LeftItems[i], size);
+
+            float rightWidth = 0f;
+            for (int kind = 0; kind < 3; kind++) rightWidth += MeasureCount((LogKind)kind, size);
+            rightWidth += MeasureText("Close", size);
+
+            float total = leftWidth + rightWidth;
+            float overflow = Mathf.Max(0f, total - area.width);
+            DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x1, ref _toolbarScroll, true, false, false);
+            _toolbarScroll.x = Mathf.Clamp(_toolbarScroll.x, 0f, overflow);
+
+            GUI.BeginGroup(area);
+            float x = -_toolbarScroll.x;
+            for (int i = 0; i < LeftItems.Length; i++)
+            {
+                float width = MeasureItem(LeftItems[i], size);
+                if (width <= 0f) continue;
+
+                DrawItem(LeftItems[i], new Rect(x, 0f, width, buttonHeight));
+                x += width;
+            }
+
+            x = overflow > 0f ? x : area.width - rightWidth;
+            for (int kind = 0; kind < 3; kind++)
+            {
+                float width = MeasureCount((LogKind)kind, size);
+                DrawCountButton((LogKind)kind, new Rect(x, 0f, width, buttonHeight));
+                x += width;
+            }
+
+            float closeWidth = MeasureText("Close", size);
+            if (ToolButton(new Rect(x, 0f, closeWidth, buttonHeight), LogViewerIcon.Close, "Close", false)) _viewer.Hide();
+            GUI.EndGroup();
+        }
+
+        private float MeasureItem(ToolItem item, float size)
+        {
+            switch (item)
+            {
+                case ToolItem.Clear: return MeasureText("Clear", size);
+                case ToolItem.Collapse: return MeasureText("Collapse", size);
+                case ToolItem.ClearOnLoad: return _viewer.ShowClearOnSceneLoadButton ? MeasureText("Clear On Load", size) : 0f;
+                case ToolItem.Time: return _viewer.ShowTimeButton ? MeasureText(_viewer.TimeText, size) : 0f;
+                case ToolItem.Scene: return _viewer.ShowSceneButton ? MeasureText(_viewer.SceneName, size) : 0f;
+                case ToolItem.Memory: return _viewer.ShowMemoryButton ? MeasureText(_viewer.MemoryText, size) : 0f;
+                case ToolItem.Fps: return _viewer.ShowFpsButton ? MeasureText(_viewer.FpsText, size) : 0f;
+                case ToolItem.Graph: return MeasureText("Graph", size);
+                case ToolItem.Search: return _viewer.ShowSearch ? size * 9f : 0f;
+                case ToolItem.Copy: return _viewer.ShowCopyButton ? MeasureText("Copy", size) : 0f;
+                case ToolItem.Save: return _viewer.ShowSaveButton ? MeasureText("Save", size) : 0f;
+                case ToolItem.Info: return MeasureText("Info", size);
+                default: return 0f;
+            }
+        }
+
+        private void DrawItem(ToolItem item, Rect rect)
+        {
+            LogStore store = _viewer.Store;
+            switch (item)
+            {
+                case ToolItem.Clear:
+                    if (ToolButton(rect, LogViewerIcon.Clear, "Clear", false))
+                    {
+                        store.Clear();
+                        Select(null);
+                    }
+
+                    break;
+                case ToolItem.Collapse:
+                    if (ToolButton(rect, LogViewerIcon.Collapse, "Collapse", store.Collapse))
+                    {
+                        store.Collapse = !store.Collapse;
+                        if (store.Collapse && _selected != null) _selected = store.FindGroup(_selected);
+                        ScrollToSelected();
+                    }
+
+                    break;
+                case ToolItem.ClearOnLoad:
+                    if (ToolButton(rect, LogViewerIcon.ClearOnLoad, "Clear On Load", _viewer.ClearOnSceneLoad)) _viewer.ClearOnSceneLoad = !_viewer.ClearOnSceneLoad;
+                    break;
+                case ToolItem.Time:
+                    if (ToolButton(rect, LogViewerIcon.Time, _viewer.TimeText, _viewer.ShowTime)) _viewer.ShowTime = !_viewer.ShowTime;
+                    break;
+                case ToolItem.Scene:
+                    if (ToolButton(rect, LogViewerIcon.Scene, _viewer.SceneName, _viewer.ShowScene)) _viewer.ShowScene = !_viewer.ShowScene;
+                    break;
+                case ToolItem.Memory:
+                    if (ToolButton(rect, LogViewerIcon.Memory, _viewer.MemoryText, _viewer.ShowMemory)) _viewer.ShowMemory = !_viewer.ShowMemory;
+                    break;
+                case ToolItem.Fps:
+                    if (ToolButton(rect, LogViewerIcon.Fps, _viewer.FpsText, _viewer.ShowFps)) _viewer.ShowFps = !_viewer.ShowFps;
+                    break;
+                case ToolItem.Graph:
+                    if (ToolButton(rect, LogViewerIcon.Graph, "Graph", _viewer.ShowGraph)) _viewer.ShowGraph = !_viewer.ShowGraph;
+                    break;
+                case ToolItem.Search:
+                    DrawSearch(rect);
+                    break;
+                case ToolItem.Copy:
+                    if (ToolButton(rect, LogViewerIcon.Copy, "Copy", false)) CopySelected();
+                    break;
+                case ToolItem.Save:
+                    if (ToolButton(rect, LogViewerIcon.Save, "Save", false)) _viewer.SaveToFile();
+                    break;
+                case ToolItem.Info:
+                    if (ToolButton(rect, LogViewerIcon.Info, "Info", false))
+                    {
+                        _showInfo = true;
+                        _infoRefreshTime = 0f;
+                    }
+
+                    break;
+            }
+        }
+
+        private void DrawSearch(Rect rect)
+        {
+            Texture2D icon = LogViewerIcons.Get(LogViewerIcon.Search);
+            float iconWidth = icon ? _iconSize + _skin.Size * 0.25f : 0f;
+            if (icon) DrawIcon(icon, IconRect(new Rect(rect.x, rect.y, iconWidth + _skin.Button.padding.left, rect.height)), DebugGui.Text);
+
+            Rect field = new Rect(rect.x + iconWidth + 2f, rect.y + rect.height * 0.2f, rect.width - iconWidth - 4f, rect.height * 0.6f);
+            // 검색 칸에서 빠져나오는 판정(HandleFocus, 그룹 밖)에 쓰도록 화면 좌표로 남김.
+            _searchRect = new Rect(GUIUtility.GUIToScreenPoint(field.position), field.size);
+
+            LogStore store = _viewer.Store;
+            EventType typeBefore = Event.current.type;
+            int hotBefore = GUIUtility.hotControl;
+            GUI.SetNextControlName(SearchControlName);
+            string next = GUI.TextField(field, store.Filter);
+            DebugGui.ReleaseDragIfCaptured(typeBefore, hotBefore);
+            if (store.Filter.Length == 0 && GUI.GetNameOfFocusedControl() != SearchControlName)
+            {
+                GUI.Label(field, "Search", _skin.DimLabel);
+            }
+
+            if (!string.Equals(next, store.Filter, StringComparison.Ordinal))
+            {
+                store.Filter = next;
+                ScrollToSelected();
+            }
+        }
+
+        private float MeasureCount(LogKind kind, float size)
+        {
+            return MeasureText(GetCountText(kind), size);
+        }
+
+        private void DrawCountButton(LogKind kind, Rect rect)
+        {
+            LogStore store = _viewer.Store;
+            bool visible = store.IsKindVisible(kind);
+            if (ToolButton(rect, KindIcon(kind), GetCountText(kind), visible, KindColor(kind)))
+            {
+                store.SetKindVisible(kind, !visible);
+                ScrollToSelected();
+            }
+
+            float mark = Mathf.Max(3f, rect.height * 0.1f);
+            _skin.Fill(new Rect(rect.x + 1f, rect.yMax - mark - 1f, rect.width - 2f, mark), KindColor(kind));
+        }
+
+        /// <summary>종류별 개수 글자(아이콘이 종류를 나타내므로 숫자만). 개수가 바뀔 때만 새로 만들어, 1000개가 넘어도 매 이벤트 할당하지 않음.</summary>
+        private string GetCountText(LogKind kind)
+        {
+            int index = (int)kind;
+            int count = _viewer.Store.GetCount(kind);
+            if (_countTexts[index] != null && _shownCounts[index] == count) return _countTexts[index];
+
+            _countTexts[index] = GetNumberText(count);
+            _shownCounts[index] = count;
+            return _countTexts[index];
+        }
+
+        /// <summary>도구 모음 버튼의 폭. 아래 글자 폭에 맞추되 아이콘보다 좁지 않게 함.</summary>
+        private float MeasureText(string text, float size)
+        {
+            _content.text = text;
+            return Mathf.Max(size * 1.6f, _topButton.CalcSize(_content).x);
+        }
+
+        /// <summary>도구 모음 버튼. 아이콘을 위 가운데에, 글자를 아래에 둠. 켜진 토글이면 강조 색. 아이콘 파일이 없으면 그 자리를 비워 둠.</summary>
+        private bool ToolButton(Rect rect, LogViewerIcon icon, string text, bool on)
+        {
+            return ToolButton(rect, icon, text, on, on ? Color.white : DebugGui.Text);
+        }
+
+        private bool ToolButton(Rect rect, LogViewerIcon icon, string text, bool on, Color tint)
+        {
+            Texture2D texture = LogViewerIcons.Get(icon);
+            bool clicked = GUI.Button(rect, text, on ? _topActiveButton : _topButton);
+            if (texture)
+            {
+                float iconSize = Mathf.Round(rect.height * 0.42f);
+                DrawIcon(texture, new Rect(rect.x + (rect.width - iconSize) * 0.5f, rect.y + rect.height * 0.1f, iconSize, iconSize), tint);
+            }
+
+            return clicked;
+        }
+
+        /// <summary>버튼 왼쪽 아이콘 자리(검색 칸, 정보 화면 버튼).</summary>
+        private Rect IconRect(Rect rect)
+        {
+            return new Rect(rect.x + _skin.Button.padding.left, rect.y + (rect.height - _iconSize) * 0.5f, _iconSize, _iconSize);
+        }
+
+        private static void DrawIcon(Texture2D texture, Rect rect, Color tint)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+
+            Color previous = GUI.color;
+            GUI.color = tint;
+            GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit);
+            GUI.color = previous;
+        }
+
+        /// <summary>그래프 위·아래 줄. FPS는 초록, 메모리는 파랑으로 점 색과 같게 씀.</summary>
+        private void DrawGraphLegend(float x, float y, string fpsText, string memoryText)
+        {
+            _content.text = fpsText;
+            float fpsWidth = _fpsLabel.CalcSize(_content).x;
+            GUI.Label(new Rect(x, y, fpsWidth, _skin.Size), fpsText, _fpsLabel);
+            _content.text = memoryText;
+            GUI.Label(new Rect(x + fpsWidth + _skin.Size, y, _memoryLabel.CalcSize(_content).x, _skin.Size), memoryText, _memoryLabel);
+        }
+
+        private static LogViewerIcon KindIcon(LogKind kind)
+        {
+            switch (kind)
+            {
+                case LogKind.Warning: return LogViewerIcon.Warning;
+                case LogKind.Error: return LogViewerIcon.Error;
+                default: return LogViewerIcon.Log;
+            }
+        }
+
+        private void CopySelected()
+        {
+            GUIUtility.systemCopyBuffer = _selected == null
+                ? "No log selected"
+                : _selected.Condition + Environment.NewLine + Environment.NewLine + _selected.StackTrace;
+        }
+
+        // ---------- 로그 목록 ----------
+
+        private void DrawList(Rect area)
+        {
+            LogStore store = _viewer.Store;
+            System.Collections.Generic.IReadOnlyList<LogEntry> logs = store.Visible;
+            float size = _skin.Size;
+            float contentHeight = logs.Count * size;
+            float barWidth = contentHeight > area.height ? _skin.Skin.verticalScrollbar.fixedWidth : 0f;
+            float width = area.width - barWidth;
+            float maxScroll = Mathf.Max(0f, contentHeight - area.height);
+
+            // 맨 아래를 보고 있었으면 새 로그가 들어와도 맨 아래를 따라감.
+            if (Event.current.type == EventType.Layout)
+            {
+                if (logs.Count != _lastVisibleCount && _stickToBottom) _listScroll.y = maxScroll;
+                _lastVisibleCount = logs.Count;
+            }
+
+            DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x2, ref _listScroll, false, true);
+            _listScroll = GUI.BeginScrollView(area, _listScroll, new Rect(0f, 0f, width, contentHeight), false, false);
+            _listScroll.y = Mathf.Min(_listScroll.y, maxScroll);
+            _stickToBottom = _listScroll.y >= maxScroll - size * 0.5f;
+
+            int first = Mathf.Max(0, Mathf.FloorToInt(_listScroll.y / size));
+            int last = Mathf.Min(logs.Count, first + Mathf.CeilToInt(area.height / size) + 1);
+            for (int i = first; i < last; i++)
+            {
+                DrawRow(logs[i], i, new Rect(0f, i * size, width, size));
+            }
+
+            GUI.EndScrollView();
+        }
+
+        private void DrawRow(LogEntry entry, int index, Rect row)
+        {
+            bool selected = ReferenceEquals(entry, _selected);
+            Texture2D background = selected ? _skin.SelectedTexture : index % 2 == 0 ? _skin.RowEvenTexture : _skin.RowOddTexture;
+            if (GUI.Button(row, GUIContent.none, GUIStyle.none)) Select(entry);
+            GUI.DrawTexture(row, background);
+
+            float size = _skin.Size;
+            float mark = Mathf.Max(3f, size * 0.2f);
+            _skin.Fill(new Rect(row.x, row.y, mark, row.height), KindColor(entry.Kind));
+            Texture2D icon = LogViewerIcons.Get(KindIcon(entry.Kind));
+            if (icon)
+            {
+                float iconSize = size * 0.7f;
+                DrawIcon(icon, new Rect(row.x + mark + size * 0.15f, row.y + (row.height - iconSize) * 0.5f, iconSize, iconSize), KindColor(entry.Kind));
+                mark += size;
+            }
+
+            float right = row.xMax;
+            if (_viewer.Store.Collapse) right = DrawColumn(right, row, GetNumberText(entry.Count), _countBadge);
+            if (_viewer.ShowFps) right = DrawColumn(right, row, entry.Sample.FpsText, _columnText);
+            if (_viewer.ShowMemory) right = DrawColumn(right, row, entry.Sample.MemoryText, _columnText);
+            if (_viewer.ShowScene) right = DrawColumn(right, row, entry.Sample.SceneName, _columnText);
+            if (_viewer.ShowTime) right = DrawColumn(right, row, entry.Sample.TimeText, _columnText);
+
+            Rect text = new Rect(row.x + mark, row.y, Mathf.Max(0f, right - row.x - mark), row.height);
+            GUI.Label(text, entry.Condition, _rowText);
+        }
+
+        /// <summary>줄 오른쪽 끝부터 왼쪽으로 칸을 하나 그리고, 남은 오른쪽 끝을 돌려줌.</summary>
+        private float DrawColumn(float right, Rect row, string text, GUIStyle style)
+        {
+            _content.text = text;
+            float width = style.CalcSize(_content).x + _skin.Size * 0.5f;
+            Rect rect = new Rect(right - width, row.y, width, row.height);
+            GUI.Label(rect, text, style);
+            return rect.x;
+        }
+
+        private void Select(LogEntry entry)
+        {
+            _selected = entry;
+            _selectedSample = entry != null ? entry.SampleIndex : -1;
+            _stackScroll = Vector2.zero;
+        }
+
+        /// <summary>거르기·묶기를 바꾼 뒤 고른 로그가 목록에 보이게 스크롤함.</summary>
+        private void ScrollToSelected()
+        {
+            if (_selected == null) return;
+
+            System.Collections.Generic.IReadOnlyList<LogEntry> logs = _viewer.Store.Visible;
+            for (int i = 0; i < logs.Count; i++)
+            {
+                if (!ReferenceEquals(logs[i], _selected)) continue;
+
+                _listScroll.y = i * _skin.Size;
+                _stickToBottom = false;
+                return;
+            }
+        }
+
+        // ---------- 스택 추적 ----------
+
+        private void DrawStack(Rect area)
+        {
+            if (area.height <= 0f) return;
+
+            GUI.DrawTexture(area, _skin.RowEvenTexture);
+            if (_selected == null) return;
+
+            float barWidth = _skin.Skin.verticalScrollbar.fixedWidth;
+            float width = area.width - barWidth;
+            if (!ReferenceEquals(_detailEntry, _selected) || Mathf.Abs(_stackWidth - width) > 0.5f)
+            {
+                _detailEntry = _selected;
+                _stackWidth = width;
+                _conditionContent.text = _selected.Condition;
+                _stackContent.text = _selected.StackTrace;
+                _stackHeight = _skin.WrapLabel.CalcHeight(_conditionContent, width) + _skin.Size * 0.25f +
+                               _skin.WrapLabel.CalcHeight(_stackContent, width) + _skin.Size;
+            }
+
+            DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x3, ref _stackScroll, false, true);
+            _stackScroll = GUI.BeginScrollView(area, _stackScroll, new Rect(0f, 0f, width, _stackHeight), false, false);
+            float conditionHeight = _skin.WrapLabel.CalcHeight(_conditionContent, width);
+            GUI.Label(new Rect(0f, 0f, width, conditionHeight), _conditionContent, _skin.WrapLabel);
+            float stackY = conditionHeight + _skin.Size * 0.25f;
+            GUI.Label(new Rect(0f, stackY, width, _stackHeight - stackY), _stackContent, _skin.WrapLabel);
+            GUI.EndScrollView();
+        }
+
+        // ---------- 그래프 ----------
+
+        /// <summary>
+        /// 로그마다 남긴 샘플을 왼쪽에서 오른쪽으로 그림. 초록 점은 FPS, 파란 점은 메모리, 아래 막대는 그 로그의 종류 색.
+        /// 보이는 구간의 최솟값·최댓값으로 높이를 맞추고, 누르면 그 샘플의 로그를 고름.
+        /// </summary>
+        private void DrawGraph(Rect area)
+        {
+            if (area.height <= 0f) return;
+
+            GUI.DrawTexture(area, _skin.RowEvenTexture);
+            LogStore store = _viewer.Store;
+            System.Collections.Generic.IReadOnlyList<LogSample> samples = store.Samples;
+            float barHeight = _skin.Skin.horizontalScrollbar.fixedHeight;
+            float contentWidth = samples.Count * GraphColumnWidth;
+            Rect plot = new Rect(area.x, area.y + _skin.Size, area.width, Mathf.Max(1f, area.height - _skin.Size * 2f - barHeight));
+
+            DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x4, ref _graphScroll, true, false);
+            _graphScroll = GUI.BeginScrollView(area, _graphScroll, new Rect(0f, 0f, Mathf.Max(contentWidth, area.width), area.height - barHeight), false, false);
+            GUI.EndScrollView();
+
+            int first = Mathf.Clamp(Mathf.FloorToInt(_graphScroll.x / GraphColumnWidth), 0, samples.Count);
+            int last = Mathf.Min(samples.Count, first + Mathf.CeilToInt(area.width / GraphColumnWidth) + 1);
+            float minFps = float.MaxValue, maxFps = 0f, minMemory = float.MaxValue, maxMemory = 0f;
+            for (int i = first; i < last; i++)
+            {
+                LogSample sample = samples[i];
+                minFps = Mathf.Min(minFps, sample.Fps);
+                maxFps = Mathf.Max(maxFps, sample.Fps);
+                minMemory = Mathf.Min(minMemory, sample.MemoryMb);
+                maxMemory = Mathf.Max(maxMemory, sample.MemoryMb);
+            }
+
+            if (first >= last)
+            {
+                minFps = minMemory = 0f;
+            }
+
+            if (first != _graphFirst || samples.Count != _graphSampleCount)
+            {
+                _graphFirst = first;
+                _graphSampleCount = samples.Count;
+                _graphMaxFpsText = "Max FPS " + maxFps.ToString("0.0");
+                _graphMaxMemoryText = "Memory " + maxMemory.ToString("0.000") + " MB";
+                _graphMinFpsText = "Min FPS " + minFps.ToString("0.0");
+                _graphMinMemoryText = "Memory " + minMemory.ToString("0.000") + " MB";
+            }
+
+            float x0 = area.x - (_graphScroll.x - first * GraphColumnWidth);
+            for (int i = first; i < last; i++)
+            {
+                LogSample sample = samples[i];
+                float x = x0 + (i - first) * GraphColumnWidth;
+                if (i < store.All.Count)
+                {
+                    _skin.Fill(new Rect(x, plot.yMax, GraphColumnWidth - 1f, GraphPointSize), KindColor(store.All[i].Kind));
+                }
+
+                if (i == _selectedSample) _skin.Fill(new Rect(x, plot.y, GraphColumnWidth, plot.height), DebugGui.Selected);
+                _skin.Fill(PointRect(x, plot, sample.Fps, minFps, maxFps), DebugGui.FpsColor);
+                _skin.Fill(PointRect(x, plot, sample.MemoryMb, minMemory, maxMemory), DebugGui.MemoryColor);
+            }
+
+            DrawGraphLegend(area.x, area.y, _graphMaxFpsText, _graphMaxMemoryText);
+            DrawGraphLegend(area.x, plot.yMax + GraphPointSize, _graphMinFpsText, _graphMinMemoryText);
+
+            Event e = Event.current;
+            if (e.type == EventType.MouseUp && e.button == 0 && plot.Contains(e.mousePosition) && !DebugGui.WasDragged)
+            {
+                int index = first + Mathf.FloorToInt((e.mousePosition.x - x0) / GraphColumnWidth);
+                if (index >= 0 && index < samples.Count && index < store.All.Count)
+                {
+                    Select(store.All[index]);
+                    e.Use();
+                }
+            }
+        }
+
+        private static Rect PointRect(float x, Rect plot, float value, float min, float max)
+        {
+            float t = max - min > 0.0001f ? (value - min) / (max - min) : 0.5f;
+            float y = plot.yMax - t * (plot.height - GraphPointSize) - GraphPointSize;
+            return new Rect(x, y, GraphColumnWidth, GraphPointSize);
+        }
+
+        // ---------- 아래 줄 ----------
+
+        private void DrawBottomBar(Rect area)
+        {
+            GUI.DrawTexture(area, _skin.BarTexture);
+            LogSample sample = _selected?.Sample;
+            if (sample == null) return;
+
+            if (!ReferenceEquals(sample, _detailSample))
+            {
+                _detailSample = sample;
+                _detailText = "Time " + sample.TimeText + "    Scene " + sample.SceneName + "    Memory " + sample.MemoryText +
+                              " MB    FPS " + sample.FpsText;
+            }
+
+            GUI.Label(area, _detailText, _skin.Label);
+        }
+
+        // ---------- 정보 화면 ----------
+
+        private void DrawInfo(Rect screen)
+        {
+            float size = _skin.Size;
+            if (Time.unscaledTime >= _infoRefreshTime)
+            {
+                _infoRefreshTime = Time.unscaledTime + 0.5f;
+                FillInfoValues();
+            }
+
+            float inset = size * 0.5f;
+            GUILayout.BeginArea(screen);
+            DebugGui.HandleDragScroll(screen, GetInstanceID() ^ 0x5, ref _infoScroll, false, true);
+            _infoScroll = GUILayout.BeginScrollView(_infoScroll);
+            GUILayout.Space(inset);
+            GUILayout.BeginHorizontal();
+            GUILayout.Space(inset);
+            GUILayout.BeginVertical();
+
+            for (int i = 0; i < InfoLabels.Length; i++)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(InfoLabels[i], _infoKey, GUILayout.Width(_infoKeyWidth), GUILayout.MinHeight(size * 0.75f));
+                GUILayout.Label(_infoValues[i], _infoValue, GUILayout.MinHeight(size * 0.75f));
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.Space(inset);
+            GUILayout.Label("Toolbar buttons", _infoHeading, GUILayout.Height(size));
+            GUILayout.BeginHorizontal();
+            _viewer.ShowClearOnSceneLoadButton = InfoToggle("Clear On Load", LogViewerIcon.ClearOnLoad, _viewer.ShowClearOnSceneLoadButton, size);
+            _viewer.ShowTimeButton = InfoToggle("Time", LogViewerIcon.Time, _viewer.ShowTimeButton, size);
+            _viewer.ShowSceneButton = InfoToggle("Scene", LogViewerIcon.Scene, _viewer.ShowSceneButton, size);
+            _viewer.ShowMemoryButton = InfoToggle("Memory", LogViewerIcon.Memory, _viewer.ShowMemoryButton, size);
+            _viewer.ShowFpsButton = InfoToggle("FPS", LogViewerIcon.Fps, _viewer.ShowFpsButton, size);
+            _viewer.ShowSearch = InfoToggle("Search", LogViewerIcon.Search, _viewer.ShowSearch, size);
+            _viewer.ShowCopyButton = InfoToggle("Copy", LogViewerIcon.Copy, _viewer.ShowCopyButton, size);
+            _viewer.ShowSaveButton = InfoToggle("Save", LogViewerIcon.Save, _viewer.ShowSaveButton, size);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(inset);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(_sizeText, _infoHeading, GUILayout.Width(_infoKeyWidth), GUILayout.Height(size));
+            EventType typeBefore = Event.current.type;
+            int hotBefore = GUIUtility.hotControl;
+            float next = GUILayout.HorizontalSlider(_viewer.Size, LogViewer.MinSize, LogViewer.MaxSize, GUILayout.Width(screen.width * 0.5f), GUILayout.Height(size));
+            DebugGui.ReleaseDragIfCaptured(typeBefore, hotBefore);
+            if (Mathf.Abs(next - _viewer.Size) >= 1f) _viewer.Size = next;
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(inset);
+            if (GUILayout.Button("Back", _iconButton, GUILayout.Width(size * 5f), GUILayout.Height(size * 2f))) _showInfo = false;
+            DrawLastIcon(LogViewerIcon.Back, Color.white);
+            GUILayout.Space(size);
+
+            GUILayout.EndVertical();
+            GUILayout.Space(inset);
+            GUILayout.EndHorizontal();
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private bool InfoToggle(string text, LogViewerIcon icon, bool on, float size)
+        {
+            _content.text = text;
+            float width = Mathf.Max(size * 3f, _iconButton.CalcSize(_content).x + size * 0.5f);
+            bool next = GUILayout.Button(text, on ? _iconActiveButton : _iconButton, GUILayout.Width(width), GUILayout.Height(size * 2f)) ? !on : on;
+            DrawLastIcon(icon, on ? Color.white : DebugGui.Text);
+            return next;
+        }
+
+        /// <summary>바로 앞에 GUILayout으로 그린 버튼에 아이콘을 얹음.</summary>
+        private void DrawLastIcon(LogViewerIcon icon, Color tint)
+        {
+            Texture2D texture = LogViewerIcons.Get(icon);
+            if (texture && Event.current.type == EventType.Repaint) DrawIcon(texture, IconRect(GUILayoutUtility.GetLastRect()), tint);
+        }
+
+        /// <summary>정보 화면 값. InfoLabels와 같은 순서. 0.5초마다 새로 만듦.</summary>
+        private void FillInfoValues()
+        {
+            int i = 0;
+            _infoValues[i++] = Application.productName + "  " + Application.version;
+            _infoValues[i++] = _viewer.BuildInfo;
+            _infoValues[i++] = SystemInfo.deviceModel + "  " + SystemInfo.deviceType + "  " + SystemInfo.deviceName;
+            _infoValues[i++] = SystemInfo.graphicsDeviceName + "  " + SystemInfo.graphicsMemorySize + " MB  max texture " + SystemInfo.maxTextureSize;
+            _infoValues[i++] = Screen.width + " x " + Screen.height;
+            _infoValues[i++] = SystemInfo.systemMemorySize + " MB";
+            _infoValues[i++] = _viewer.Store.UsedMb.ToString("0.000", CultureInfo.InvariantCulture) + " MB";
+            _infoValues[i++] = _viewer.GcMemoryMb.ToString("0.000", CultureInfo.InvariantCulture) + " MB";
+            _infoValues[i++] = SystemInfo.operatingSystem;
+            _infoValues[i++] = DateTime.Now.ToString(CultureInfo.CurrentCulture);
+            _infoValues[i++] = _viewer.StartedAt;
+            _infoValues[i++] = Time.realtimeSinceStartup.ToString("0", CultureInfo.InvariantCulture) + " s";
+            _infoValues[i++] = _viewer.FpsText;
+            _infoValues[i++] = _viewer.SceneName;
+            _infoValues[i++] = _viewer.UserData;
+            _infoValues[i] = Application.unityVersion;
+        }
+
+        private static Color KindColor(LogKind kind)
+        {
+            switch (kind)
+            {
+                case LogKind.Warning: return DebugGui.WarningColor;
+                case LogKind.Error: return DebugGui.ErrorColor;
+                default: return DebugGui.LogColor;
+            }
+        }
+
+        private static string GetNumberText(int value)
+        {
+            if (value < 0 || value >= CachedNumberCount) return value.ToString(CultureInfo.InvariantCulture);
+
+            return NumberCache[value] ?? (NumberCache[value] = value.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}

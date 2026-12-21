@@ -29,7 +29,7 @@ namespace HuliacDev.UI
     /// 프로젝트 항목은 setter가 바로 적용·저장을 맡으며 Settings.json 저장에 포함되지 않음.
     /// </para>
     /// </summary>
-    public sealed class OptionsPanel : MonoBehaviour
+    public class OptionsPanel : MonoBehaviour
     {
         /// <summary>기본 탭 이름.</summary>
         public const string SettingsTabTitle = "Settings";
@@ -125,7 +125,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 탭을 더하고 돌려줌. 탭 버튼은 더한 순서대로 Settings 탭 오른쪽에 붙고, 줄 너비를 넘으면 줄을 좌우로 넘겨 고름.
         /// </summary>
-        public OptionsTab AddTab(string title)
+        public virtual OptionsTab AddTab(string title)
         {
             if (string.IsNullOrEmpty(title)) throw new ArgumentException("title must not be empty.", nameof(title));
 
@@ -142,7 +142,7 @@ namespace HuliacDev.UI
         /// 프로젝트 탭의 저장 버튼을 Settings 탭의 저장 버튼과 같은 자리에 두는 데 씀. 버튼을 누를 수 있는지는 돌려받은 Button으로 정함.
         /// Settings 탭과 서브 탭에는 쓸 수 없고, 탭마다 하나만 더할 수 있음.
         /// </summary>
-        public Button AddFooterButton(OptionsTab tab, string label, Action onClick)
+        public virtual Button AddFooterButton(OptionsTab tab, string label, Action onClick)
         {
             if (tab == null) throw new ArgumentNullException(nameof(tab));
             if (string.IsNullOrEmpty(label)) throw new ArgumentException("label must not be empty.", nameof(label));
@@ -166,7 +166,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 열려 있으면 닫고 닫혀 있으면 엶.
         /// </summary>
-        public void Toggle()
+        public virtual void Toggle()
         {
             if (_isOpen)
             {
@@ -181,7 +181,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 패널을 엶. 마우스로 조작할 수 있게 커서를 보이고, 마지막에 보던 탭을 다시 그리며 Settings.json을 새로 읽음.
         /// </summary>
-        public void Open()
+        public virtual void Open()
         {
             if (_isOpen) return;
 
@@ -248,7 +248,7 @@ namespace HuliacDev.UI
         /// 패널을 닫음. 저장하지 않은 Settings 탭 변경은 버리고(다음에 열 때 파일을 다시 읽음), 열 때 보이게 한 커서는 다시 숨김.
         /// 내고 있던 시험음도 멈춤.
         /// </summary>
-        public void Close()
+        public virtual void Close()
         {
             if (!_isOpen) return;
 
@@ -343,7 +343,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 파괴될 때 진행 중인 읽기를 멈추고 열림 알림을 끝내며, 열려 있었으면 커서를 원래대로 돌림.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             CancelLoading();
             CancelTestTone();
@@ -358,7 +358,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 어두운 배경, 창, 탭 줄, 스크롤 영역, 아래 줄(상태·저장·닫기)과 Settings 탭을 만들고 닫힌 상태로 둠.
         /// </summary>
-        private void Build()
+        protected virtual void Build()
         {
             RectTransform root = OptionsUi.CreateRect("Root", transform);
             OptionsUi.Stretch(root);
@@ -386,7 +386,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 아래 줄에 상태 글자, 저장 버튼, 닫기 버튼을 만듦.
         /// </summary>
-        private void BuildFooter(RectTransform window)
+        protected virtual void BuildFooter(RectTransform window)
         {
             RectTransform footer = OptionsUi.CreateRect("Footer", window);
             OptionsUi.AddLayout(footer, 0f, 60f);
@@ -408,7 +408,7 @@ namespace HuliacDev.UI
         /// Settings 탭을 만듦. Settings.json 항목은 역할별 서브 탭에 두고 파일을 다시 읽을 때마다 새로 만들며,
         /// 프로젝트 항목은 맨 끝 Project 서브 탭에 둬 파일을 다시 읽어도 남게 함. Project 서브 탭은 항목이 생겨야 버튼이 보임.
         /// </summary>
-        private void BuildSettingsTab()
+        protected virtual void BuildSettingsTab()
         {
             RectTransform page = CreatePage(SettingsTabTitle);
 
@@ -429,7 +429,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 최상위 탭 목록에서 tab의 번호를 찾음. 서브 탭처럼 목록에 없으면 -1.
         /// </summary>
-        private int FindTabIndex(OptionsTab tab)
+        protected virtual int FindTabIndex(OptionsTab tab)
         {
             for (int i = 0; i < _tabs.Count; i++)
             {
@@ -442,7 +442,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 탭 버튼과 내용 페이지를 만들고 탭 목록에 넣은 뒤 페이지를 돌려줌. 탭의 OptionsTab은 부르는 쪽이 채움.
         /// </summary>
-        private RectTransform CreatePage(string title)
+        protected virtual RectTransform CreatePage(string title)
         {
             int index = _tabs.Count;
 
@@ -460,7 +460,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 고른 탭의 페이지만 보이고 그 항목을 다시 그림. 저장 버튼과 상태 글자는 Settings 탭에서만, 탭의 아래 줄 버튼은 그 탭에서만 보임.
         /// </summary>
-        private void SelectTab(int index)
+        protected virtual void SelectTab(int index)
         {
             _activeTabIndex = index;
 
@@ -505,7 +505,7 @@ namespace HuliacDev.UI
         /// Settings.json 값을 조절하는 기본 항목을 역할별 서브 탭에 만듦. 항목은 읽은 사본(settings)을 바꾸고, 저장 버튼을 눌러야 파일에 쓰임.
         /// Settings에 키를 더하면 여기에도 항목을 더함(글꼴 주소는 패널에서 바꾸지 않음). devices는 Sound 서브 탭에서 고를 출력 장치 목록.
         /// </summary>
-        private void BuildSettingsFileItems(Settings settings, IReadOnlyList<AudioOutputDevice> devices)
+        protected virtual void BuildSettingsFileItems(Settings settings, IReadOnlyList<AudioOutputDevice> devices)
         {
             OptionsTab general = _settingsFileSections[(int)SettingsFileSection.General];
             general.AddToggle("useInactivityTimer", () => settings.useInactivityTimer, value => settings.useInactivityTimer = value);
@@ -560,7 +560,7 @@ namespace HuliacDev.UI
         /// Sound 서브 탭: 전체 볼륨, 카테고리마다 볼륨·출력 장치·시험음 버튼, 소리마다 볼륨을 만듦.
         /// 전체·카테고리 볼륨으로 소리를 한꺼번에 키우고 줄이며, sounds[].volume은 소리끼리의 균형을 맞추는 데 씀.
         /// </summary>
-        private void BuildSoundItems(OptionsTab tab, Settings settings, IReadOnlyList<AudioOutputDevice> devices)
+        protected virtual void BuildSoundItems(OptionsTab tab, Settings settings, IReadOnlyList<AudioOutputDevice> devices)
         {
             tab.AddSlider("masterVolume", 0f, 1f, () => settings.masterVolume, value => settings.masterVolume = value);
 
@@ -635,7 +635,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 카테고리에서 지금 고른(저장 전 포함) 장치로 시험음을 냄. 이름만 저장한 장치는 이름으로 찾은 장치로 냄. 앞의 시험음이 나는 중이면 멈추고 새로 냄.
         /// </summary>
-        private void StartTestTone(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices)
+        protected virtual void StartTestTone(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices)
         {
             CancelTestTone();
 
@@ -667,7 +667,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 시험음을 내고 결과를 상태 글자로 알림. 그사이 다른 시험음을 눌렀거나 패널을 닫았으면 결과를 보이지 않음.
         /// </summary>
-        private async UniTaskVoid PlayTestToneAsync(string deviceId, string deviceName, CancellationTokenSource cts)
+        protected virtual async UniTaskVoid PlayTestToneAsync(string deviceId, string deviceName, CancellationTokenSource cts)
         {
             ShowStatus(ZString.Concat("Playing a test tone on ", deviceName, "..."));
             try
@@ -696,7 +696,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 나는 중인 시험음을 멈춤. Cancel이 finally를 동기로 실행해 필드를 비울 수 있으므로 지역 변수로 옮긴 뒤 취소함.
         /// </summary>
-        private void CancelTestTone()
+        protected virtual void CancelTestTone()
         {
             CancellationTokenSource cts = _testToneCts;
             if (cts == null) return;
@@ -709,7 +709,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 저장 버튼을 누르면 저장과 재시작 요청을 시작함.
         /// </summary>
-        private void OnSaveClicked()
+        protected virtual void OnSaveClicked()
         {
             SaveAndRestartAsync().Forget();
         }
@@ -718,7 +718,7 @@ namespace HuliacDev.UI
         /// Settings.json에 저장하고, 성공하면 자동 재시작 감시에 재시작을 요청함. 감시가 지켜보지 않으면(감시 꺼짐, 에디터)
         /// 앱을 끄지 않고 다시 켜 달라는 안내만 보여 줌. 저장 중에는 버튼을 막아 두 번 저장하지 않게 함.
         /// </summary>
-        private async UniTaskVoid SaveAndRestartAsync()
+        protected virtual async UniTaskVoid SaveAndRestartAsync()
         {
             if (_isSaving || QuitReason.IsQuitRequested || _editingSettings == null) return;
 
@@ -767,7 +767,7 @@ namespace HuliacDev.UI
         /// 재시작을 요청한 뒤 다시 저장하면 TryRequestRestart가 거절해 잘못된 안내가 나오므로 막음. 프로젝트가 종료를 취소하면
         /// (QuitReason.Clear) 패널을 닫았다 다시 열 때 풀림.
         /// </summary>
-        private void RefreshSaveButton()
+        protected virtual void RefreshSaveButton()
         {
             _saveButton.interactable = _editingSettings != null && !_isSaving && !QuitReason.IsQuitRequested;
         }
@@ -775,7 +775,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 아래 줄 상태 글자를 바꿈.
         /// </summary>
-        private void ShowStatus(string message)
+        protected virtual void ShowStatus(string message)
         {
             _statusText.text = message;
         }
@@ -783,7 +783,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 이전 읽기를 멈추고 Settings.json 읽기를 새로 시작함. 패널이 파괴되거나 닫히면 함께 멈춤.
         /// </summary>
-        private void StartLoadingSettingsFile()
+        protected virtual void StartLoadingSettingsFile()
         {
             CancelLoading();
             _loadCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
@@ -793,7 +793,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// Settings.json을 읽고, 끝나면 필드가 아직 자기 CTS일 때만 정리함.
         /// </summary>
-        private async UniTaskVoid LoadSettingsFileAsync(CancellationTokenSource cts)
+        protected virtual async UniTaskVoid LoadSettingsFileAsync(CancellationTokenSource cts)
         {
             try
             {
@@ -816,7 +816,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 진행 중인 읽기를 멈춤. Cancel이 finally를 동기로 실행해 필드를 비울 수 있으므로 지역 변수로 옮긴 뒤 취소함.
         /// </summary>
-        private void CancelLoading()
+        protected virtual void CancelLoading()
         {
             CancellationTokenSource cts = _loadCts;
             if (cts == null) return;
@@ -829,7 +829,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 열 때 패널이 보이게 한 커서만 다시 숨김. 원래 보이던 커서는 그대로 둠.
         /// </summary>
-        private void RestoreCursor()
+        protected virtual void RestoreCursor()
         {
             if (!_hasShownCursor) return;
 

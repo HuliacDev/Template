@@ -140,7 +140,7 @@ namespace HuliacDev.Network
         /// VContainer 의존성 주입. 로거, 설정 제공자 및 이벤트 구독자를 할당함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<ApiManagerBase> logger, AppSettingsProvider settingsProvider,
+        public virtual void Construct(ILogger<ApiManagerBase> logger, AppSettingsProvider settingsProvider,
             ISubscriber<InactivityTimeoutEvent> inactivityTimeoutSubscriber, ISubscriber<MoveIdleEvent> moveIdleSubscriber,
             IObjectResolver resolver)
         {
@@ -212,7 +212,7 @@ namespace HuliacDev.Network
         /// OnApplicationQuit에서 전송을 시작하면 응답을 받기 전에 프로세스가 사라져 로그가
         /// 유실되므로, 종료 자체를 잠깐 미룰 수 있는 wantsToQuit을 사용함.
         /// </summary>
-        private bool OnWantsToQuit()
+        protected virtual bool OnWantsToQuit()
         {
             if (_isQuitConfirmed)
             {
@@ -238,7 +238,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 종료 로그 전송이 끝나면(성공·실패·시간 초과 무관) 종료를 다시 진행함.
         /// </summary>
-        private async UniTaskVoid SendExitLogThenQuitAsync()
+        protected virtual async UniTaskVoid SendExitLogThenQuitAsync()
         {
             // 전송이 동기적으로 즉시 끝나는 경우(에디터·네트워크 미연결 등) 종료 재개가
             // OnWantsToQuit이 false를 반환하기도 전에 실행될 수 있으므로, 한 프레임 양보해
@@ -267,7 +267,7 @@ namespace HuliacDev.Network
         /// Unity는 처음 Application.Quit(코드)에 넘긴 종료 코드를 알려주지 않으므로 QuitReason.ExitCode로 끝냄.
         /// 인수 없이 끝내면 종료 코드가 0이 되어, 자동 재시작 감시가 일부러 끈 것으로 보고 다시 켜지 않기 때문(재시작 요청, Alt+F4 재시작).
         /// </summary>
-        private void QuitApplication()
+        protected virtual void QuitApplication()
         {
 #if UNITY_EDITOR
             EditorApplication.isPlaying = false;
@@ -474,7 +474,7 @@ namespace HuliacDev.Network
         /// 아래 단발성 로그 메서드(SendMoveIdleTimeoutLogAsync, SendExternalApi*LogAsync)도 모두 같음.
         /// </para>
         /// </summary>
-        public UniTask SendMoveIdleLogAsync(CancellationToken cancellationToken = default)
+        public virtual UniTask SendMoveIdleLogAsync(CancellationToken cancellationToken = default)
         {
             EnqueueLog(MoveIdleMessage, cancellationToken);
             return UniTask.CompletedTask;
@@ -487,7 +487,7 @@ namespace HuliacDev.Network
         /// 쓸 것(직접 호출하거나 MoveIdleEvent를 발행하면 자동으로 호출됨).
         /// 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
-        public UniTask SendMoveIdleTimeoutLogAsync(CancellationToken cancellationToken = default)
+        public virtual UniTask SendMoveIdleTimeoutLogAsync(CancellationToken cancellationToken = default)
         {
             EnqueueLog(MoveIdleTimeoutMessage, cancellationToken);
             return UniTask.CompletedTask;
@@ -499,7 +499,7 @@ namespace HuliacDev.Network
         /// 대기열에 넣고 바로 돌아오므로 외부 API를 호출하기 직전에 await 해도 호출이 늦어지지 않고, 뒤에 넣은 Return 로그보다 먼저 도착함
         /// (<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
-        public UniTask SendExternalApiCallLogAsync(string requestUrl, CancellationToken cancellationToken = default)
+        public virtual UniTask SendExternalApiCallLogAsync(string requestUrl, CancellationToken cancellationToken = default)
         {
             EnqueueLog(ZString.Concat(ExternalApiCallPrefix, requestUrl), cancellationToken);
             return UniTask.CompletedTask;
@@ -511,7 +511,7 @@ namespace HuliacDev.Network
         /// 직접 호출하거나 <see cref="ExternalApiReturnEvent"/>를 발행하면 자동으로 호출됨.
         /// 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
-        public UniTask SendExternalApiReturnLogAsync(bool isSuccess, string failReason = null, CancellationToken cancellationToken = default)
+        public virtual UniTask SendExternalApiReturnLogAsync(bool isSuccess, string failReason = null, CancellationToken cancellationToken = default)
         {
             EnqueueLog(BuildReturnMessage(isSuccess, failReason), cancellationToken);
             return UniTask.CompletedTask;
@@ -547,7 +547,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 외부 API 호출 성공 로그("Return OK")를 서버에 보냄. 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
-        public UniTask SendExternalApiReturnSuccessLogAsync(CancellationToken cancellationToken = default)
+        public virtual UniTask SendExternalApiReturnSuccessLogAsync(CancellationToken cancellationToken = default)
         {
             return SendExternalApiReturnLogAsync(true, null, cancellationToken);
         }
@@ -556,7 +556,7 @@ namespace HuliacDev.Network
         /// 외부 API 호출 실패 로그("Return fail", <paramref name="failReason"/>이 있으면
         /// "Return fail: {failReason}")를 서버에 보냄. 대기열에 넣고 바로 돌아옴(<see cref="SendMoveIdleLogAsync"/> 참고).
         /// </summary>
-        public UniTask SendExternalApiReturnFailLogAsync(string failReason = null, CancellationToken cancellationToken = default)
+        public virtual UniTask SendExternalApiReturnFailLogAsync(string failReason = null, CancellationToken cancellationToken = default)
         {
             return SendExternalApiReturnLogAsync(false, failReason, cancellationToken);
         }
@@ -567,7 +567,7 @@ namespace HuliacDev.Network
         /// 로그는 대기열에 넣기만 하므로 실제 API 호출과 결과 반환이 늦어지지 않으며, 대기열이 넣은 순서대로 보내 서버 로그의 Call → Return 순서가 지켜짐(토큰이 Call 로그를 보내기 전에 취소되면 Call 로그는 건너뛰고 Return 로그만 남음).
         /// 예외 메시지에 URL 쿼리 스트링이 포함돼 있으면 <see cref="SanitizeFailReason"/>이 제거한 뒤 보냄.
         /// </summary>
-        public async UniTask<T> ExecuteWithExternalApiLoggingAsync<T>(string requestUrl, Func<UniTask<T>> apiAction, CancellationToken cancellationToken = default)
+        public virtual async UniTask<T> ExecuteWithExternalApiLoggingAsync<T>(string requestUrl, Func<UniTask<T>> apiAction, CancellationToken cancellationToken = default)
         {
             if (apiAction == null)
             {
@@ -596,7 +596,7 @@ namespace HuliacDev.Network
         /// 반환값이 없는 외부 API 호출 전후로 서버에 Call/Return 로그를 자동 전송하며 비동기 작업을 수행하는 헬퍼 메서드.
         /// 로그 전송 방식과 순서는 반환값이 있는 오버로드와 같음(로그를 대기열에 넣기만 하고, Call → Return 순서로 도착함).
         /// </summary>
-        public async UniTask ExecuteWithExternalApiLoggingAsync(string requestUrl, Func<UniTask> apiAction, CancellationToken cancellationToken = default)
+        public virtual async UniTask ExecuteWithExternalApiLoggingAsync(string requestUrl, Func<UniTask> apiAction, CancellationToken cancellationToken = default)
         {
             if (apiAction == null)
             {
@@ -623,7 +623,7 @@ namespace HuliacDev.Network
         /// 단발성 로그를 대기열에 넣고, 전송 루프가 돌고 있지 않으면 시작함. 전송을 기다리지 않고 바로 돌아오며 다른 스레드에서 불러도 됨.
         /// 기다리는 로그가 <see cref="MaxPendingLogCount"/>개면 가장 오래된 것을 버리고 넣음. 파괴·종료 중이라 대기열이 닫혔으면 넣지 않음.
         /// </summary>
-        private void EnqueueLog(string message, CancellationToken cancellationToken)
+        protected virtual void EnqueueLog(string message, CancellationToken cancellationToken)
         {
             lock (_pendingLogs)
             {
@@ -653,7 +653,7 @@ namespace HuliacDev.Network
         /// (다음 로그가 들어오면 EnqueueLog가 다시 시작함). 다른 스레드에서 넣은 로그도 메인 스레드로 넘어와 보냄.
         /// 파괴되거나 종료 로그를 보내기 시작하면 보내는 중인 로그를 취소하고 끝남.
         /// </summary>
-        private async UniTaskVoid SendPendingLogsAsync()
+        protected virtual async UniTaskVoid SendPendingLogsAsync()
         {
             // 파괴 토큰(Unity API)과 전송(설정 읽기, Time)은 메인 스레드에서만 쓸 수 있음. 이미 메인 스레드면 기다리지 않고 이어짐.
             await UniTask.SwitchToMainThread();
@@ -712,7 +712,7 @@ namespace HuliacDev.Network
         /// 대기열을 닫음. 기다리던 로그를 버리고 보내는 중인 로그를 취소하며, 이후 들어오는 로그는 받지 않음.
         /// 파괴될 때와 종료 로그를 보내기 시작할 때 부름.
         /// </summary>
-        private void ClosePendingLogQueue()
+        protected virtual void ClosePendingLogQueue()
         {
             int droppedCount;
             lock (_pendingLogs)
@@ -753,7 +753,7 @@ namespace HuliacDev.Network
         /// 종료 로그와 달리 ApiRetryUtil의 기본 재시도 정책(최대 10회, 3초 간격)으로 보내되, 시도마다 시간 제한(기본 10초)을 둠.
         /// Windows 판정 때문에 막혀 있으면 일정 간격마다 확인 전송으로도 씀(<see cref="SendInternetProbeLogAsync"/>).
         /// </summary>
-        private async UniTask SendSimpleLogAsync(string message, CancellationToken cancellationToken)
+        protected virtual async UniTask SendSimpleLogAsync(string message, CancellationToken cancellationToken)
         {
             // 주입 실패는 시작 로그(SendStartupLogAsync)가 원인과 함께 한 번 알리므로, 로그마다 반복해 남기지 않음.
             if (SettingsProvider == null)
@@ -801,7 +801,7 @@ namespace HuliacDev.Network
         /// 막혀 있으면 어차피 보내지 않았을 로그라 재시도하지 않음(인터넷이 정말 없으면 실패 로그만 늘어나기 때문임).
         /// 다른 단발성 로그와 같은 이유로 시도에 시간 제한(기본 10초)을 둠.
         /// </summary>
-        private async UniTask SendInternetProbeLogAsync(string url, string message, CancellationToken cancellationToken)
+        protected virtual async UniTask SendInternetProbeLogAsync(string url, string message, CancellationToken cancellationToken)
         {
             if (Logger != null) Logger.ZLogInformation($"[ApiManagerBase] Windows reports no internet access; sending this log once to check whether the server is reachable: {message}");
 

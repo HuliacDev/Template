@@ -20,7 +20,7 @@ namespace HuliacDev.Video
     /// 영상 하나를 반복할 때도 같은 방식이라, 반복 지점의 멈칫 없이 이어짐.
     /// </para>
     /// </summary>
-    public sealed class MediaPlaylist : MonoBehaviour
+    public class MediaPlaylist : MonoBehaviour
     {
         private const string ShaderResourcePath = "HuliacDev/MediaCrossfade";
         // Unity VideoPlayer 백엔드는 텍스처 내용이 새 그림 알림보다 늦게 바뀔 수 있어 그 뒤로도 이만큼 더 그림(초).
@@ -64,7 +64,7 @@ namespace HuliacDev.Video
         /// VContainer 의존성 주입. 로거와 씬에 있으면 SoundManager를 받아 자식 재생기에도 넘김. 주입 없이 만든 재생 목록도 로그·카테고리 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, IObjectResolver resolver)
+        public virtual void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, IObjectResolver resolver)
         {
             Construct(logger, playerLogger, resolver.ResolveOrDefault<SoundManager>());
         }
@@ -72,7 +72,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 주입 없이 만든 재생 목록에 로거와 SoundManager를 넣고 자식 재생기에도 넘김(없으면 생략. null 리터럴은 주입용 오버로드와 겹쳐 컴파일되지 않음).
         /// </summary>
-        public void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, SoundManager soundManager = null)
+        public virtual void Construct(ILogger<MediaPlaylist> logger, ILogger<MediaPlayer> playerLogger, SoundManager soundManager = null)
         {
             _logger = logger;
             _playerLogger = playerLogger;
@@ -152,7 +152,7 @@ namespace HuliacDev.Video
         /// loop가 true면 끝에서 처음으로 돌아가 계속 재생함. 재생 중이던 목록은 먼저 멈춤.
         /// </para>
         /// </summary>
-        public async UniTask<bool> PlayAsync(IReadOnlyList<string> paths, MediaOpenOptions options, bool loop, CancellationToken cancellationToken)
+        public virtual async UniTask<bool> PlayAsync(IReadOnlyList<string> paths, MediaOpenOptions options, bool loop, CancellationToken cancellationToken)
         {
             Stop();
             if (_isDestroyed || paths == null || paths.Count == 0 || cancellationToken.IsCancellationRequested) return false;
@@ -205,7 +205,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생을 멈추고 두 재생기를 닫음. Output에는 마지막 그림이 남음.
         /// </summary>
-        public void Stop()
+        public virtual void Stop()
         {
             if (_cts != null)
             {
@@ -228,7 +228,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 중이면 지금 그림(크로스페이드 중이면 섞은 그림)을 Output에 그림. 새 그림이 올라왔거나 섞는 중일 때만 그림.
         /// </summary>
-        private void LateUpdate()
+        protected virtual void LateUpdate()
         {
             if (!_isPlaying) return;
 
@@ -266,7 +266,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생을 멈추고 만든 텍스처·재질과 알림 스트림을 정리함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             DestroyCore();
         }
@@ -274,7 +274,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 파괴될 때의 정리. 켜진 적 없이 파괴되면 OnDestroy가 불리지 않으므로 여는 중이던 PlayAsync가 대신 부름.
         /// </summary>
-        private void DestroyCore()
+        protected virtual void DestroyCore()
         {
             if (_isDestroyed) return;
 
@@ -296,7 +296,7 @@ namespace HuliacDev.Video
         /// 다음 영상을 미리 열어 두고, 지금 영상이 끝나 갈 때 섞으며 넘어가기를 목록이 끝날 때까지 되풀이함.
         /// 호출자 토큰이 취소돼 끝나면 Stop과 같이 정리함(Stop·다시 재생·파괴로 끝난 경우는 이미 정리됨).
         /// </summary>
-        private async UniTaskVoid RunAsync(CancellationTokenSource cts)
+        protected virtual async UniTaskVoid RunAsync(CancellationTokenSource cts)
         {
             CancellationToken token = cts.Token;
             try
@@ -348,7 +348,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 지금 영상이 넘어갈 때가 될 때까지 기다림. 다음 영상이 있으면 남은 시간이 섞는 시간 이하가 되거나 끝났을 때, 없으면 끝났을 때.
         /// </summary>
-        private async UniTask WaitForSwitchPointAsync(MediaPlayer current, bool hasNext, float fade, CancellationToken token)
+        protected virtual async UniTask WaitForSwitchPointAsync(MediaPlayer current, bool hasNext, float fade, CancellationToken token)
         {
             while (true)
             {
@@ -368,7 +368,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 다음 영상을 재생하고 섞는 시간 동안 그림과 소리를 넘긴 뒤, 다음 영상을 지금 영상으로 바꿈.
         /// </summary>
-        private async UniTask CrossfadeAsync(MediaPlayer current, MediaPlayer next, int nextItem, float duration, CancellationToken token)
+        protected virtual async UniTask CrossfadeAsync(MediaPlayer current, MediaPlayer next, int nextItem, float duration, CancellationToken token)
         {
             float volume = _options.Volume;
             next.Volume = 0f;
@@ -398,7 +398,7 @@ namespace HuliacDev.Video
         /// 섞지 않고 넘어감. 지금 영상의 상태가 끝남(오류·닫힘 포함)으로 바뀌는 순간(그 재생기의 Update 안)에 다음 영상을 재생하고
         /// 화면 주인을 바꾸므로, 같은 프레임의 LateUpdate가 새 영상의 첫 그림을 그림. 폴링하면 끝남을 한 프레임 늦게 봐 마지막 그림이 더 오래 보임.
         /// </summary>
-        private async UniTask SwitchAtEndAsync(MediaPlayer current, MediaPlayer next, int nextItem, CancellationToken token)
+        protected virtual async UniTask SwitchAtEndAsync(MediaPlayer current, MediaPlayer next, int nextItem, CancellationToken token)
         {
             bool isSwitched = false;
             // 상태 구독은 지금 값부터 받으므로, 이미 끝나 있으면 바로 바꿈.
@@ -421,7 +421,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 다음 재생기를 화면 주인으로 바꿈. 다음 LateUpdate가 새 영상 그림을 그리게 함.
         /// </summary>
-        private void BecomeCurrent(int nextItem)
+        protected virtual void BecomeCurrent(int nextItem)
         {
             _active = 1 - _active;
             _currentItem = nextItem;
@@ -440,7 +440,7 @@ namespace HuliacDev.Video
         /// start 항목부터 열 수 있는 첫 항목을 player로 열어(첫 그림에서 멈춤) 그 번호를 돌려줌. wrap이면 끝에서 처음으로 돌아가 찾음.
         /// 열 수 있는 항목이 없거나 취소되면 -1.
         /// </summary>
-        private async UniTask<int> OpenItemAsync(MediaPlayer player, int start, bool wrap, CancellationToken token)
+        protected virtual async UniTask<int> OpenItemAsync(MediaPlayer player, int start, bool wrap, CancellationToken token)
         {
             for (int attempt = 0; attempt < _paths.Length; attempt++)
             {
@@ -465,7 +465,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 자식 재생기 두 개를 만듦(이미 있으면 그대로).
         /// </summary>
-        private void EnsurePlayers()
+        protected virtual void EnsurePlayers()
         {
             for (int i = 0; i < _players.Length; i++)
             {
@@ -483,7 +483,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 섞기 셰이더로 재질을 만듦. 셰이더가 없으면 false.
         /// </summary>
-        private bool EnsureMaterial()
+        protected virtual bool EnsureMaterial()
         {
             if (_material) return true;
 
@@ -502,7 +502,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 그릴 RenderTexture를 돌려줌. 연결한 것이 없으면 지금 영상 크기로 만들고, 섞는 중이 아닐 때 크기가 바뀌면 다시 만듦.
         /// </summary>
-        private RenderTexture GetDestination(int width, int height)
+        protected virtual RenderTexture GetDestination(int width, int height)
         {
             if (targetTexture) return targetTexture;
 
@@ -521,7 +521,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 직접 만든 RenderTexture가 있으면 해제·파괴함.
         /// </summary>
-        private void ReleaseOwnedTexture()
+        protected virtual void ReleaseOwnedTexture()
         {
             if (!_ownedTexture) return;
 

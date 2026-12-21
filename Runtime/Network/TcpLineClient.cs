@@ -20,7 +20,7 @@ namespace HuliacDev.Network
     /// <para>소켓은 백그라운드 작업이 다뤄 메인 스레드를 막지 않음. 랜선이 빠진 것은 TCP keepalive로 몇 초 안에 알아챔.
     /// 끊긴 동안 보낸 문자열과 끊길 때 아직 보내지 못한 문자열은 버려, 다시 접속한 뒤 예전 명령으로 장치가 움직이지 않게 함.</para>
     /// </summary>
-    public sealed class TcpLineClient : IDisposable
+    public class TcpLineClient : IDisposable
     {
         /// <summary>접속을 기다리는 기본 시간(ms).</summary>
         public const int DefaultConnectTimeoutMs = 3000;
@@ -129,7 +129,7 @@ namespace HuliacDev.Network
         /// 장치가 아직 꺼져 있어도 앱 시작을 막지 않음. host가 비었거나 port가 1~65535 밖이면 시작하지 않고 false.
         /// 이미 접속 중이면 이전 접속을 끊고 새 주소로 시작함.
         /// </summary>
-        public bool Connect(string host, int port)
+        public virtual bool Connect(string host, int port)
         {
             if (_isDisposed)
             {
@@ -174,7 +174,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 접속을 끊고 다시 접속하지 않음. 접속돼 있었으면 OnDisconnected가 발행됨. 다시 쓰려면 Connect를 부름.
         /// </summary>
-        public void Disconnect()
+        public virtual void Disconnect()
         {
             StopLoop();
         }
@@ -183,7 +183,7 @@ namespace HuliacDev.Network
         /// 문자열을 ASCII로 그대로 보냄(줄 끝 문자를 붙이지 않음). 장치가 줄 단위로 받으면 "\n"을 붙여 넘김.
         /// 접속돼 있지 않으면 보내지 않고 false. true여도 보내는 도중 끊기면 장치에 닿지 않을 수 있음.
         /// </summary>
-        public bool Send(string message)
+        public virtual bool Send(string message)
         {
             if (string.IsNullOrEmpty(message))
             {
@@ -210,7 +210,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 접속을 끊고, 루프가 끝난 뒤 내부 자원을 해제함. 장치에 마지막 명령을 보내야 하면 Dispose 전에 Send하고 잠시 기다림.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
             if (_isDisposed) return;
             _isDisposed = true;
@@ -230,7 +230,7 @@ namespace HuliacDev.Network
         /// 돌고 있는 접속 루프를 멈추고, 이미 멈춘 루프까지 포함해 끝나기를 기다릴 작업을 돌려줌(돈 적이 없으면 null).
         /// 루프는 토큰 취소로 소켓을 닫고 곧 끝남.
         /// </summary>
-        private Task StopLoop()
+        protected virtual Task StopLoop()
         {
             CancellationTokenSource loopCts = _loopCts;
             Task loop = _connectionLoop;
@@ -260,7 +260,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// Subject를 해제함. 루프가 끝난 뒤에만 부름.
         /// </summary>
-        private void ReleaseResources()
+        protected virtual void ReleaseResources()
         {
             _lineSubject.Dispose();
             _connectedSubject.Dispose();
@@ -503,7 +503,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 작은 명령이 바로 나가게 하고, 주고받는 것이 없어도 끊김을 알 수 있게 keepalive를 켬.
         /// </summary>
-        private void ConfigureSocket(TcpClient tcp)
+        protected virtual void ConfigureSocket(TcpClient tcp)
         {
             tcp.NoDelay = true;
             try

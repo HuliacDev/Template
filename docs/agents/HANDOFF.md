@@ -4,6 +4,52 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 12:00] Claude → 서브에이전트 · PlayMode 테스트 결과와 InputLogger 테스트 수정 (feat/own-debug-tools, feat/overridable-managers)
+- 요청: 사용자가 Template_Dev Test Runner로 PlayMode 전체를 돌려 실패 1건(`누른_키에_묶인_켜진_액션을_붙인다`)을 알림.
+- 변경: 루트 스코프가 켠 템플릿 입력 액션 `System/ToggleInspector` 도 같은 줄에 붙어 정확 일치 단언이 실패한 것이라, 테스트 액션이 붙고 꺼진 액션이 안 붙는지만 확인하도록 단언을 고침(런타임 코드는 그대로).
+- Claude 확인: 사용자가 수정 뒤 `feat/overridable-managers`(#129 포함)에서 PlayMode 전체 통과를 확인.
+- 서브에이전트 (unity-reviewer): 단언이 원래 의도를 검증하는지, `List<string>`·StringAssert 사용 → 통과. 실패 때 실제 줄을 보여 주자는 제안 → 반영.
+- 남은 것: 실기 확인(I 키 창 모양·끌기·슬라이더, D 키 도구 모음·정보 화면, 로그 문구, 빌드 exe의 Build 줄), override 예시를 실제 프로젝트에서 써 보기.
+
+### [2026-12-21 11:05] Claude → Antigravity + 서브에이전트 · 템플릿 매니저·서비스 override 가능하게 (feat/overridable-managers, feat/own-debug-tools 위)
+- 요청: 템플릿의 메서드를 프로젝트에서 override할 수 있게(범위: 템플릿 매니저 전반).
+- 변경: 매니저·서비스 19개의 sealed를 풀고 인스턴스 메서드 300곳을 public virtual / protected virtual로(스크립트로 기계적 변환). private 중첩 형식·백엔드를 주고받는 21곳은 private 유지(CS0050·CS0051). 인터페이스 명시 구현 6곳을 public virtual로. USAGE "템플릿 매니저·서비스 확장" 절.
+- Claude 확인: Template_Dev 컴파일 에러 0. 테스트는 돌리지 못함.
+- agy (gemini-4-neon-high): 생성자에서 virtual 호출 없음 → 통과. 바뀐 줄이 메서드 선언뿐인지 → 통과. 파생 클래스가 base를 빠뜨리면 구독 해제·중복 인스턴스 처리가 빠진다는 설계 주의 → 문서에 base 호출 안내를 더함
+- 서브에이전트 (unity-reviewer): 호환성·VContainer 주입 → 통과. 지적: 인터페이스 명시 구현은 override 불가, NetworkStatusService·AppSettingsProvider 교체 등록 방법이 문서와 다름, OptionsPanel은 바꿔 끼울 길이 없음 → 진입점 virtual로, 문서 등록 예시 고침, OptionsPanel은 문서 목록에서 뺌. 고친 뒤 재확인은 하지 않음
+- 남은 것: PlayMode 테스트, IL2CPP 빌드에서 generic virtual 메서드(UIManager) 확인, OptionsPanel 교체 지점(SystemCanvas)이 필요하면 따로.
+
+### [2026-12-21 10:50] Claude → Antigravity + 서브에이전트 · 디버그 도구 2차(에디터식 인스펙터·창 크기·입력 로그) (feat/own-debug-tools)
+- 요청: 로그 뷰어 도구 모음을 아이콘 위·글자 아래로, 정보 화면 정렬과 빌드 정보, 인스펙터 창 크기를 끌어 바꾸기, 에디터 인스펙터처럼 보이기, 글자 크기 슬라이더, 입력 로그에 키·클릭이 무엇을 바꿨는지 남기기.
+- 변경: `DebugGuiSkin` 에디터 테마(테두리 입력 칸·체크박스·삼각형·탭), `RuntimeInspectorPanel` 가장자리·탭 끌기와 `Aa` 슬라이더·PlayerPrefs·`[RuntimeInspector]` 로그, `InspectorView` 머리·컴포넌트 머리·고르는 칸, `InputLogger` 의 `(action: …)`·`(UI: …)`, `GameManagerBase` 의 D·I 결과 로그, `Editor/BuildInfoWriter`.
+- Claude 확인: Template_Dev 컴파일 에러 0(변경마다 Assets > Refresh 후 Editor.log). 테스트·Play 화면 확인은 하지 못함 → 사용자 확인 필요. `InputLoggerTests` 1건 추가.
+- agy (gemini-4-neon-high):
+  - 창 크기 조절 → 지적: 최대 크기가 화면 끝 기준이라 손잡이가 밖으로 나감, 나눔 비율 범위 불일치, 저장값 검증 없음, 되돌릴 때 키를 지우지 않음 → 고침
+  - InputLogger → 지적: 클릭과 위치가 같은 이벤트면 이전 좌표, 액션 목록 참조 남음·이름 없는 맵, 레이캐스터 예외 때 기본 줄 누락 → 고침. 다른 테스트가 EventSystem을 남기면 기존 테스트에 `(UI: …)` 가 붙을 수 있다는 지적은 지금 테스트에 해당 없어 남김
+- 서브에이전트 (unity-reviewer):
+  - 에디터 테마·크기 조절·도구 모음 → 지적: 개수 1000 넘으면 매 이벤트 할당, 창이 화면 밖으로 나감 → 고침
+  - 패널 로그·크기 슬라이더 → 지적: 중첩 값 로그 두 줄, 없는 태그도 로그, AddComponent 실패도 로그, 슬라이더 끄는 동안 매번 저장, 글자 키우면 창 크기 되돌아감 → 고침. 고친 뒤 재확인은 하지 않음
+- 남은 것: 실기 확인(I 키 창 모양·끌기·슬라이더, D 키 도구 모음, 로그 문구), PlayMode 테스트.
+
+### [2026-12-21 11:00] Claude → Antigravity + 서브에이전트 · 서드파티 디버그 도구를 직접 만든 코드로 (feat/own-debug-tools)
+- 요청: `Runtime/ThirdParty` 의 Reporter(D 키 로그 뷰어)와 RuntimeInspector·RuntimeHierarchy(I 키)를 서드파티 없이 템플릿 코드로. 기능은 Reporter 전부·플러그인 수준, IMGUI. 확인 후 사용자가 버전을 올리므로 머지하지 않음.
+- 변경: `Runtime/Debugging/`(LogViewer·LogViewerGUI·LogStore·LogViewerIcons·DebugGui·RaycastBlocker, RuntimeInspectorPanel·HierarchyView·InspectorView·InspectorMembers·InspectorPopup·InspectorButtonAttribute), 직접 그린 아이콘 17개, `Editor/BuildInfoWriter`, ThirdParty 삭제, SystemCanvas 프리팹·GameManagerBase(`[FormerlySerializedAs("reporter")]`)·TextInputFocus·문서. Reporter·ReporterMessageReceiver GUID를 LogViewer·LogViewerGUI가 이어받음.
+- Claude 확인: Template_Dev에서 컴파일 에러 0(처음 컴파일에서 Collider2D case 도달 불가 CS8120을 고침). 테스트(`LogStoreTests` 8, `InspectorMembersTests` 12)는 이 세션에서 Unity MCP가 연결되지 않고 화면 제어가 승인되지 않아 돌리지 못함 → 사용자 Test Runner 확인 필요. 사용자가 실기로 아이콘·정보 화면·그래프를 보고 요청한 것(아이콘, 아래 숫자 크기, 정보 화면 정렬, 빌드 정보)을 반영.
+- agy (gemini-4-neon-xhigh/high, 6묶음 중 3묶음 완료, 나머지 3묶음은 할당량 429로 실패 → 서브에이전트가 맡음):
+  - LogStore(교차) → 지적: DrainPending 예외 때 중복, Clear가 대기 로그를 남김, 묶음 키에 종류 없음 → 셋 다 고침(장면 로드 지우기는 대기 로그를 남기도록 재수정)
+  - GameManager·프리팹·TextInputFocus(교차) → 통과
+  - 문서 → 지적 3건(private 필드 안내, 속성 setter 조건, 크기 16~64가 글자 크기가 아님) → 고침
+- 서브에이전트 (unity-reviewer, 8묶음 + 재확인 1):
+  - LogStore·LogViewer(교차) → 지적: maxSizeMb 하한 없음(재귀), 묶음 키 → 고침
+  - GameManager·프리팹(교차) → 통과. 지적: 인스펙터 값 칸 밖을 눌러도 포커스 안 풀림, D 키 동작 변경 미기재 → 고침
+  - LogViewerGUI·DebugGui → 지적: 남은 마우스 이벤트가 뒤의 인스펙터로 샘, 스크롤바 자리 판정이 도구 모음 아래를 막음 → 고침
+  - HierarchyView·InspectorPopup·Panel → 지적: 끌어서 스크롤 중 길게 누르기로 바뀜, 눌린 줄이 남음, 가려진 줄 클릭 → 고침
+  - InspectorView 앞 → 지적: 포커스가 다른 길로 풀리면 예전 버퍼가 섞임, Is Active 즉시 적용 → 고침
+  - InspectorView 뒤(agy 대신) → 지적: 음수 enum OverflowException(Light.shadowResolution), List 크기 즉시 변경·글자마다 적용, 버튼 즉시 실행, 파괴된 Sprite → 고침
+  - InspectorMembers(agy 대신) → 지적: 안 보이는 속성이 같은 이름 필드를 숨김, 기반 클래스 private 버튼 누락, TMP 서브메시 material 사본 → 고침, 테스트 2건 추가
+  - 재확인 → 지적 3건(배열 크기가 Enter로 적용 안 됨, 장면 로드 때 새 장면 로그까지 지움, 빠른 튕기기 뒤 눌린 줄 남음) → 고침. 고친 뒤 재확인은 하지 않음
+- 남은 것: PlayMode 테스트 실행과 실기 확인(D·I 키, 기존 씬의 Reporter 연결 유지, 인스펙터 편집·끌어 놓기, 빌드에서 Build 줄). 글자 칸 1024개 넘는 큰 배열은 칸 이름이 겹쳐 표시가 섞임(값은 안 바뀜). 구조체 안 `[InspectorButton]` 메서드가 바꾼 값은 부모에 다시 써지지 않음(예전 플러그인 대비 확인 안 함). RectTransform은 Transform 규칙으로 위치·회전·크기만 보임.
+
 ### [2026-12-18 15:20] Claude → Antigravity + 서브에이전트 · 입력 로그와 조이스틱 무입력 (feat/input-log-joystick-idle)
 - 요청: 키보드·마우스·조이스틱 버튼 입력을 로그에 남기고, 상태를 주기적으로 보내는 조이스틱이 무입력 타이머를 막지 않게.
 - 변경: `InputLogger`(누를 때만 한 줄, `ConfigureInputLog` 로 항상 등록). `InactivityTimer` 는 Pointer(마우스·펜·터치)를 뺀 장치에서 바뀐 컨트롤만, 축은 마지막 활동 값에서 0.1 이상일 때만 활동. 26.12.18-1.

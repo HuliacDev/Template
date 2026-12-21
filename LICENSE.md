@@ -24,8 +24,5 @@ SOFTWARE.
 
 ## Third-Party Notices
 
-이 패키지는 다음 서드파티 코드를 포함(vendoring)합니다. 각 코드의 라이선스는
-해당 디렉터리의 원본 고지를 따릅니다.
-
-- `Runtime/ThirdParty/Plugins/RuntimeInspector` — Runtime Inspector & Hierarchy (yasirkula, MIT)
-- `Runtime/ThirdParty/LogViewer` — Reporter (mminer / in-game log viewer)
+이 패키지는 서드파티 소스 코드를 포함하지 않습니다. 네이티브 DLL에 정적으로 링크한
+오픈소스 라이브러리의 고지는 `Third Party Notices.md` 를 따릅니다.
