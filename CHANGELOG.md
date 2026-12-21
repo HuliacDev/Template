@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [26.12.21-1] - 2026-12-21
+
 ### Added
 
 - **LogViewer**(`Runtime/Debugging/LogViewer.cs`, `LogViewerGUI.cs`, `LogStore.cs`, `DebugGui.cs`): 서드파티 Reporter를 대신하는 앱 안 로그 뷰어(D 키)를 템플릿 코드로 직접 만듦. Reporter의 기능(지우기, 같은 로그 묶기, 장면을 바꾸면 지우기, 줄마다 시각·장면·메모리·FPS, 검색, 복사, `persistentDataPath/logs.txt` 저장, 기기 정보 화면, 로그·경고·오류 거르기와 개수, 글자 크기, 끌어서 스크롤)을 IMGUI로 다시 만들고, 원본에서 켤 방법이 없던 FPS·메모리 그래프를 도구 모음 `Graph` 로 켤 수 있게 함(FPS 초록 점, 메모리 파란 점, 위·아래 줄의 같은 색 글자가 최댓값·최솟값). 도구 모음 버튼(아이콘 위, 이름·지금 값·개수 아래)·로그 줄·정보 화면에는 직접 그린 흰색 아이콘(`Runtime/Debugging/Resources/HuliacDev/LogViewer/*.png`, `LogViewerIcons`)을 상태 색으로 칠해 붙임(같은 이름의 64px PNG로 바꿔 넣을 수 있고, 다시 그리는 스크립트는 `Runtime/Debugging/Icons~/make_icons.py`). 같은 문장·스택이라도 로그 종류가 다르면 따로 묶음. 로그는 다른 스레드에서 받아 Update에서 넣고, 기록이 20MB(`maxSizeMb`)를 넘으면 모두 지움. 화면 맨 위에 그리지 않는 Graphic(`RaycastBlocker`)을 깔아 열려 있는 동안 뒤의 uGUI가 눌리지 않음. 공개 API `Show`·`Hide`·`Toggle`·`Clear`·`SaveToFile`·`UserData`. 테스트 8건(`LogStoreTests`: 종류별 개수, 묶어 보기, 종류가 다르면 따로 묶기, 종류·검색 거르기, 메모리 상한, 다른 스레드 로그, Clear, Clear가 넣기 전 로그도 버림).
