@@ -3,6 +3,21 @@
 
 ## [Unreleased]
 
+## [26.12.21-4] - 2026-12-21
+
+### Added
+
+- **LogViewer 세로 화면 대응**(`Runtime/Debugging/LogViewerGUI.cs`): 세로 모니터처럼 도구 모음 버튼이 한 줄에 다 들어가지 않으면, 옆으로 끌어 넘기던 것 대신 필요한 만큼 여러 줄로 감싸 모든 버튼이 보임(로그·경고·오류 거르기와 `Close` 는 마지막 줄 오른쪽 끝). FPS·시간·개수 글자에 따라 줄 나눔이 깜빡이지 않게 버튼 폭은 글자 크기가 같은 동안 늘기만 함(`Clear` 를 누르면 다시 잼). 화면이 세로(높이 > 폭)면 로그 한 줄을 두 줄 높이로 줄바꿈해 보여 줌(두 줄을 넘는 글은 잘리고, 고르면 아래 칸에 전체). 가로 화면은 예전과 같음.
+- **LogViewer 그래프 평균**(`Runtime/Debugging/LogViewerGUI.cs`, `LogStore.cs`): 그래프 아래 줄 Min 오른쪽에 보관 중인 전체 로그의 `Avg FPS`·평균 메모리를 표시함(FPS는 잰 로그만 셈). 테스트 1건 추가(`LogStoreTests`: 전체 범위·평균과 Clear 뒤 다시 세기).
+
+### Changed
+
+- **LogViewer 그래프 높이**(`Runtime/Debugging/LogViewerGUI.cs`, `LogStore.cs`): 그래프 높이와 Max·Min을 보이는 구간이 아니라 보관 중인 전체 로그의 최솟값·최댓값에 맞춰, 옆으로 넘겨도 위아래 범위가 바뀌지 않음. 그래프 칸을 누르면 위 목록이 그 로그(묶어 보기면 그 묶음)로 스크롤됨.
+
+### Fixed
+
+- **LogViewer 그래프 FPS 저하**(`Runtime/Debugging/LogViewerGUI.cs`): 그래프가 로그마다 점·막대를 `GUI.DrawTexture` 로 따로 그려, 로그가 화면 폭(약 500개)만큼 쌓이면 그래프를 켠 동안 FPS가 크게 떨어지던 것(Editor에서 약 300 → 140). 점을 텍스처 하나에 그려 두고 로그·스크롤·고른 로그·크기가 바뀔 때만(새 로그는 0.1초에 한 번까지) 다시 그림.
+
 ## [26.12.21-3] - 2026-12-21
 
 ### Changed
