@@ -34,7 +34,8 @@ namespace HuliacDev.Debugging
         private Transform _pressed;
         private Vector2 _scroll;
         private Rect _searchRect;
-        private Rect _listScreenRect;
+        // 스크롤 뷰 안 좌표로 본 지금 보이는 목록 구간. 화면 좌표로 바꿔 비교하면 GUI.matrix 배율이 걸린 Player에서 어긋나 줄을 누를 수 없었음.
+        private Rect _listVisibleRect;
         private Scene _dontDestroyScene;
         private float _pressTime;
         private float _namesRefreshTime;
@@ -258,9 +259,9 @@ namespace HuliacDev.Debugging
                 }
             }
 
-            _listScreenRect = DebugGui.GUIToScreenRect(area);
             DebugGui.HandleDragScroll(area, _panel.GetInstanceID() ^ 0x11, ref _scroll, false, true);
             _scroll = GUI.BeginScrollView(area, _scroll, new Rect(0f, 0f, width, contentHeight), false, false);
+            _listVisibleRect = new Rect(_scroll.x, _scroll.y, area.width, area.height);
             int first = Mathf.Max(0, Mathf.FloorToInt(_scroll.y / size));
             int last = Mathf.Min(_rows.Count, first + Mathf.CeilToInt(area.height / size) + 1);
             for (int i = first; i < last; i++)
@@ -323,7 +324,7 @@ namespace HuliacDev.Debugging
             Event e = Event.current;
             if (e.button != 0 || !rect.Contains(e.mousePosition)) return;
             // 목록 맨 아래에서 일부만 보이는 줄의 가려진 부분(경로 줄 자리)은 누름으로 보지 않음.
-            if (!_listScreenRect.Contains(GUIUtility.GUIToScreenPoint(e.mousePosition))) return;
+            if (!_listVisibleRect.Contains(e.mousePosition)) return;
 
             if (e.type == EventType.MouseDown)
             {
