@@ -6,6 +6,7 @@
 
 ## 진행 중
 
+- [ ] 서드파티 Reporter(D 키 로그 뷰어)·RuntimeInspector(I 키 인스펙터)를 템플릿이 직접 만든 IMGUI 도구(`Runtime/Debugging/`)로 바꿈. PR을 올리고 사용자 실기 확인을 기다림(머지와 버전 올리기는 사용자가 확인한 뒤) — 담당: Claude / 검증: Antigravity·서브에이전트
 
 ## 할 일
 

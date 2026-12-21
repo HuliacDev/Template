@@ -4,10 +4,12 @@ using MessagePipe;
 using Microsoft.Extensions.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Serialization;
 using VContainer;
 using VContainer.Unity;
 using HuliacDev.App;
 using HuliacDev.Data;
+using HuliacDev.Debugging;
 using HuliacDev.UI;
 using HuliacDev.Utils;
 using ZLogger;
@@ -22,7 +24,9 @@ namespace HuliacDev.Core
         private const string CursorShownMessage = "Mouse cursor <color=#5BD75B>SHOWN</color>";
         private const string CursorHiddenMessage = "Mouse cursor <color=#FF5A5A>HIDDEN</color>";
 
-        [SerializeField] private Reporter.Reporter reporter;
+        // 예전 Reporter를 가리키던 칸. 같은 GUID를 이어받은 LogViewer를 그대로 가리킴.
+        [FormerlySerializedAs("reporter")]
+        [SerializeField] private LogViewer logViewer;
         [SerializeField] private GameObject inspectorContainer;
         
         protected Settings settings;
@@ -138,12 +142,12 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// 디버그 토글 입력을 Reporter UI 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
+        /// 디버그 토글 입력을 로그 뷰어 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
         private void OnToggleDebug(UnityEngine.InputSystem.InputAction.CallbackContext _)
         {
             if (TextInputFocus.IsTyping) return;
-            ToggleReporterControl();
+            ToggleLogViewer();
         }
 
         /// <summary>
@@ -171,16 +175,13 @@ namespace HuliacDev.Core
         {
             Cursor.visible = false;
 
-            if (reporter)
+            if (logViewer)
             {
-                if (reporter.show)
-                {
-                    reporter.show = false;
-                }
+                logViewer.Hide();
             }
             else
             {
-                if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] reporter is null. Debug UI will be disabled.");
+                if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] logViewer is null. Debug UI will be disabled.");
             }
 
             if (inspectorContainer)
@@ -285,22 +286,17 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
-        /// Reporter UI의 활성화 상태를 토글함.
+        /// 로그 뷰어를 열거나 닫음.
         /// </summary>
-        private void ToggleReporterControl()
+        private void ToggleLogViewer()
         {
-            if (!reporter)
+            if (!logViewer)
             {
-                if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] reporter is null. Cannot toggle control.");
+                if (_logger != null) _logger.ZLogWarning($"[GameManagerBase] logViewer is null. Cannot toggle it.");
                 return;
             }
 
-            reporter.showGameManagerControl = !reporter.showGameManagerControl;
-
-            if (reporter.show)
-            {
-                reporter.show = false;
-            }
+            logViewer.Toggle();
         }
         
         /// <summary>

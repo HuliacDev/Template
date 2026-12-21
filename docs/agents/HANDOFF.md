@@ -4,6 +4,25 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 11:00] Claude → Antigravity + 서브에이전트 · 서드파티 디버그 도구를 직접 만든 코드로 (feat/own-debug-tools)
+- 요청: `Runtime/ThirdParty` 의 Reporter(D 키 로그 뷰어)와 RuntimeInspector·RuntimeHierarchy(I 키)를 서드파티 없이 템플릿 코드로. 기능은 Reporter 전부·플러그인 수준, IMGUI. 확인 후 사용자가 버전을 올리므로 머지하지 않음.
+- 변경: `Runtime/Debugging/`(LogViewer·LogViewerGUI·LogStore·LogViewerIcons·DebugGui·RaycastBlocker, RuntimeInspectorPanel·HierarchyView·InspectorView·InspectorMembers·InspectorPopup·InspectorButtonAttribute), 직접 그린 아이콘 17개, `Editor/BuildInfoWriter`, ThirdParty 삭제, SystemCanvas 프리팹·GameManagerBase(`[FormerlySerializedAs("reporter")]`)·TextInputFocus·문서. Reporter·ReporterMessageReceiver GUID를 LogViewer·LogViewerGUI가 이어받음.
+- Claude 확인: Template_Dev에서 컴파일 에러 0(처음 컴파일에서 Collider2D case 도달 불가 CS8120을 고침). 테스트(`LogStoreTests` 8, `InspectorMembersTests` 12)는 이 세션에서 Unity MCP가 연결되지 않고 화면 제어가 승인되지 않아 돌리지 못함 → 사용자 Test Runner 확인 필요. 사용자가 실기로 아이콘·정보 화면·그래프를 보고 요청한 것(아이콘, 아래 숫자 크기, 정보 화면 정렬, 빌드 정보)을 반영.
+- agy (gemini-4-neon-xhigh/high, 6묶음 중 3묶음 완료, 나머지 3묶음은 할당량 429로 실패 → 서브에이전트가 맡음):
+  - LogStore(교차) → 지적: DrainPending 예외 때 중복, Clear가 대기 로그를 남김, 묶음 키에 종류 없음 → 셋 다 고침(장면 로드 지우기는 대기 로그를 남기도록 재수정)
+  - GameManager·프리팹·TextInputFocus(교차) → 통과
+  - 문서 → 지적 3건(private 필드 안내, 속성 setter 조건, 크기 16~64가 글자 크기가 아님) → 고침
+- 서브에이전트 (unity-reviewer, 8묶음 + 재확인 1):
+  - LogStore·LogViewer(교차) → 지적: maxSizeMb 하한 없음(재귀), 묶음 키 → 고침
+  - GameManager·프리팹(교차) → 통과. 지적: 인스펙터 값 칸 밖을 눌러도 포커스 안 풀림, D 키 동작 변경 미기재 → 고침
+  - LogViewerGUI·DebugGui → 지적: 남은 마우스 이벤트가 뒤의 인스펙터로 샘, 스크롤바 자리 판정이 도구 모음 아래를 막음 → 고침
+  - HierarchyView·InspectorPopup·Panel → 지적: 끌어서 스크롤 중 길게 누르기로 바뀜, 눌린 줄이 남음, 가려진 줄 클릭 → 고침
+  - InspectorView 앞 → 지적: 포커스가 다른 길로 풀리면 예전 버퍼가 섞임, Is Active 즉시 적용 → 고침
+  - InspectorView 뒤(agy 대신) → 지적: 음수 enum OverflowException(Light.shadowResolution), List 크기 즉시 변경·글자마다 적용, 버튼 즉시 실행, 파괴된 Sprite → 고침
+  - InspectorMembers(agy 대신) → 지적: 안 보이는 속성이 같은 이름 필드를 숨김, 기반 클래스 private 버튼 누락, TMP 서브메시 material 사본 → 고침, 테스트 2건 추가
+  - 재확인 → 지적 3건(배열 크기가 Enter로 적용 안 됨, 장면 로드 때 새 장면 로그까지 지움, 빠른 튕기기 뒤 눌린 줄 남음) → 고침. 고친 뒤 재확인은 하지 않음
+- 남은 것: PlayMode 테스트 실행과 실기 확인(D·I 키, 기존 씬의 Reporter 연결 유지, 인스펙터 편집·끌어 놓기, 빌드에서 Build 줄). 글자 칸 1024개 넘는 큰 배열은 칸 이름이 겹쳐 표시가 섞임(값은 안 바뀜). 구조체 안 `[InspectorButton]` 메서드가 바꾼 값은 부모에 다시 써지지 않음(예전 플러그인 대비 확인 안 함). RectTransform은 Transform 규칙으로 위치·회전·크기만 보임.
+
 ### [2026-12-18 15:20] Claude → Antigravity + 서브에이전트 · 입력 로그와 조이스틱 무입력 (feat/input-log-joystick-idle)
 - 요청: 키보드·마우스·조이스틱 버튼 입력을 로그에 남기고, 상태를 주기적으로 보내는 조이스틱이 무입력 타이머를 막지 않게.
 - 변경: `InputLogger`(누를 때만 한 줄, `ConfigureInputLog` 로 항상 등록). `InactivityTimer` 는 Pointer(마우스·펜·터치)를 뺀 장치에서 바뀐 컨트롤만, 축은 마지막 활동 값에서 0.1 이상일 때만 활동. 26.12.18-1.

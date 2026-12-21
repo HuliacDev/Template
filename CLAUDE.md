@@ -17,11 +17,11 @@ Unity 프로젝트가 아니라 **패키지 저장소**다. `Assets/`, `ProjectS
 
 **스킬이 표준이고 이 저장소가 거기에 맞춘다. 반대 방향이 아니다.** 스킬과 이 저장소의 코드가 어긋나면 기본은 코드를 고치는 것이다. 다만 스킬이 "무엇이 이미 있는가"(예: `StateMachine`, `PacketUtility`의 API 표면)를 잘못 적고 있다면 그건 스킬 쪽 오류이므로 사용자에게 알린다.
 
-예외: `Runtime/ThirdParty/`는 외부에서 들여온 코드(Reporter, RuntimeInspector)다. 규칙 적용 대상이 아니며 요청 없이 손대지 않는다. `Runtime/Input/TemplateInputActions.cs`는 Input System이 생성한 파일이라 직접 편집하지 않는다.
+예외: `Runtime/Debugging/` 의 런타임 인스펙터(`InspectorMembers`·`InspectorView`)는 아무 형식의 필드를 읽고 쓰는 것이 목적이라 리플렉션을 쓴다(리플렉션 금지 규칙의 예외). 열어 둔 동안의 IMGUI 문자열 할당도 디버그 도구라 허용한다. `Runtime/Input/TemplateInputActions.cs`는 Input System이 생성한 파일이라 직접 편집하지 않는다.
 
 ## 레이아웃
 
-- `Runtime/{App,Core,Data,Hardware,Input,Network,UI,Utils,Video}` — 네임스페이스는 `HuliacDev.<폴더명>`
+- `Runtime/{App,Core,Data,Debugging,Hardware,Input,Network,UI,Utils,Video}` — 네임스페이스는 `HuliacDev.<폴더명>`
 - `Editor/` — 에디터 전용. 빌드에 포함되지 않으므로 리플렉션 금지 규칙의 예외다
 - `Native~/` — 영상 재생기 FFmpeg 백엔드와 소리 출력 장치(`src/audio/`)의 C++ 소스·빌드 스크립트(Unity가 가져오지 않음). 빌드 결과 `Runtime/Plugins/Windows/x86_64/HuliacVideo.dll`·`HuliacAudio.dll` 을 커밋한다. 함수·구조체를 바꾸면 `HV_VERSION` 과 `FfmpegNative.ExpectedVersion`(소리는 `HA_VERSION` 과 `AudioOutputNative.ExpectedVersion`)을 함께 올리고, 빌드 방법은 `Native~/README.md` 를 따른다
 - `Tests/Runtime` — `[UnityTest]` 기반 테스트. 테스트를 언제 쓰는지는 `unity-stack-scaffold` 13번을 따른다

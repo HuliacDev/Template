@@ -28,7 +28,8 @@ Runtime/
 │              MediaPlaylist        — 여러 영상 차례·반복 재생과 크로스페이드(재생기 두 개)
 │              Backends/            — UnityVideoBackend · FfmpegBackend · FfmpegNative(P/Invoke) · FfmpegAudioOutput(소리 필터)
 ├─ Plugins/    HuliacVideo.dll      — FFmpeg 백엔드 네이티브 DLL(Windows x64, 소스는 Native~/)
-└─ ThirdParty/ RuntimeInspector · LogViewer(Reporter)
+└─ Debugging/  LogViewer · LogViewerGUI · LogStore — 앱 안 로그 뷰어(D 키, IMGUI)
+               RuntimeInspectorPanel · HierarchyView · InspectorView · InspectorMembers — 런타임 하이어라키·인스펙터(I 키, IMGUI)
 Editor/
 ├─ PackageUpdater          — Tools > Update Stack Packages (스택 UPM 패키지와 NuGet 업데이트)
 ├─ BuildMenu               — Build > Windows Build (빌드, 버전 관리용 zip 보관, 복사 폴더에 복사)
@@ -73,8 +74,8 @@ Tests/
 - **로깅은 ZLogger** — `Debug.Log` 대신 주입받은 `ILogger<T>`를 사용합니다.
 - **리플렉션 최소화** — 런타임 코드에 `System.Reflection` 직접 사용이 없습니다. DI 주입도 소스 제너레이터로 대체할 수 있습니다([설치 6단계](INSTALL.md#6-vcontainer-소스-제너레이터-선택-권장)).
 
-> **예외:** `ThirdParty/Plugins/RuntimeInspector`는 런타임 필드 조사가 존재 이유이므로 리플렉션을 사용합니다.
-> 디버그 전용이라 릴리즈 빌드에서 제외하면 해당 비용도 사라집니다.
+> **예외:** `Debugging/` 의 런타임 인스펙터(`InspectorMembers`·`InspectorView`)는 런타임 필드 조사가 존재 이유이므로 리플렉션을 사용합니다.
+> I 키로 열어 둔 동안에만 쓰며, 닫아 두면 그리지 않아 비용이 없습니다.
 
 > **참고:** `JsonUtility`는 Unity의 네이티브 직렬화 백엔드를 쓰므로 관리 코드 리플렉션이 아닙니다.
 > 다만 런타임 타입 주도 방식이라 IL2CPP 코드 스트리핑에 취약합니다. 빌드에서 설정이 비어 나온다면

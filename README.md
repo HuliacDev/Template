@@ -14,7 +14,7 @@
 
 - Unity 2022.3 이상(검증 2022.3.62f3), 플랫폼: Windows(주 대상) / Android
 - 주요 라이브러리: VContainer, UniTask, MessagePipe, R3, ZLogger, ZString, DOTween, Input System, Addressables, TextMeshPro
-- 함께 들어 있는 도구: RuntimeInspector(런타임 인스펙터), LogViewer(Reporter)
+- 디버그 도구: 앱 안 로그 뷰어(`LogViewer`, D 키), 런타임 하이어라키·인스펙터(`RuntimeInspectorPanel`, I 키). 서드파티 없이 IMGUI로 직접 만듦
 - 라이선스: MIT
 
 ## 폴더 구조
@@ -24,6 +24,7 @@ Runtime/
 ├─ App/         RootLifetimeScope(DI 구성 진입점)
 ├─ Core/        GameManagerBase, InactivityTimer, InputLogger, WindowFocusRestorer, AutoRestartWatchdog, StateMachine
 ├─ Data/        Settings 스키마, AppSettingsProvider
+├─ Debugging/   LogViewer(로그 뷰어), RuntimeInspectorPanel(하이어라키·인스펙터), InspectorButton 속성
 ├─ Hardware/    ArduinoManager
 ├─ Input/       TemplateInputActions
 ├─ Network/     NetworkStatusService, ApiManagerBase, ApiRetryUtil, PacketUtility, UdpCommandClient, TcpLineClient
@@ -31,8 +32,7 @@ Runtime/
 ├─ UI/          UIManager, SoundManager(소리 카테고리별 볼륨·출력 장치), FadeManager, OptionsPanel
 ├─ Utils/       JsonLoader, ConsecutiveClickCounter, SingletonGuard, LogRetentionService
 ├─ Video/       MediaPlayer(영상 재생기), MediaPlaylist(재생 목록·끊김 없는 반복), MediaRawImage, MediaToMaterial, MediaToRenderTexture, Unity·FFmpeg 백엔드
-├─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드), HuliacAudio.dll(소리 출력 장치 고르기) 네이티브 DLL, Windows x64
-└─ ThirdParty/  RuntimeInspector, LogViewer(Reporter)
+└─ Plugins/     HuliacVideo.dll(FFmpeg 백엔드), HuliacAudio.dll(소리 출력 장치 고르기) 네이티브 DLL, Windows x64
 Native~/        HuliacVideo.dll·HuliacAudio.dll 소스와 빌드 스크립트(MSYS2), 라이선스 원문
 Editor/         스택 패키지 업데이트, Windows 빌드·보관 메뉴와 설정
 Tests/Runtime/  PlayMode 테스트

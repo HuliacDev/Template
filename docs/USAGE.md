@@ -489,8 +489,8 @@ options.OpenChanged.Subscribe(_ => editing = LoadSavedValues()).AddTo(this);
 
 | 키 | 동작 (System 맵 액션) |
 |---|---|
-| `D` | Reporter 로그 뷰어 토글 (ToggleDebug) |
-| `I` | 런타임 인스펙터 토글 (ToggleInspector) |
+| `D` | [로그 뷰어](#로그-뷰어와-런타임-인스펙터-d-i-키) 토글 (ToggleDebug) |
+| `I` | [런타임 인스펙터](#로그-뷰어와-런타임-인스펙터-d-i-키) 토글 (ToggleInspector) |
 | `M` | 커서 표시 토글 (ToggleMouse) |
 | `F` | 창 포커스 복구 끄기/켜기, `alwaysOnTop`을 켰으면 항상 위도, 자동 재시작 감시가 있으면 Alt+F4 재시작도 함께 (ToggleFocusRestore) |
 | `O` | [옵션 패널](#옵션-패널-o-키) 열기/닫기 (ToggleOptions) |
@@ -516,6 +516,34 @@ public class GameLifetimeScope : RootLifetimeScope
 ```
 
 > `RootLifetimeScope`를 쓰지 않거나 `ConfigureCoreComponents`에서 `TemplateInputActions` 등록을 뺀 프로젝트는 `GameManagerBase`가 입력 액션을 직접 만들므로 이 override가 적용되지 않고, 포커스 복구 토글 키(`F`)와 옵션 패널 토글 키(`O`)도 동작하지 않습니다(포커스 복구는 켜진 채로 동작, 옵션 패널은 코드에서 `SystemCanvas.Options` 로만 열 수 있음). 이때 `alwaysOnTop`을 켜면 항상 위도 끌 수 없으므로 시작할 때 경고 로그가 남습니다.
+
+## 로그 뷰어와 런타임 인스펙터 (D, I 키)
+
+둘 다 서드파티 없이 IMGUI로 그리며, 닫아 둔 동안에는 그리지 않습니다. 열어 둔 화면의 글자 입력 칸에 적는 동안에는 D·I·M 등 한 글자 단축키가 동작하지 않습니다(`TextInputFocus.IsTyping`).
+
+**로그 뷰어(`LogViewer`, D 키)** — 화면 전체에 Unity 로그를 보여 줍니다.
+
+- 위 도구 모음: `Clear`(지우기), `Collapse`(같은 로그 묶기), `Clear On Load`(켜 두면 Single 모드로 장면을 바꿀 때마다 지워 지금 장면의 로그만 보임. Additive로 더할 때는 그대로), `Time`·`Scene`·`Memory`·`FPS`(줄마다 그 로그가 들어온 순간의 값 표시, 버튼 아래 작은 글은 지금 값), `Graph`(아래 칸을 로그별 FPS·메모리 그래프로. FPS는 초록 점, 메모리는 파란 점, 맨 아래 작은 막대는 로그 종류 색이며 칸을 누르면 그 로그를 고름), 검색 칸, `Copy`(고른 로그를 클립보드로), `Save`(`persistentDataPath/logs.txt` 로 저장), `Info`(앱 버전, 빌드한 컴퓨터와 시각(`Build`, 빌드할 때 `StreamingAssets/build_info` 에 저절로 씀), 기기·그래픽·메모리·OS·시각 정보, 도구 모음 버튼 숨기기, 화면 크기(한 줄 높이 16~64, 글자는 그 절반)), 오른쪽에 `Log`·`Warning`·`Error` 거르기와 개수, `Close`. 버튼마다 왼쪽에 아이콘이 있고 켜진 토글은 파란 바탕이 됨.
+- 줄을 누르면 아래 칸에 스택 추적, 맨 아래 줄에 그 로그의 시각·장면·메모리·FPS가 보입니다. 누른 채 끌면 스크롤됩니다(터치 화면).
+- 로그와 기록이 20MB(`maxSizeMb`)를 넘으면 모두 지우고 그 사실을 첫 줄에 남깁니다. 보기 설정은 PlayerPrefs(`HuliacDev.LogViewer.*`)에 남고, 열림 상태는 남기지 않아 앱을 켜면 늘 닫혀 있습니다.
+- 정보 화면의 `User` 줄에는 `LogViewer.UserData` 에 넣은 글(설치 장소 등)이 보입니다. 코드에서는 `Show`·`Hide`·`Toggle`·`Clear`·`SaveToFile` 을 부를 수 있습니다.
+
+**런타임 인스펙터(`RuntimeInspectorPanel`, I 키)** — `SystemCanvas` 의 `Container` 자리(오른쪽)에 위는 하이어라키, 아래는 인스펙터를 그립니다. 캔버스 배율을 따릅니다.
+
+- 하이어라키: 불러온 장면과 DontDestroyOnLoad. 누르면 고르고, Ctrl은 더하기·빼기, Shift는 범위. 검색 칸에 이름 일부를 적으면 맞는 오브젝트만 보입니다. 길게 누른 뒤 끌어서 인스펙터의 오브젝트 참조 칸에 놓으면 그 오브젝트(또는 그 형식의 컴포넌트)가 들어갑니다. 맨 아래 줄은 고른 오브젝트의 경로입니다.
+- 인스펙터: GameObject의 켜기·이름·태그·레이어, 컴포넌트 켜기·`Remove`·`Add Component`. public이거나 `[SerializeField]` 인 필드와 getter가 public이고 setter가 있는(읽고 쓰는) 속성을 보이며, `[HideInInspector]`·`[NonSerialized]`·`[Obsolete]` 는 뺍니다. Transform은 Local Position·Local Euler Angles·Local Scale만 보입니다.
+- 값 칸: 숫자는 이름을 누른 채 좌우로 끌어도 바뀌고 `[Range]` 는 슬라이더, enum(플래그 포함)·레이어·오브젝트 참조는 고르기 창, Color는 색 고르기 창, 배열·List는 `Size` 로 크기 바꾸기, `[Serializable]` 클래스·구조체는 5단계까지 펼칩니다. 참조 칸의 `→` 는 그 오브젝트로 갑니다. `[Tooltip]` 은 이름 위에 마우스를 두면 보입니다.
+- 매개변수 없는 메서드에 `[InspectorButton("라벨")]`(`HuliacDev.Debugging`)을 붙이면 그 컴포넌트 아래에 버튼이 생깁니다. 예외가 나면 로그로 남깁니다.
+
+```csharp
+using HuliacDev.Debugging;
+
+public class QuizController : MonoBehaviour
+{
+    [InspectorButton("Reset Score")]
+    private void ResetScore() { ... }
+}
+```
 
 ## 에디터 메뉴
 
