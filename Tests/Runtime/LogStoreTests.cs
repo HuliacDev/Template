@@ -166,5 +166,36 @@ namespace HuliacDev.Tests
             Assert.IsTrue(after.HasFps, "잰 뒤 샘플에 FPS가 없다고 봄");
             Assert.AreEqual(59.5f.ToString("0.000"), after.FpsText);
         }
+
+        /// <summary>그래프 높이와 평균은 보관 중인 전체 로그의 값을 써야 함(가로로 넘겨도 위아래가 바뀌지 않게). 지우면 처음부터 다시 셈.</summary>
+        [Test]
+        public void 전체_샘플의_FPS_메모리_범위와_평균을_기억하고_지우면_다시_센다()
+        {
+            LogStore store = new LogStore();
+            store.Add("a", string.Empty, LogType.Log, new LogSample(0f, "S", 50f, LogSample.NoFps));
+            store.Add("b", string.Empty, LogType.Log, new LogSample(1f, "S", 40f, 120f));
+            store.Add("c", string.Empty, LogType.Log, new LogSample(2f, "S", 70f, 60f));
+
+            Assert.IsTrue(store.HasFps);
+            Assert.AreEqual(60f, store.MinFps, "FPS 없는 샘플이 최솟값에 들어감");
+            Assert.AreEqual(120f, store.MaxFps);
+            Assert.AreEqual(40f, store.MinMemoryMb);
+            Assert.AreEqual(70f, store.MaxMemoryMb);
+            Assert.AreEqual(90f, store.AvgFps, 0.001f, "FPS 없는 샘플이 평균에 들어감");
+            Assert.AreEqual(160f / 3f, store.AvgMemoryMb, 0.001f);
+
+            int version = store.Version;
+            store.Clear();
+            Assert.AreNotEqual(version, store.Version, "지워도 그래프가 다시 그려지지 않음");
+            Assert.IsFalse(store.HasFps, "지운 뒤에도 FPS 범위가 남음");
+
+            store.Add("d", string.Empty, LogType.Log, new LogSample(3f, "S", 30f, 100f));
+            Assert.AreEqual(100f, store.MinFps);
+            Assert.AreEqual(100f, store.MaxFps);
+            Assert.AreEqual(30f, store.MinMemoryMb);
+            Assert.AreEqual(30f, store.MaxMemoryMb);
+            Assert.AreEqual(100f, store.AvgFps, 0.001f, "지운 뒤에도 예전 FPS가 평균에 남음");
+            Assert.AreEqual(30f, store.AvgMemoryMb, 0.001f);
+        }
     }
 }

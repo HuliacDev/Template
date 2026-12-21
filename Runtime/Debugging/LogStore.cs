@@ -112,7 +112,16 @@ namespace HuliacDev.Debugging
 
         private string _filter = string.Empty;
         private double _usedBytes;
+        private double _fpsSum;
+        private double _memorySum;
+        private float _minFps;
+        private float _maxFps;
+        private float _minMemoryMb;
+        private float _maxMemoryMb;
+        private int _version;
+        private int _fpsCount;
         private bool _collapse;
+        private bool _hasFps;
 
         /// <summary>로그와 샘플이 쓰는 메모리 상한(MB). 넘으면 모두 지움.</summary>
         public float MaxSizeMb { get; set; } = 20f;
@@ -128,6 +137,22 @@ namespace HuliacDev.Debugging
 
         /// <summary>로그와 샘플이 쓰는 대략의 메모리(MB).</summary>
         public float UsedMb => (float)(_usedBytes / BytesPerMb);
+
+        /// <summary>로그를 넣거나 지울 때마다 바뀌는 값. 그래프가 다시 그릴지 정하는 데 씀.</summary>
+        internal int Version => _version;
+
+        /// <summary>FPS가 있는 샘플이 하나라도 있는지. 없으면 MinFps·MaxFps는 의미 없음.</summary>
+        internal bool HasFps => _hasFps;
+
+        // 보관 중인 모든 샘플의 최솟값·최댓값. 그래프 높이를 이것에 맞춰 가로로 넘겨도 위아래 범위가 바뀌지 않게 함.
+        internal float MinFps => _minFps;
+        internal float MaxFps => _maxFps;
+        internal float MinMemoryMb => _minMemoryMb;
+        internal float MaxMemoryMb => _maxMemoryMb;
+
+        // 보관 중인 모든 샘플의 평균. FPS는 FPS가 있는 샘플만 셈.
+        internal float AvgFps => _fpsCount > 0 ? (float)(_fpsSum / _fpsCount) : 0f;
+        internal float AvgMemoryMb => _all.Count > 0 ? (float)(_memorySum / _all.Count) : 0f;
 
         /// <summary>같은 로그를 한 줄로 묶어 볼지.</summary>
         public bool Collapse
@@ -218,6 +243,7 @@ namespace HuliacDev.Debugging
         /// </summary>
         public bool Add(string condition, string stackTrace, LogType type, LogSample sample)
         {
+            _version++;
             double addedBytes = 0d;
             condition = Intern(condition ?? string.Empty, ref addedBytes);
             stackTrace = Intern(stackTrace ?? string.Empty, ref addedBytes);
@@ -240,6 +266,7 @@ namespace HuliacDev.Debugging
             int kind = (int)entry.Kind;
             _all.Add(entry);
             _counts[kind]++;
+            AddToRange(sample);
 
             LogKey key = new LogKey(condition, stackTrace, entry.Kind);
             bool isNewGroup = !_collapsedByKey.TryGetValue(key, out LogEntry group);
@@ -285,6 +312,35 @@ namespace HuliacDev.Debugging
             Array.Clear(_counts, 0, _counts.Length);
             Array.Clear(_collapsedCounts, 0, _collapsedCounts.Length);
             _usedBytes = 0d;
+            _hasFps = false;
+            _fpsSum = 0d;
+            _memorySum = 0d;
+            _fpsCount = 0;
+            _version++;
+        }
+
+        private void AddToRange(LogSample sample)
+        {
+            _memorySum += sample.MemoryMb;
+            if (_all.Count == 1)
+            {
+                _minMemoryMb = sample.MemoryMb;
+                _maxMemoryMb = sample.MemoryMb;
+            }
+            else
+            {
+                _minMemoryMb = Math.Min(_minMemoryMb, sample.MemoryMb);
+                _maxMemoryMb = Math.Max(_maxMemoryMb, sample.MemoryMb);
+            }
+
+            if (!sample.HasFps) return;
+
+            _fpsSum += sample.Fps;
+            _fpsCount++;
+
+            _minFps = _hasFps ? Math.Min(_minFps, sample.Fps) : sample.Fps;
+            _maxFps = _hasFps ? Math.Max(_maxFps, sample.Fps) : sample.Fps;
+            _hasFps = true;
         }
 
         /// <summary>묶어 보기의 대표 항목을 찾음. 묶어 보기를 켰을 때 고른 로그를 계속 고르게 하는 데 씀.</summary>

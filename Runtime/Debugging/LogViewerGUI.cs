@@ -19,6 +19,7 @@ namespace HuliacDev.Debugging
         private const string SearchControlName = "HuliacDev.LogViewer.Search";
         private const float GraphColumnWidth = 4f;
         private const float GraphPointSize = 4f;
+        private const float GraphRedrawInterval = 0.1f;
         private const int CachedNumberCount = 1000;
 
         // 묶어 보기 개수처럼 자주 그리는 작은 정수의 글자. 처음 쓸 때 만들어 다시 씀.
@@ -29,6 +30,10 @@ namespace HuliacDev.Debugging
             ToolItem.Clear, ToolItem.Collapse, ToolItem.ClearOnLoad, ToolItem.Time, ToolItem.Scene, ToolItem.Memory,
             ToolItem.Fps, ToolItem.Graph, ToolItem.Search, ToolItem.Copy, ToolItem.Save, ToolItem.Info
         };
+
+        // 도구 모음 버튼 폭. 앞은 LeftItems 자리, 뒤 세 칸은 로그·경고·오류 거르기 버튼.
+        // FPS·시간·개수 글자에 따라 폭이 조금씩 바뀌어 줄 나눔이 깜빡이지 않게, 글자 크기가 같은 동안은 늘기만 함.
+        private readonly float[] _toolWidths = new float[LeftItems.Length + 3];
 
         // 정보 화면 줄 이름. 값은 _infoValues의 같은 자리.
         private static readonly string[] InfoLabels =
@@ -46,6 +51,11 @@ namespace HuliacDev.Debugging
         private LogViewer _viewer;
         private DebugGuiSkin _skin;
         private GUIStyle _rowText;
+        // 그래프 점을 미리 그려 둔 텍스처. 점마다 GUI.DrawTexture를 부르면 로그가 화면 폭만큼 쌓였을 때 FPS가 크게 떨어지므로
+        // 로그·스크롤·고른 로그·크기가 바뀔 때만 다시 그리고, 화면에는 한 번만 그림.
+        private Texture2D _graphTexture;
+        private Color32[] _graphPixels;
+        private GUIStyle _wrapRowText;
         private GUIStyle _columnText;
         private GUIStyle _countBadge;
         private GUIStyle _infoKey;
@@ -66,22 +76,28 @@ namespace HuliacDev.Debugging
         private string _graphMaxMemoryText = string.Empty;
         private string _graphMinFpsText = string.Empty;
         private string _graphMinMemoryText = string.Empty;
+        private string _graphAvgFpsText = string.Empty;
+        private string _graphAvgMemoryText = string.Empty;
         private string _sizeText = string.Empty;
         private Vector2 _listScroll;
         private Vector2 _stackScroll;
         private Vector2 _graphScroll;
         private Vector2 _infoScroll;
-        private Vector2 _toolbarScroll;
         private Rect _searchRect;
         private float _skinSize;
+        private float _rowHeight;
+        private float _lastRowHeight;
         private float _iconSize;
         private float _infoKeyWidth;
         private float _stackHeight;
         private float _stackWidth;
         private float _infoRefreshTime;
+        private float _graphRedrawTime;
         private int _lastVisibleCount;
-        private int _graphFirst = -1;
-        private int _graphSampleCount = -1;
+        private int _graphVersion = -1;
+        private int _graphScrollPx = -1;
+        private int _graphSelected = -2;
+        private int _legendVersion = -1;
         private int _selectedSample = -1;
         private bool _showInfo;
         private bool _stickToBottom = true;
@@ -117,6 +133,8 @@ namespace HuliacDev.Debugging
         {
             _skin?.Dispose();
             _skin = null;
+            if (_graphTexture) Destroy(_graphTexture);
+            _graphTexture = null;
         }
 
         private void OnGUI()
@@ -171,6 +189,8 @@ namespace HuliacDev.Debugging
                 alignment = TextAnchor.UpperLeft,
                 padding = new RectOffset(_skin.Label.padding.left, 0, Mathf.RoundToInt(size * 0.2f), 0)
             };
+            // 세로 화면에서 두 줄 높이로 그리는 로그 줄. 두 줄을 넘는 글은 잘리고, 고르면 아래 칸에 전체가 나옴.
+            _wrapRowText = new GUIStyle(_rowText) { wordWrap = true, clipping = TextClipping.Clip };
             _columnText = new GUIStyle(_skin.Label) { alignment = TextAnchor.MiddleRight };
             _countBadge = new GUIStyle(_skin.Label)
             {
@@ -184,6 +204,7 @@ namespace HuliacDev.Debugging
             _infoKey = new GUIStyle(_skin.Label) { padding = new RectOffset(0, 0, 0, 0), normal = { textColor = DebugGui.DimText } };
             _infoValue = new GUIStyle(_skin.Label) { padding = new RectOffset(0, 0, 0, 0), wordWrap = true, alignment = TextAnchor.MiddleLeft };
             _infoHeading = new GUIStyle(_skin.BoldLabel) { padding = new RectOffset(0, 0, 0, 0) };
+            System.Array.Clear(_toolWidths, 0, _toolWidths.Length);
             _infoKeyWidth = 0f;
             for (int i = 0; i < InfoLabels.Length; i++)
             {
@@ -238,7 +259,12 @@ namespace HuliacDev.Debugging
         {
             float size = _skin.Size;
             float height = screen.height;
-            Rect toolbar = new Rect(0f, 0f, screen.width, size * 2f);
+            // 세로 모니터처럼 버튼이 한 줄에 다 들어가지 않으면 도구 모음을 필요한 만큼 여러 줄로 감쌈.
+            MeasureToolbar(size);
+            int rows = LayoutToolbar(screen.width, size, false);
+            // 세로 화면은 폭이 좁아 로그 글이 잘리므로 한 줄을 두 줄 높이로 감싸 보여 줌.
+            _rowHeight = screen.height > screen.width ? size * 2f : size;
+            Rect toolbar = new Rect(0f, 0f, screen.width, size * 2f * rows);
             Rect list = new Rect(0f, toolbar.yMax, screen.width, Mathf.Max(size, height * 0.75f - toolbar.yMax));
             Rect detail = new Rect(0f, list.yMax, screen.width, Mathf.Max(0f, height - list.yMax - size));
             Rect bottom = new Rect(0f, height - size, screen.width, size);
@@ -252,45 +278,67 @@ namespace HuliacDev.Debugging
 
         // ---------- 도구 모음 ----------
 
+        /// <summary>버튼 폭을 재어 _toolWidths에 넣음. 숨긴 버튼은 0, 보이는 버튼은 지금까지 잰 폭 중 큰 값.</summary>
+        private void MeasureToolbar(float size)
+        {
+            for (int i = 0; i < LeftItems.Length; i++) _toolWidths[i] = StableWidth(_toolWidths[i], MeasureItem(LeftItems[i], size));
+            for (int kind = 0; kind < 3; kind++)
+            {
+                int slot = LeftItems.Length + kind;
+                _toolWidths[slot] = StableWidth(_toolWidths[slot], MeasureCount((LogKind)kind, size));
+            }
+        }
+
+        private static float StableWidth(float previous, float measured) => measured <= 0f ? 0f : Mathf.Max(previous, measured);
+
+        /// <summary>
+        /// 왼쪽 버튼을 차례로 놓다가 줄이 넘치면 다음 줄로 감싸고, 거르기·Close 묶음은 마지막 줄 오른쪽 끝에 붙임(자리가 없으면 새 줄).
+        /// 다 한 줄에 들어가면 예전처럼 한 줄. draw가 false면 줄 수만 셈. 버튼 하나가 화면보다 넓은 경우는 생각하지 않음.
+        /// </summary>
+        private int LayoutToolbar(float width, float size, bool draw)
+        {
+            float buttonHeight = size * 2f;
+            float closeWidth = MeasureText("Close", size);
+            float x = 0f;
+            int row = 0;
+            for (int i = 0; i < LeftItems.Length; i++)
+            {
+                float itemWidth = _toolWidths[i];
+                if (itemWidth <= 0f) continue;
+
+                if (x > 0f && x + itemWidth > width)
+                {
+                    row++;
+                    x = 0f;
+                }
+
+                if (draw) DrawItem(LeftItems[i], new Rect(x, row * buttonHeight, itemWidth, buttonHeight));
+                x += itemWidth;
+            }
+
+            float rightWidth = closeWidth;
+            for (int kind = 0; kind < 3; kind++) rightWidth += _toolWidths[LeftItems.Length + kind];
+            if (x > 0f && x + rightWidth > width) row++;
+            if (!draw) return row + 1;
+
+            float y = row * buttonHeight;
+            x = Mathf.Max(0f, width - rightWidth);
+            for (int kind = 0; kind < 3; kind++)
+            {
+                float countWidth = _toolWidths[LeftItems.Length + kind];
+                DrawCountButton((LogKind)kind, new Rect(x, y, countWidth, buttonHeight));
+                x += countWidth;
+            }
+
+            if (ToolButton(new Rect(x, y, closeWidth, buttonHeight), LogViewerIcon.Close, "Close", false)) _viewer.Hide();
+            return row + 1;
+        }
+
         private void DrawToolbar(Rect area)
         {
             GUI.DrawTexture(area, _skin.BarTexture);
-            float size = _skin.Size;
-            float buttonHeight = area.height;
-
-            float leftWidth = 0f;
-            for (int i = 0; i < LeftItems.Length; i++) leftWidth += MeasureItem(LeftItems[i], size);
-
-            float rightWidth = 0f;
-            for (int kind = 0; kind < 3; kind++) rightWidth += MeasureCount((LogKind)kind, size);
-            rightWidth += MeasureText("Close", size);
-
-            float total = leftWidth + rightWidth;
-            float overflow = Mathf.Max(0f, total - area.width);
-            DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x1, ref _toolbarScroll, true, false, false);
-            _toolbarScroll.x = Mathf.Clamp(_toolbarScroll.x, 0f, overflow);
-
             GUI.BeginGroup(area);
-            float x = -_toolbarScroll.x;
-            for (int i = 0; i < LeftItems.Length; i++)
-            {
-                float width = MeasureItem(LeftItems[i], size);
-                if (width <= 0f) continue;
-
-                DrawItem(LeftItems[i], new Rect(x, 0f, width, buttonHeight));
-                x += width;
-            }
-
-            x = overflow > 0f ? x : area.width - rightWidth;
-            for (int kind = 0; kind < 3; kind++)
-            {
-                float width = MeasureCount((LogKind)kind, size);
-                DrawCountButton((LogKind)kind, new Rect(x, 0f, width, buttonHeight));
-                x += width;
-            }
-
-            float closeWidth = MeasureText("Close", size);
-            if (ToolButton(new Rect(x, 0f, closeWidth, buttonHeight), LogViewerIcon.Close, "Close", false)) _viewer.Hide();
+            LayoutToolbar(area.width, _skin.Size, true);
             GUI.EndGroup();
         }
 
@@ -324,6 +372,8 @@ namespace HuliacDev.Debugging
                     {
                         store.Clear();
                         Select(null);
+                        // 개수 글자가 짧아지므로 늘기만 하던 버튼 폭을 다시 잼.
+                        System.Array.Clear(_toolWidths, 0, _toolWidths.Length);
                     }
 
                     break;
@@ -475,14 +525,17 @@ namespace HuliacDev.Debugging
             GUI.color = previous;
         }
 
-        /// <summary>그래프 위·아래 줄. FPS는 초록, 메모리는 파랑으로 점 색과 같게 씀.</summary>
-        private void DrawGraphLegend(float x, float y, string fpsText, string memoryText)
+        /// <summary>그래프 위·아래 줄. FPS는 초록, 메모리는 파랑으로 점 색과 같게 쓰고, 오른쪽 끝 x를 돌려줌.</summary>
+        private float DrawGraphLegend(float x, float y, string fpsText, string memoryText)
         {
             _content.text = fpsText;
             float fpsWidth = _fpsLabel.CalcSize(_content).x;
             GUI.Label(new Rect(x, y, fpsWidth, _skin.Size), fpsText, _fpsLabel);
             _content.text = memoryText;
-            GUI.Label(new Rect(x + fpsWidth + _skin.Size, y, _memoryLabel.CalcSize(_content).x, _skin.Size), memoryText, _memoryLabel);
+            float memoryX = x + fpsWidth + _skin.Size;
+            float memoryWidth = _memoryLabel.CalcSize(_content).x;
+            GUI.Label(new Rect(memoryX, y, memoryWidth, _skin.Size), memoryText, _memoryLabel);
+            return memoryX + memoryWidth;
         }
 
         private static LogViewerIcon KindIcon(LogKind kind)
@@ -508,7 +561,7 @@ namespace HuliacDev.Debugging
         {
             LogStore store = _viewer.Store;
             System.Collections.Generic.IReadOnlyList<LogEntry> logs = store.Visible;
-            float size = _skin.Size;
+            float size = _rowHeight;
             float contentHeight = logs.Count * size;
             float barWidth = contentHeight > area.height ? _skin.Skin.verticalScrollbar.fixedWidth : 0f;
             float width = area.width - barWidth;
@@ -517,8 +570,10 @@ namespace HuliacDev.Debugging
             // 맨 아래를 보고 있었으면 새 로그가 들어와도 맨 아래를 따라감.
             if (Event.current.type == EventType.Layout)
             {
-                if (logs.Count != _lastVisibleCount && _stickToBottom) _listScroll.y = maxScroll;
+                // 가로↔세로로 줄 높이가 바뀌어도 맨 아래를 계속 따라감.
+                if ((logs.Count != _lastVisibleCount || !Mathf.Approximately(size, _lastRowHeight)) && _stickToBottom) _listScroll.y = maxScroll;
                 _lastVisibleCount = logs.Count;
+                _lastRowHeight = size;
             }
 
             DebugGui.HandleDragScroll(area, GetInstanceID() ^ 0x2, ref _listScroll, false, true);
@@ -562,7 +617,7 @@ namespace HuliacDev.Debugging
             if (_viewer.ShowTime) right = DrawColumn(right, row, entry.Sample.TimeText, _columnText);
 
             Rect text = new Rect(row.x + mark, row.y, Mathf.Max(0f, right - row.x - mark), row.height);
-            GUI.Label(text, entry.Condition, _rowText);
+            GUI.Label(text, entry.Condition, row.height > size ? _wrapRowText : _rowText);
         }
 
         /// <summary>줄 오른쪽 끝부터 왼쪽으로 칸을 하나 그리고, 남은 오른쪽 끝을 돌려줌.</summary>
@@ -592,7 +647,7 @@ namespace HuliacDev.Debugging
             {
                 if (!ReferenceEquals(logs[i], _selected)) continue;
 
-                _listScroll.y = i * _skin.Size;
+                _listScroll.y = i * _rowHeight;
                 _stickToBottom = false;
                 return;
             }
@@ -632,7 +687,7 @@ namespace HuliacDev.Debugging
 
         /// <summary>
         /// 로그마다 남긴 샘플을 왼쪽에서 오른쪽으로 그림. 초록 점은 FPS, 파란 점은 메모리, 아래 막대는 그 로그의 종류 색.
-        /// 보이는 구간의 최솟값·최댓값으로 높이를 맞추고, 누르면 그 샘플의 로그를 고름.
+        /// 높이는 보관 중인 전체 로그의 최솟값·최댓값에 맞춰 가로로 넘겨도 위아래가 바뀌지 않고, 누르면 그 샘플의 로그를 고름.
         /// </summary>
         private void DrawGraph(Rect area)
         {
@@ -649,80 +704,123 @@ namespace HuliacDev.Debugging
             _graphScroll = GUI.BeginScrollView(area, _graphScroll, new Rect(0f, 0f, Mathf.Max(contentWidth, area.width), area.height - barHeight), false, false);
             GUI.EndScrollView();
 
-            int first = Mathf.Clamp(Mathf.FloorToInt(_graphScroll.x / GraphColumnWidth), 0, samples.Count);
-            int last = Mathf.Min(samples.Count, first + Mathf.CeilToInt(area.width / GraphColumnWidth) + 1);
-            float minFps = float.MaxValue, maxFps = 0f, minMemory = float.MaxValue, maxMemory = 0f;
-            bool anyFps = false;
-            for (int i = first; i < last; i++)
+            if (store.Version != _legendVersion)
             {
-                LogSample sample = samples[i];
-                // 앱을 켠 직후 FPS를 재기 전의 로그는 FPS가 없으므로 최소·최대에 넣지 않음(넣으면 Min FPS가 늘 0이 됨).
-                if (sample.HasFps)
-                {
-                    minFps = Mathf.Min(minFps, sample.Fps);
-                    maxFps = Mathf.Max(maxFps, sample.Fps);
-                    anyFps = true;
-                }
-
-                minMemory = Mathf.Min(minMemory, sample.MemoryMb);
-                maxMemory = Mathf.Max(maxMemory, sample.MemoryMb);
+                _legendVersion = store.Version;
+                bool anyFps = store.HasFps;
+                bool anySample = samples.Count > 0;
+                _graphMaxFpsText = anyFps ? "Max FPS " + store.MaxFps.ToString("0.0") : "Max FPS -";
+                _graphMinFpsText = anyFps ? "Min FPS " + store.MinFps.ToString("0.0") : "Min FPS -";
+                _graphMaxMemoryText = "Memory " + (anySample ? store.MaxMemoryMb : 0f).ToString("0.000") + " MB";
+                _graphMinMemoryText = "Memory " + (anySample ? store.MinMemoryMb : 0f).ToString("0.000") + " MB";
+                _graphAvgFpsText = anyFps ? "Avg FPS " + store.AvgFps.ToString("0.0") : "Avg FPS -";
+                _graphAvgMemoryText = "Memory " + store.AvgMemoryMb.ToString("0.000") + " MB";
             }
 
-            if (first >= last)
+            int scroll = Mathf.RoundToInt(_graphScroll.x);
+            Rect image = new Rect(area.x, plot.y, area.width, plot.height + GraphPointSize);
+            if (Event.current.type == EventType.Repaint)
             {
-                minMemory = 0f;
-            }
-
-            if (!anyFps)
-            {
-                minFps = 0f;
-            }
-
-            if (first != _graphFirst || samples.Count != _graphSampleCount)
-            {
-                _graphFirst = first;
-                _graphSampleCount = samples.Count;
-                _graphMaxFpsText = anyFps ? "Max FPS " + maxFps.ToString("0.0") : "Max FPS -";
-                _graphMaxMemoryText = "Memory " + maxMemory.ToString("0.000") + " MB";
-                _graphMinFpsText = anyFps ? "Min FPS " + minFps.ToString("0.0") : "Min FPS -";
-                _graphMinMemoryText = "Memory " + minMemory.ToString("0.000") + " MB";
-            }
-
-            float x0 = area.x - (_graphScroll.x - first * GraphColumnWidth);
-            for (int i = first; i < last; i++)
-            {
-                LogSample sample = samples[i];
-                float x = x0 + (i - first) * GraphColumnWidth;
-                if (i < store.All.Count)
-                {
-                    _skin.Fill(new Rect(x, plot.yMax, GraphColumnWidth - 1f, GraphPointSize), KindColor(store.All[i].Kind));
-                }
-
-                if (i == _selectedSample) _skin.Fill(new Rect(x, plot.y, GraphColumnWidth, plot.height), DebugGui.Selected);
-                if (sample.HasFps) _skin.Fill(PointRect(x, plot, sample.Fps, minFps, maxFps), DebugGui.FpsColor);
-                _skin.Fill(PointRect(x, plot, sample.MemoryMb, minMemory, maxMemory), DebugGui.MemoryColor);
+                UpdateGraphTexture(Mathf.RoundToInt(image.width), Mathf.RoundToInt(image.height), plot.height, scroll);
+                GUI.DrawTexture(image, _graphTexture);
             }
 
             DrawGraphLegend(area.x, area.y, _graphMaxFpsText, _graphMaxMemoryText);
-            DrawGraphLegend(area.x, plot.yMax + GraphPointSize, _graphMinFpsText, _graphMinMemoryText);
+            float minLegendRight = DrawGraphLegend(area.x, plot.yMax + GraphPointSize, _graphMinFpsText, _graphMinMemoryText);
+            DrawGraphLegend(minLegendRight + _skin.Size * 2f, plot.yMax + GraphPointSize, _graphAvgFpsText, _graphAvgMemoryText);
 
             Event e = Event.current;
             if (e.type == EventType.MouseUp && e.button == 0 && plot.Contains(e.mousePosition) && !DebugGui.WasDragged)
             {
-                int index = first + Mathf.FloorToInt((e.mousePosition.x - x0) / GraphColumnWidth);
+                int index = Mathf.FloorToInt((e.mousePosition.x - area.x + scroll) / GraphColumnWidth);
                 if (index >= 0 && index < samples.Count && index < store.All.Count)
                 {
-                    Select(store.All[index]);
+                    // 위 목록에서 그 로그(묶어 보기면 그 묶음)를 골라 보이게 스크롤하고, 그래프 강조는 누른 칸에 둠.
+                    LogEntry entry = store.All[index];
+                    LogEntry shown = store.Collapse ? store.FindGroup(entry) ?? entry : entry;
+                    Select(shown);
+                    _selectedSample = index;
+                    ScrollToSelected();
                     e.Use();
                 }
             }
         }
 
-        private static Rect PointRect(float x, Rect plot, float value, float min, float max)
+        /// <summary>로그·스크롤·고른 로그·크기 중 하나가 바뀌었을 때만 그래프 텍스처를 다시 그림.</summary>
+        private void UpdateGraphTexture(int width, int height, float plotHeight, int scroll)
+        {
+            width = Mathf.Max(1, width);
+            height = Mathf.Max(1, height);
+            LogStore store = _viewer.Store;
+            bool resized = !_graphTexture || _graphTexture.width != width || _graphTexture.height != height;
+            if (!resized && scroll == _graphScrollPx && _selectedSample == _graphSelected)
+            {
+                // 새 로그만 들어온 경우는 매 프레임 로그가 와도 텍스처를 0.1초에 한 번까지만 다시 올림.
+                if (store.Version == _graphVersion) return;
+                if (Time.realtimeSinceStartup - _graphRedrawTime < GraphRedrawInterval) return;
+            }
+
+            if (resized)
+            {
+                if (_graphTexture) Destroy(_graphTexture);
+                _graphTexture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+                {
+                    filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                _graphPixels = new Color32[width * height];
+            }
+
+            _graphVersion = store.Version;
+            _graphRedrawTime = Time.realtimeSinceStartup;
+            _graphScrollPx = scroll;
+            _graphSelected = _selectedSample;
+            System.Array.Clear(_graphPixels, 0, _graphPixels.Length);
+
+            System.Collections.Generic.IReadOnlyList<LogSample> samples = store.Samples;
+            int column = (int)GraphColumnWidth;
+            int point = (int)GraphPointSize;
+            int plot = Mathf.Clamp(Mathf.RoundToInt(plotHeight), 0, height);
+            int first = Mathf.Clamp(scroll / column, 0, samples.Count);
+            int last = Mathf.Min(samples.Count, first + width / column + 2);
+            float minFps = store.MinFps, maxFps = store.MaxFps, minMemory = store.MinMemoryMb, maxMemory = store.MaxMemoryMb;
+            Color32 fpsColor = DebugGui.FpsColor;
+            Color32 memoryColor = DebugGui.MemoryColor;
+            Color32 selectedColor = DebugGui.Selected;
+            for (int i = first; i < last; i++)
+            {
+                int x = i * column - scroll;
+                LogSample sample = samples[i];
+                if (i == _selectedSample) FillPixels(x, 0, column, plot, selectedColor, width, height);
+                if (i < store.All.Count) FillPixels(x, plot, column - 1, point, KindColor(store.All[i].Kind), width, height);
+                if (sample.HasFps) FillPixels(x, PointY(sample.Fps, minFps, maxFps, plot, point), column, point, fpsColor, width, height);
+                FillPixels(x, PointY(sample.MemoryMb, minMemory, maxMemory, plot, point), column, point, memoryColor, width, height);
+            }
+
+            _graphTexture.SetPixels32(_graphPixels);
+            _graphTexture.Apply(false);
+        }
+
+        /// <summary>값을 그래프 위쪽부터 잰 픽셀 높이로 바꿈(위가 최댓값).</summary>
+        private static int PointY(float value, float min, float max, int plot, int point)
         {
             float t = max - min > 0.0001f ? (value - min) / (max - min) : 0.5f;
-            float y = plot.yMax - t * (plot.height - GraphPointSize) - GraphPointSize;
-            return new Rect(x, y, GraphColumnWidth, GraphPointSize);
+            return Mathf.RoundToInt((1f - t) * (plot - point));
+        }
+
+        /// <summary>위쪽 기준 좌표의 사각형을 픽셀 배열에 칠함. 텍스처는 아래쪽이 0행이라 뒤집어 넣음.</summary>
+        private void FillPixels(int x, int top, int width, int height, Color32 color, int texWidth, int texHeight)
+        {
+            int xMin = Mathf.Max(0, x);
+            int xMax = Mathf.Min(texWidth, x + width);
+            int yMin = Mathf.Max(0, top);
+            int yMax = Mathf.Min(texHeight, top + height);
+            for (int y = yMin; y < yMax; y++)
+            {
+                int row = (texHeight - 1 - y) * texWidth;
+                for (int px = xMin; px < xMax; px++) _graphPixels[row + px] = color;
+            }
         }
 
         // ---------- 아래 줄 ----------
