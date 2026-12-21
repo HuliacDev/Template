@@ -49,10 +49,10 @@ namespace HuliacDev.Debugging
         private string _sceneName = string.Empty;
         private string _startedAt = string.Empty;
         private string _buildInfo = string.Empty;
-        private string _fpsText = "0.000";
+        private string _fpsText = "-";
         private string _memoryText = "0.0";
         private string _timeText = "0.0";
-        private float _fps;
+        private float _fps = LogSample.NoFps;
         private float _gcMemoryMb;
         private float _fpsWindowStart;
         private float _size = DefaultSize;
@@ -236,7 +236,7 @@ namespace HuliacDev.Debugging
 
         private void RefreshStatusTexts()
         {
-            _fpsText = _fps.ToString("0.000");
+            _fpsText = _fps >= 0f ? _fps.ToString("0.000") : "-";
             _memoryText = _gcMemoryMb.ToString("0.0");
             _timeText = Time.realtimeSinceStartup.ToString("0.0");
         }

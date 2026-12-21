@@ -217,6 +217,20 @@ namespace HuliacDev.Debugging
                 e.Use();
             }
 
+            // 어느 글자 칸에도 적는 중이 아니면 Ctrl+C(macOS는 Cmd+C)로 고른 로그를 Copy 버튼처럼 복사함.
+            // 고른 로그가 없으면 클립보드를 덮어쓰지 않음. IsEditingText는 SetEditing 전이라 다른 창(런타임 인스펙터)의 입력 칸만 반영함.
+            // 에디터 Game 뷰는 Ctrl+C를 Copy 명령(ValidateCommand·ExecuteCommand)으로 보내기도 해 둘 다 받음.
+            if (!editing && !_showInfo && _selected != null && !DebugGui.IsEditingText)
+            {
+                bool copyKey = e.type == EventType.KeyDown && e.keyCode == KeyCode.C && (e.control || e.command);
+                bool copyCommand = (e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand) && e.commandName == "Copy";
+                if (copyKey || copyCommand)
+                {
+                    if (e.type != EventType.ValidateCommand) CopySelected();
+                    e.Use();
+                }
+            }
+
             DebugGui.SetEditing(EditingBit, editing);
         }
 
@@ -638,27 +652,39 @@ namespace HuliacDev.Debugging
             int first = Mathf.Clamp(Mathf.FloorToInt(_graphScroll.x / GraphColumnWidth), 0, samples.Count);
             int last = Mathf.Min(samples.Count, first + Mathf.CeilToInt(area.width / GraphColumnWidth) + 1);
             float minFps = float.MaxValue, maxFps = 0f, minMemory = float.MaxValue, maxMemory = 0f;
+            bool anyFps = false;
             for (int i = first; i < last; i++)
             {
                 LogSample sample = samples[i];
-                minFps = Mathf.Min(minFps, sample.Fps);
-                maxFps = Mathf.Max(maxFps, sample.Fps);
+                // 앱을 켠 직후 FPS를 재기 전의 로그는 FPS가 없으므로 최소·최대에 넣지 않음(넣으면 Min FPS가 늘 0이 됨).
+                if (sample.HasFps)
+                {
+                    minFps = Mathf.Min(minFps, sample.Fps);
+                    maxFps = Mathf.Max(maxFps, sample.Fps);
+                    anyFps = true;
+                }
+
                 minMemory = Mathf.Min(minMemory, sample.MemoryMb);
                 maxMemory = Mathf.Max(maxMemory, sample.MemoryMb);
             }
 
             if (first >= last)
             {
-                minFps = minMemory = 0f;
+                minMemory = 0f;
+            }
+
+            if (!anyFps)
+            {
+                minFps = 0f;
             }
 
             if (first != _graphFirst || samples.Count != _graphSampleCount)
             {
                 _graphFirst = first;
                 _graphSampleCount = samples.Count;
-                _graphMaxFpsText = "Max FPS " + maxFps.ToString("0.0");
+                _graphMaxFpsText = anyFps ? "Max FPS " + maxFps.ToString("0.0") : "Max FPS -";
                 _graphMaxMemoryText = "Memory " + maxMemory.ToString("0.000") + " MB";
-                _graphMinFpsText = "Min FPS " + minFps.ToString("0.0");
+                _graphMinFpsText = anyFps ? "Min FPS " + minFps.ToString("0.0") : "Min FPS -";
                 _graphMinMemoryText = "Memory " + minMemory.ToString("0.000") + " MB";
             }
 
@@ -673,7 +699,7 @@ namespace HuliacDev.Debugging
                 }
 
                 if (i == _selectedSample) _skin.Fill(new Rect(x, plot.y, GraphColumnWidth, plot.height), DebugGui.Selected);
-                _skin.Fill(PointRect(x, plot, sample.Fps, minFps, maxFps), DebugGui.FpsColor);
+                if (sample.HasFps) _skin.Fill(PointRect(x, plot, sample.Fps, minFps, maxFps), DebugGui.FpsColor);
                 _skin.Fill(PointRect(x, plot, sample.MemoryMb, minMemory, maxMemory), DebugGui.MemoryColor);
             }
 

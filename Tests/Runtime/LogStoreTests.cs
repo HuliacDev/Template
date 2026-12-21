@@ -153,5 +153,18 @@ namespace HuliacDev.Tests
             Assert.AreEqual(0, store.GetCount(LogKind.Error));
             Assert.AreEqual(0f, store.UsedMb, 0.0001f);
         }
+
+        /// <summary>FPS를 처음 재기 전의 샘플은 FPS 없음으로 표시돼야 함(그래프 Min FPS가 0으로 잡히지 않게).</summary>
+        [Test]
+        public void FPS를_재기_전_샘플은_FPS_없음으로_표시한다()
+        {
+            LogSample before = new LogSample(0.1f, "Scene", 10f, LogSample.NoFps);
+            LogSample after = new LogSample(1f, "Scene", 10f, 59.5f);
+
+            Assert.IsFalse(before.HasFps, "재기 전 샘플에 FPS가 있다고 봄");
+            Assert.AreEqual("-", before.FpsText);
+            Assert.IsTrue(after.HasFps, "잰 뒤 샘플에 FPS가 없다고 봄");
+            Assert.AreEqual(59.5f.ToString("0.000"), after.FpsText);
+        }
     }
 }

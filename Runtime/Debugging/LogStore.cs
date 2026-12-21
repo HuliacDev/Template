@@ -18,6 +18,9 @@ namespace HuliacDev.Debugging
     /// </summary>
     public sealed class LogSample
     {
+        /// <summary>앱을 켠 직후 FPS를 처음 재기 전(약 0.25초)이라 FPS가 없다는 값. 그래프의 최소·최대에서 빠짐.</summary>
+        public const float NoFps = -1f;
+
         public readonly string SceneName;
         public readonly string TimeText;
         public readonly string MemoryText;
@@ -31,11 +34,14 @@ namespace HuliacDev.Debugging
             SceneName = sceneName ?? string.Empty;
             TimeText = time.ToString("0.000");
             MemoryText = memoryMb.ToString("0.000");
-            FpsText = fps.ToString("0.000");
+            FpsText = fps >= 0f ? fps.ToString("0.000") : "-";
             Time = time;
             MemoryMb = memoryMb;
             Fps = fps;
         }
+
+        /// <summary>FPS를 잰 뒤에 들어온 로그인지.</summary>
+        public bool HasFps => Fps >= 0f;
 
         /// <summary>샘플 하나가 차지하는 대략의 메모리(바이트). 로그 용량 상한 계산에 씀.</summary>
         internal int EstimatedBytes =>
