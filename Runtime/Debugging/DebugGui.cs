@@ -12,9 +12,11 @@ namespace HuliacDev.Debugging
         /// <summary>끌기로 보고 클릭을 무시하기 시작하는 이동 거리(픽셀).</summary>
         private const float DragThreshold = 8f;
 
-        public static readonly Color Background = new Color(0.11f, 0.11f, 0.12f, 0.96f);
-        public static readonly Color RowEven = new Color(0.15f, 0.15f, 0.16f, 1f);
-        public static readonly Color RowOdd = new Color(0.19f, 0.19f, 0.2f, 1f);
+        // 로그 뷰어 배경과 줄은 예전 Reporter 이미지(even_log·odd_log)와 같은 알파(163/255 ≈ 0.64)로 뒤 화면이 비치게 함.
+        // 줄은 배경 위에 겹쳐 그려지므로 줄이 있는 자리는 합쳐 약 0.87이 됨. 짝수·홀수 줄은 밝기 차이를 예전처럼 약 0.07로 둠.
+        public static readonly Color Background = new Color(0.11f, 0.11f, 0.12f, 0.64f);
+        public static readonly Color RowEven = new Color(0.15f, 0.15f, 0.16f, 0.64f);
+        public static readonly Color RowOdd = new Color(0.22f, 0.22f, 0.23f, 0.64f);
         public static readonly Color Bar = new Color(0.23f, 0.23f, 0.25f, 1f);
         public static readonly Color Active = new Color(0.22f, 0.42f, 0.7f, 1f);
         public static readonly Color Selected = new Color(0.17f, 0.36f, 0.62f, 1f);
