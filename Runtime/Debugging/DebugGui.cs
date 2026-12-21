@@ -192,6 +192,17 @@ namespace HuliacDev.Debugging
         }
 
         /// <summary>
+        /// GUI 좌표의 사각형을 화면 좌표로 바꿈. GUIToScreenPoint는 GUI.matrix 배율까지 적용하므로 크기를 그대로 두면 안 되고
+        /// 두 모서리를 모두 바꿔야 함(배율이 1이 아닌 해상도에서 클릭 영역이 어긋남).
+        /// </summary>
+        public static Rect GUIToScreenRect(Rect rect)
+        {
+            Vector2 min = GUIUtility.GUIToScreenPoint(rect.min);
+            Vector2 max = GUIUtility.GUIToScreenPoint(rect.max);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+
+        /// <summary>
         /// 영역 안에서 누른 채 끌면 offset을 움직임(터치 화면용). 휠 스크롤은 GUI 스크롤 뷰가 맡음.
         /// 스크롤하는 방향의 스크롤바 자리(현재 스킨의 스크롤바 굵기)에서 누른 것은 스크롤바가 맡도록 건너뜀.
         /// 스크롤바를 그리지 않는 영역은 hasScrollbar를 false로 주어 영역 전체에서 끌게 함.

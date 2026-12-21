@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 17:00] Claude → 서브에이전트 · 런타임 인스펙터 하이어라키 이름 클릭이 빌드에서 안 되던 것 (fix/inspector-click-scale)
+- 요청: Player 빌드에서 하이어라키 이름 클릭이 안 되고 화살표만 눌림, Editor에서는 됨(다른 세션이 사용자 말과 원인 추정을 전달).
+- 변경: `DebugGui.GUIToScreenRect`(두 모서리를 `GUIToScreenPoint` 로 바꿈) 추가, `HierarchyView._listScreenRect`·`LogViewerGUI._searchRect` 에 사용.
+- Claude 확인: Runtime에서 `GUIToScreenPoint` 를 쓰는 곳은 이 두 곳뿐. 검증 프로젝트를 batchmode Windows Player로 빌드해 컴파일 확인. 실제 빌드에서 클릭은 하지 못함.
+- 서브에이전트 (unity-reviewer):
+  - 원인 분석·수정·좌표계 일치(스크롤 뷰 밖 계산, 안 비교) → 통과
+  - 같은 원인의 다른 곳(팝업, 리사이즈, 끌어 넣기, 끌어 스크롤) → 통과(없음)
+- 남은 것: 끌어 스크롤 기준 거리가 GUI 단위라 배율이 크면 화면에서 더 길어짐(클릭 문제는 아님, 기록만). 큰 해상도 빌드에서 이름 클릭은 다른 세션이 프로젝트에 반영한 뒤 확인.
+
 ### [2026-12-21 16:30] Claude · DebugGui Player 빌드 실패 수정, 그래프 칸 폭 12px (fix/debuggui-player-build)
 - 요청: 다른 프로젝트에서 Windows 빌드가 `DebugGui.cs` 의 `GUIStyleState.scaledBackgrounds`(Editor 전용 API) 때문에 CS1061로 실패(다른 세션이 전달). 사용자가 그래프 칸 폭 12px도 함께 요청.
 - 변경: `scaledBackgrounds` 다섯 줄을 `#if UNITY_EDITOR` 로 감쌈. `GraphColumnWidth` 8 → 12.

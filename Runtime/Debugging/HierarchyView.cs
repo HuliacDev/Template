@@ -258,7 +258,7 @@ namespace HuliacDev.Debugging
                 }
             }
 
-            _listScreenRect = new Rect(GUIUtility.GUIToScreenPoint(area.position), area.size);
+            _listScreenRect = DebugGui.GUIToScreenRect(area);
             DebugGui.HandleDragScroll(area, _panel.GetInstanceID() ^ 0x11, ref _scroll, false, true);
             _scroll = GUI.BeginScrollView(area, _scroll, new Rect(0f, 0f, width, contentHeight), false, false);
             int first = Mathf.Max(0, Mathf.FloorToInt(_scroll.y / size));
