@@ -4,6 +4,14 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 11:05] Claude → Antigravity + 서브에이전트 · 템플릿 매니저·서비스 override 가능하게 (feat/overridable-managers, feat/own-debug-tools 위)
+- 요청: 템플릿의 메서드를 프로젝트에서 override할 수 있게(범위: 템플릿 매니저 전반).
+- 변경: 매니저·서비스 19개의 sealed를 풀고 인스턴스 메서드 300곳을 public virtual / protected virtual로(스크립트로 기계적 변환). private 중첩 형식·백엔드를 주고받는 21곳은 private 유지(CS0050·CS0051). 인터페이스 명시 구현 6곳을 public virtual로. USAGE "템플릿 매니저·서비스 확장" 절.
+- Claude 확인: Template_Dev 컴파일 에러 0. 테스트는 돌리지 못함.
+- agy (gemini-4-neon-high): 생성자에서 virtual 호출 없음 → 통과. 바뀐 줄이 메서드 선언뿐인지 → 통과. 파생 클래스가 base를 빠뜨리면 구독 해제·중복 인스턴스 처리가 빠진다는 설계 주의 → 문서에 base 호출 안내를 더함
+- 서브에이전트 (unity-reviewer): 호환성·VContainer 주입 → 통과. 지적: 인터페이스 명시 구현은 override 불가, NetworkStatusService·AppSettingsProvider 교체 등록 방법이 문서와 다름, OptionsPanel은 바꿔 끼울 길이 없음 → 진입점 virtual로, 문서 등록 예시 고침, OptionsPanel은 문서 목록에서 뺌. 고친 뒤 재확인은 하지 않음
+- 남은 것: PlayMode 테스트, IL2CPP 빌드에서 generic virtual 메서드(UIManager) 확인, OptionsPanel 교체 지점(SystemCanvas)이 필요하면 따로.
+
 ### [2026-12-21 10:50] Claude → Antigravity + 서브에이전트 · 디버그 도구 2차(에디터식 인스펙터·창 크기·입력 로그) (feat/own-debug-tools)
 - 요청: 로그 뷰어 도구 모음을 아이콘 위·글자 아래로, 정보 화면 정렬과 빌드 정보, 인스펙터 창 크기를 끌어 바꾸기, 에디터 인스펙터처럼 보이기, 글자 크기 슬라이더, 입력 로그에 키·클릭이 무엇을 바꿨는지 남기기.
 - 변경: `DebugGuiSkin` 에디터 테마(테두리 입력 칸·체크박스·삼각형·탭), `RuntimeInspectorPanel` 가장자리·탭 끌기와 `Aa` 슬라이더·PlayerPrefs·`[RuntimeInspector]` 로그, `InspectorView` 머리·컴포넌트 머리·고르는 칸, `InputLogger` 의 `(action: …)`·`(UI: …)`, `GameManagerBase` 의 D·I 결과 로그, `Editor/BuildInfoWriter`.

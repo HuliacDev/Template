@@ -92,7 +92,7 @@ namespace HuliacDev.UI
         /// ZLogger 및 설정 제공자 할당.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<SoundManager> logger, AppSettingsProvider settingsProvider)
+        public virtual void Construct(ILogger<SoundManager> logger, AppSettingsProvider settingsProvider)
         {
             _logger = logger;
             _settingsProvider = settingsProvider;
@@ -102,7 +102,7 @@ namespace HuliacDev.UI
         /// 씬 전환 시 사운드 끊김을 방지하고 오디오 소스를 구성함.
         /// 중복 생성 시 기존 인스턴스를 유지하고 새로 생성된 객체를 파괴함.
         /// </summary>
-        private void Awake()
+        protected virtual void Awake()
         {
             if (SingletonGuard<SoundManager>.CheckDuplicate(this, out _isOriginal))
             {
@@ -115,7 +115,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 설정을 로드함. 의존성 주입은 Awake 이후에 완료되므로 Start에서 호출함.
         /// </summary>
-        private void Start()
+        protected virtual void Start()
         {
             if (!_isOriginal) return;
             // 주입 없이 컴포넌트만 붙인 경우 원인을 알기 어려운 NullReferenceException이 발생하므로
@@ -140,7 +140,7 @@ namespace HuliacDev.UI
         /// BGM 반복 재생 소스와 BGM·SFX·Video 카테고리의 효과음 소스를 자식 오브젝트에 만듦. 출력 장치를 카테고리마다 다르게 보내려면
         /// 필터(AudioOutputRouter)가 소스 하나에만 걸려야 하므로 소스마다 오브젝트를 나눔. 다른 카테고리는 설정을 읽은 뒤 만듦.
         /// </summary>
-        private void InitSources()
+        protected virtual void InitSources()
         {
             _bgmSource = CreateSource(BgmLoopObjectName, true);
             _bgmOutput = GetOrCreateOutput(SoundCategorySetting.Bgm);
@@ -151,7 +151,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 이름이 name인 자식 오브젝트에 AudioSource를 만듦.
         /// </summary>
-        private AudioSource CreateSource(string objectName, bool loop)
+        protected virtual AudioSource CreateSource(string objectName, bool loop)
         {
             GameObject child = new GameObject(objectName);
             child.transform.SetParent(transform, false);
@@ -179,7 +179,7 @@ namespace HuliacDev.UI
         /// JSON 설정 파일에서 사운드 데이터를 비동기로 읽어와 딕셔너리에 캐싱함.
         /// Android 등 URL 기반 플랫폼 지원을 위해 비동기로 동작함.
         /// </summary>
-        private async UniTaskVoid LoadSoundSettingsAsync(CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid LoadSoundSettingsAsync(CancellationToken cancellationToken)
         {
             try
             {
@@ -274,7 +274,7 @@ namespace HuliacDev.UI
         /// 둘 다 없을 때 ID가 있으면 그 장치가 연결될 때까지 기다리도록 그 ID를 쓰고, 이름만 있으면 기본 장치로 내도록 false를 돌려줌.
         /// 장치를 고를 수 없는 환경(Windows가 아니거나 DLL을 쓸 수 없음)도 기본 장치로 냄.
         /// </summary>
-        private bool TryResolveDevice(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices, out string deviceId, out string deviceName)
+        protected virtual bool TryResolveDevice(SoundCategorySetting category, IReadOnlyList<AudioOutputDevice> devices, out string deviceId, out string deviceName)
         {
             deviceId = null;
             deviceName = null;
@@ -314,7 +314,7 @@ namespace HuliacDev.UI
         /// AudioSource 소리를 deviceId 장치로 보내는 필터를 붙임. 출력을 만들지 못하면 경고한 뒤 기본 장치로 내며 false를 돌려줌
         /// (실패한 필터는 소리를 그대로 통과시키므로 떼지 않고 다음에 다시 씀).
         /// </summary>
-        private bool RouteSource(AudioSource source, string deviceId)
+        protected virtual bool RouteSource(AudioSource source, string deviceId)
         {
             if (!source.TryGetComponent(out AudioOutputRouter router))
             {
@@ -332,7 +332,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 마스터 볼륨을 설정함 (0.0 ~ 1.0).
         /// </summary>
-        public void SetMasterVolume(float volume)
+        public virtual void SetMasterVolume(float volume)
         {
             _masterVolume = Mathf.Clamp01(volume);
             UpdateAudioSourceVolumes();
@@ -342,7 +342,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// BGM 볼륨을 설정함 (0.0 ~ 1.0).
         /// </summary>
-        public void SetBGMVolume(float volume)
+        public virtual void SetBGMVolume(float volume)
         {
             _bgmVolume = Mathf.Clamp01(volume);
             UpdateAudioSourceVolumes();
@@ -351,7 +351,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// SFX 볼륨을 설정함 (0.0 ~ 1.0).
         /// </summary>
-        public void SetSFXVolume(float volume)
+        public virtual void SetSFXVolume(float volume)
         {
             _sfxVolume = Mathf.Clamp01(volume);
         }
@@ -359,7 +359,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 음소거 여부를 설정함.
         /// </summary>
-        public void SetMute(bool mute)
+        public virtual void SetMute(bool mute)
         {
             _isMuted = mute;
             UpdateAudioSourceVolumes();
@@ -369,7 +369,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 음소거 상태를 토글함.
         /// </summary>
-        public void ToggleMute()
+        public virtual void ToggleMute()
         {
             SetMute(!_isMuted);
         }
@@ -377,7 +377,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 마스터/BGM 볼륨을 BGM 소스에, 음소거 설정을 모든 소스에 반영함. 효과음 볼륨은 재생 시점(PlayOneShot)에 적용됨.
         /// </summary>
-        private void UpdateAudioSourceVolumes()
+        protected virtual void UpdateAudioSourceVolumes()
         {
             if (_bgmSource)
             {
@@ -427,7 +427,7 @@ namespace HuliacDev.UI
         /// gain은 카테고리 volume × masterVolume(Settings.json) × SetMasterVolume이고 음소거면 0. deviceId는 고른 장치의 ID이며 Windows 기본 장치면 null.
         /// 없는 카테고리면 이름마다 한 번 경고를 남기고 Video 카테고리를 씀. 설정을 읽기 전에는 카테고리 볼륨 1·기본 장치이고, 읽은 뒤 OutputChanged로 알림.
         /// </summary>
-        public void GetCategoryOutput(string category, out float gain, out string deviceId)
+        public virtual void GetCategoryOutput(string category, out float gain, out string deviceId)
         {
             SoundOutput output = _videoOutput;
             if (!string.IsNullOrEmpty(category) && !_outputs.TryGetValue(category, out output))
@@ -466,7 +466,7 @@ namespace HuliacDev.UI
         /// 지정된 키의 배경음을 비동기로 재생함.
         /// 진행 중인 페이드 효과가 있다면 강제 취소하여 오작동을 방지함.
         /// </summary>
-        public void PlayBGM(string key)
+        public virtual void PlayBGM(string key)
         {
             if (!TryGetSoundSetting(key, nameof(PlayBGM), out SoundSetting setting)) return;
 
@@ -478,7 +478,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 지정된 키의 효과음을 비동기로 재생함. sounds[].category의 카테고리(정하지 않았으면 SFX) 볼륨과 출력 장치로 틂.
         /// </summary>
-        public void PlaySFX(string key)
+        public virtual void PlaySFX(string key)
         {
             if (!TryGetSoundSetting(key, nameof(PlaySFX), out SoundSetting setting)) return;
 
@@ -490,7 +490,7 @@ namespace HuliacDev.UI
         /// 설정 로드 전에 호출되면 로드가 끝날 때까지 기다리며, 클립이 캐시에 있으면 true, 없는 키이거나 읽기에 실패하면 false를 반환함.
         /// 오브젝트가 꺼져 있어 설정 로드가 시작되지 않으면 토큰이 취소될 때까지 기다리므로 호출하는 쪽의 파괴 토큰을 넘김.
         /// </summary>
-        public async UniTask<bool> PreloadAsync(string key, CancellationToken cancellationToken = default)
+        public virtual async UniTask<bool> PreloadAsync(string key, CancellationToken cancellationToken = default)
         {
             // 캐시에 있으면 기다림 없이 끝나므로, 어느 경로로 끝나든 취소가 먼저 전달되게 시작할 때 확인함.
             cancellationToken.ThrowIfCancellationRequested();
@@ -525,7 +525,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 키에 해당하는 사운드 설정을 찾고, 없으면 설정 미로드와 미등록 키를 구분해 경고를 남김.
         /// </summary>
-        private bool TryGetSoundSetting(string key, string caller, out SoundSetting setting)
+        protected virtual bool TryGetSoundSetting(string key, string caller, out SoundSetting setting)
         {
             if (!string.IsNullOrEmpty(key) && _soundSettings.TryGetValue(key, out setting))
             {
@@ -552,7 +552,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 재생 중인 배경음을 즉시 정지하고 진행 중인 연출을 취소함.
         /// </summary>
-        public void StopBGM()
+        public virtual void StopBGM()
         {
             _currentBGMKey = null;
             CancelFadeRoutine();
@@ -562,7 +562,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 재생 중인 효과음을 모든 카테고리에서 즉시 정지함.
         /// </summary>
-        public void StopSFX()
+        public virtual void StopSFX()
         {
             // 클립 로드를 기다리던 요청도 무효로 만듦. 그대로 두면 정지한 뒤에 로드가 끝난 효과음이 재생됨.
             _sfxStopCount++;
@@ -576,7 +576,7 @@ namespace HuliacDev.UI
         /// 배경음을 지정된 시간에 걸쳐 서서히 줄인 후 정지함.
         /// 이전 페이드 토큰을 파기하고 새로운 비동기 사이클을 시작함.
         /// </summary>
-        public void FadeOutBGM(float duration)
+        public virtual void FadeOutBGM(float duration)
         {
             // 재생 중이 아니어도 키는 먼저 지움. 첫 로드가 진행 중일 때 호출되면 재생 중인 BGM이 없어
             // 아래 가드에서 반환되는데, 키가 남아 있으면 로드 완료 후 LoadAndPlayAsync가 재생해 버림.
@@ -602,7 +602,7 @@ namespace HuliacDev.UI
         /// UIManager.ClearSpriteCache()도 동일한 이유로 같은 방식을 따름.
         /// </para>
         /// </summary>
-        public void ClearCache()
+        public virtual void ClearCache()
         {
             foreach (AudioClip clip in _clipCache.Values)
             {
@@ -622,7 +622,7 @@ namespace HuliacDev.UI
         /// Cancel()은 트윈 Kill을 거쳐 FadeOutAsync의 finally까지 동기로 실행하므로, 필드를 먼저 비워 그 finally가
         /// 같은 CTS를 해제하지 않게 하고 여기서 한 번만 해제함(순서를 바꾸면 필드가 null이 된 뒤 Dispose를 불러 예외가 남).
         /// </summary>
-        private void CancelFadeRoutine()
+        protected virtual void CancelFadeRoutine()
         {
             CancellationTokenSource cts = _bgmFadeCts;
             if (cts == null) return;
@@ -635,7 +635,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// DOTween 트윈으로 볼륨을 줄이는 페이드아웃 핵심 로직.
         /// </summary>
-        private async UniTaskVoid FadeOutAsync(float duration, CancellationTokenSource cts)
+        protected virtual async UniTaskVoid FadeOutAsync(float duration, CancellationTokenSource cts)
         {
             if (duration <= 0f) duration = 0.01f;
 
@@ -726,7 +726,7 @@ namespace HuliacDev.UI
         /// StreamingAssets에서 오디오 클립을 비동기로 다운로드하고 캐시에 저장함.
         /// 메인 스레드에서 여러 호출이 동일한 파일을 동시에 요청하면 진행 중인 로드를 공유해 중복 로드를 방지함.
         /// </summary>
-        private async UniTask<AudioClip> DownloadAndCacheClipAsync(SoundSetting setting,
+        protected virtual async UniTask<AudioClip> DownloadAndCacheClipAsync(SoundSetting setting,
             CancellationToken cancellationToken)
         {
             // 이미 동일한 파일의 다운로드가 진행 중이라면, 새로운 I/O를 발생시키지 않고 기존 작업의 완료를 함께 대기함.
@@ -754,7 +754,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 실제 UnityWebRequest를 통한 파일 I/O 및 오디오 클립 추출을 수행함.
         /// </summary>
-        private async UniTask<AudioClip> ExecuteDownloadAsync(SoundSetting setting, CancellationToken cancellationToken)
+        protected virtual async UniTask<AudioClip> ExecuteDownloadAsync(SoundSetting setting, CancellationToken cancellationToken)
         {
             string path = Path.Combine(Application.streamingAssetsPath, setting.clipPath).Replace("\\", "/");
             // Android에서는 streamingAssetsPath가 이미 URL이므로 로컬 경로일 때만 file:// 접두어를 붙임.
@@ -825,7 +825,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 볼륨 설정에 맞춰 BGM 클립을 교체하거나, 같은 클립이 재생 중이면 볼륨만 갱신하고 이어서 재생함.
         /// </summary>
-        private void PlayBGMClip(AudioClip clip, SoundSetting setting, AudioSource source)
+        protected virtual void PlayBGMClip(AudioClip clip, SoundSetting setting, AudioSource source)
         {
             float finalVolume = setting.volume * BgmGain;
             source.mute = _isMuted;
@@ -844,7 +844,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 파일 확장자 문자열을 분석하여 유니티 내장 오디오 타입 포맷으로 변환함.
         /// </summary>
-        private AudioType GetAudioType(string path)
+        protected virtual AudioType GetAudioType(string path)
         {
             string ext = Path.GetExtension(path).ToLower();
             return ext switch
@@ -861,7 +861,7 @@ namespace HuliacDev.UI
         /// <summary>
         /// 진행 중인 페이드를 취소하고 오디오 캐시를 해제함.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             SingletonGuard<SoundManager>.Release(_isOriginal);
             _outputChanged.OnCompleted();

@@ -23,7 +23,7 @@ namespace HuliacDev.Video
     /// SoundManager가 있으면(주입받거나 Construct로 넘김) 소리가 SoundCategory 카테고리(기본 Video)의 볼륨과 출력 장치를 따름.
     /// </para>
     /// </summary>
-    public sealed class MediaPlayer : MonoBehaviour, IMediaBackendListener
+    public class MediaPlayer : MonoBehaviour, IMediaBackendListener
     {
         private const float SeekTimeoutSeconds = 5f;
         // 외부 시계와 이보다 멀면 탐색으로 맞춤(초).
@@ -85,7 +85,7 @@ namespace HuliacDev.Video
         /// VContainer 의존성 주입. 로거와 씬에 있으면 SoundManager를 받음. 주입 없이 만든 재생기도 로그·카테고리 없이 동작함.
         /// </summary>
         [Inject]
-        public void Construct(ILogger<MediaPlayer> logger, IObjectResolver resolver)
+        public virtual void Construct(ILogger<MediaPlayer> logger, IObjectResolver resolver)
         {
             Construct(logger, resolver.ResolveOrDefault<SoundManager>());
         }
@@ -93,7 +93,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 주입 없이 만든 재생기에 로거와 SoundManager를 넣음(없으면 생략. null 리터럴은 주입용 오버로드와 겹쳐 컴파일되지 않음). SoundManager를 넣으면 소리가 SoundCategory 카테고리를 따름.
         /// </summary>
-        public void Construct(ILogger<MediaPlayer> logger, SoundManager soundManager = null)
+        public virtual void Construct(ILogger<MediaPlayer> logger, SoundManager soundManager = null)
         {
             _logger = logger;
             if (_soundSubscription != null) _soundSubscription.Dispose();
@@ -256,7 +256,7 @@ namespace HuliacDev.Video
         /// options의 Loop·Volume·Muted가 IsLooping·Volume·IsMuted를 덮어씀.
         /// </para>
         /// </summary>
-        public async UniTask<bool> OpenAsync(string path, MediaOpenOptions options, CancellationToken cancellationToken)
+        public virtual async UniTask<bool> OpenAsync(string path, MediaOpenOptions options, CancellationToken cancellationToken)
         {
             // 켜진 적 없이 파괴되면 OnDestroy가 없어 _isDestroyed가 서지 않으므로 오브젝트도 확인함.
             if (_isDestroyed || !this || cancellationToken.IsCancellationRequested) return false;
@@ -310,7 +310,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 열린 영상을 닫고 텍스처를 놓음. 열려 있지 않으면 오류 상태만 Closed로 돌림.
         /// </summary>
-        public void Close()
+        public virtual void Close()
         {
             CloseCore();
         }
@@ -318,7 +318,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// Close 본체. 기다리는 열기·탐색을 끊으려고 버전을 올렸으면 true.
         /// </summary>
-        private bool CloseCore()
+        protected virtual bool CloseCore()
         {
             if (_backend == null)
             {
@@ -368,7 +368,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생을 시작하거나 이어 감. 끝난 영상이면 처음부터 다시 재생함.
         /// </summary>
-        public void Play()
+        public virtual void Play()
         {
             if (!_isPrepared) return;
 
@@ -387,7 +387,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생을 멈춤. 지금 보이는 그림은 그대로 둠.
         /// </summary>
-        public void Pause()
+        public virtual void Pause()
         {
             if (!_isPrepared || _state.Value != MediaState.Playing) return;
 
@@ -399,7 +399,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생을 멈추고 첫 프레임으로 돌아감.
         /// </summary>
-        public void Stop()
+        public virtual void Stop()
         {
             if (!_isPrepared) return;
 
@@ -415,7 +415,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// seconds 시각의 프레임으로 옮기고 그 그림이 올라올 때까지 기다림. SeekToFrameAsync와 같음.
         /// </summary>
-        public UniTask<bool> SeekAsync(double seconds, CancellationToken cancellationToken)
+        public virtual UniTask<bool> SeekAsync(double seconds, CancellationToken cancellationToken)
         {
             double frameRate = Info.FrameRate;
             long frame = frameRate > 0d ? (long)Math.Floor(seconds * frameRate + 1e-6) : 0;
@@ -429,7 +429,7 @@ namespace HuliacDev.Video
         /// 재생 중이면 탐색 뒤에도 계속 재생함.
         /// </para>
         /// </summary>
-        public async UniTask<bool> SeekToFrameAsync(long frame, CancellationToken cancellationToken)
+        public virtual async UniTask<bool> SeekToFrameAsync(long frame, CancellationToken cancellationToken)
         {
             if (!_isPrepared || cancellationToken.IsCancellationRequested) return false;
 
@@ -484,7 +484,7 @@ namespace HuliacDev.Video
         /// 돌려받은 텍스처는 쓰고 나서 Destroy할 것.
         /// Unity VideoPlayer 백엔드는 탐색처럼 가까운 프레임일 수 있고, 텍스처가 늦게 바뀌므로 0.2초 기다린 뒤 읽음(재생 중이면 그 사이 넘어간 그림).
         /// </summary>
-        public async UniTask<Texture2D> ExtractFrameAsync(long frame, CancellationToken cancellationToken)
+        public virtual async UniTask<Texture2D> ExtractFrameAsync(long frame, CancellationToken cancellationToken)
         {
             if (!await SeekToFrameAsync(frame, cancellationToken)) return null;
 
@@ -512,7 +512,7 @@ namespace HuliacDev.Video
         /// 지금 보이는 그림을 새 Texture2D(RGBA32, 위아래 바로 섬)로 읽어 옴. GPU에서 비동기로 읽어 메인 스레드를 멈추지 않음.
         /// 그림이 없거나 읽기에 실패하거나 취소되면 null. 돌려받은 텍스처는 쓰고 나서 Destroy할 것.
         /// </summary>
-        public async UniTask<Texture2D> CaptureFrameAsync(CancellationToken cancellationToken)
+        public virtual async UniTask<Texture2D> CaptureFrameAsync(CancellationToken cancellationToken)
         {
             Texture source = Texture;
             if (!source || cancellationToken.IsCancellationRequested) return null;
@@ -569,7 +569,7 @@ namespace HuliacDev.Video
         /// FFmpeg 백엔드는 배속이 1이 아니면 소리를 내지 않으므로 따라가는 쪽은 소리를 끄는 편이 좋음.
         /// </para>
         /// </summary>
-        public void SyncToTime(double targetTime)
+        public virtual void SyncToTime(double targetTime)
         {
             if (!_isPrepared || _state.Value != MediaState.Playing || _backend.IsSeeking || _isSyncSeeking) return;
 
@@ -620,7 +620,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 외부 시계를 따라 탐색함. 탐색하는 동안 외부 시계가 앞서 가므로 지난 동기화 탐색에 걸린 시간만큼 앞을 잡음.
         /// </summary>
-        private async UniTaskVoid SyncSeekAsync(double target, double duration)
+        protected virtual async UniTaskVoid SyncSeekAsync(double target, double duration)
         {
             float start = Time.realtimeSinceStartup;
             double time = target + _syncSeekLead * _playbackRate;
@@ -643,7 +643,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 통계를 0으로 돌림.
         /// </summary>
-        public void ResetStatistics()
+        public virtual void ResetStatistics()
         {
             _presentedFrames = 0;
             _skippedFrames = 0;
@@ -655,7 +655,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 백엔드를 돌리고 새 그림이 올라왔는지 확인함.
         /// </summary>
-        private void Update()
+        protected virtual void Update()
         {
             if (_backend == null) return;
 
@@ -672,7 +672,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 외부 시계를 따라가느라 바꾼 백엔드 배속을 PlaybackRate로 되돌림.
         /// </summary>
-        private void RestorePlaybackRate()
+        protected virtual void RestorePlaybackRate()
         {
             if (!_isRateNudged) return;
 
@@ -683,7 +683,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 중이면 최근 1초 동안의 초당 그림 수를 잼. 재생하지 않으면 0.
         /// </summary>
-        private void UpdateMeasuredFrameRate()
+        protected virtual void UpdateMeasuredFrameRate()
         {
             if (_state.Value != MediaState.Playing)
             {
@@ -704,7 +704,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 영상을 닫고 알림 스트림을 끝냄.
         /// </summary>
-        private void OnDestroy()
+        protected virtual void OnDestroy()
         {
             DestroyCore();
         }
@@ -713,7 +713,7 @@ namespace HuliacDev.Video
         /// 파괴될 때의 정리. 영상을 닫아 Closed를 알린 뒤 상태·이벤트 스트림을 끝냄.
         /// 켜진 적 없이 파괴되면 OnDestroy가 불리지 않으므로 여는 중이던 WaitUntilPreparedAsync가 대신 부름.
         /// </summary>
-        private void DestroyCore()
+        protected virtual void DestroyCore()
         {
             if (_isDestroyed) return;
 
@@ -734,7 +734,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 백엔드의 텍스처 프레임 번호가 바뀌었으면 갱신 횟수를 늘리고, 처음이면 첫 그림 알림을 보냄.
         /// </summary>
-        private void TrackTextureUpdate()
+        protected virtual void TrackTextureUpdate()
         {
             long frame = _backend.TextureFrame;
             if (frame < 0 || frame == _lastTextureFrame) return;
@@ -752,7 +752,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 재생 중 새 그림을 통계에 셈. 탐색·처음으로 돌아간 뒤의 첫 그림과 반복으로 뒤로 간 것은 건너뛴 프레임으로 보지 않음.
         /// </summary>
-        private void CountPresentedFrame(long previous, long frame)
+        protected virtual void CountPresentedFrame(long previous, long frame)
         {
             if (_isStatisticsResync)
             {
@@ -772,7 +772,7 @@ namespace HuliacDev.Video
         /// 백엔드 준비가 끝나거나 실패할 때까지 기다림. 준비되면 true.
         /// 준비가 진행되지 않는 동안(IsOpeningProgressing)은 시간 제한도 세지 않음.
         /// </summary>
-        private async UniTask<bool> WaitUntilPreparedAsync(int version, float timeoutSeconds, CancellationToken cancellationToken)
+        protected virtual async UniTask<bool> WaitUntilPreparedAsync(int version, float timeoutSeconds, CancellationToken cancellationToken)
         {
             float elapsed = 0f;
             try
@@ -828,7 +828,7 @@ namespace HuliacDev.Video
         /// 지금 백엔드의 열기가 진행될 수 있는지. FFmpeg 백엔드는 이 컴포넌트의 Update에서 준비하므로 컴포넌트가 켜져 있어야 하고,
         /// Unity 백엔드는 자식 VideoPlayer가 스스로 준비하므로 오브젝트만 켜져 있으면 됨.
         /// </summary>
-        private bool IsOpeningProgressing()
+        protected virtual bool IsOpeningProgressing()
         {
             if (_backend != null && _backend.Kind == MediaBackendKind.UnityVideo) return gameObject.activeInHierarchy;
 
@@ -881,7 +881,7 @@ namespace HuliacDev.Video
         /// SoundManager 카테고리의 볼륨과 출력 장치를 다시 받아 열린 백엔드에 넘김. 카테고리를 따르지 않으면 볼륨 그대로·Unity 기본 출력.
         /// 볼륨만 바뀐 알림(SetMasterVolume 등)에는 장치를 다시 넘기지 않음(장치 출력을 열지 못하는 환경에서 알림마다 다시 열지 않게).
         /// </summary>
-        private void ApplySoundOutput()
+        protected virtual void ApplySoundOutput()
         {
             // 켜진 적 없이 파괴된 재생기는 OnDestroy(DestroyCore)가 불리지 않으므로, 알림이 왔을 때 구독을 풂.
             if (!this)
@@ -922,7 +922,7 @@ namespace HuliacDev.Video
         /// <summary>
         /// 오류 상태로 바꾸고 알림·로그를 남김.
         /// </summary>
-        private void Fail(string message)
+        protected virtual void Fail(string message)
         {
             _lastError = message;
             _state.Value = MediaState.Error;

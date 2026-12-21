@@ -20,6 +20,28 @@ public class GameManager : GameManagerBase
 }
 ```
 
+## 템플릿 매니저·서비스 확장 (override)
+
+매니저·서비스(`GameManagerBase`, `InactivityTimer`, `InputLogger`, `AutoRestartWatchdog`, `WindowFocusRestorer`, `UIManager`, `SoundManager`, `FadeManager`, `ArduinoManager`, `ApiManagerBase`, `NetworkStatusService`, `TcpLineClient`, `UdpCommandClient`, `MediaPlayer`, `MediaPlaylist`, `SystemCanvas`, `LogRetentionService`, `AppSettingsProvider`)는 상속할 수 있고, 인스턴스 메서드는 모두 `virtual`(내부 단계는 `protected virtual`, Unity 메시지 포함)입니다. 템플릿 안쪽 형식(private 중첩 형식·백엔드)을 주고받는 메서드만 private으로 남았습니다.
+
+```csharp
+public class ProjectSoundManager : SoundManager
+{
+    protected override void Awake()
+    {
+        base.Awake(); // 템플릿 동작을 이어 가려면 base를 부름
+        // 프로젝트 고유 초기화
+    }
+}
+```
+
+- 씬에 두는 컴포넌트(`SoundManager`, `UIManager` 등)는 원래 컴포넌트를 파생 클래스로 바꿔 두면 `RegisterComponentInHierarchy<SoundManager>()` 가 파생 컴포넌트를 찾아 그대로 주입합니다.
+- 씬 컴포넌트는 원래 형식(`SoundManager`)으로 등록되므로 다른 클래스는 계속 `SoundManager` 로 주입받습니다. `[Inject] Construct` 를 override하면 `base.Construct(...)` 를 꼭 부르세요(템플릿 필드가 비지 않게).
+- 형식으로 등록하는 서비스(`InputLogger`, `WindowFocusRestorer`, `AutoRestartWatchdog`, `LogRetentionService`)는 `RootLifetimeScope` 의 해당 `Configure…` 메서드를 override해 파생 클래스를 등록합니다(예: `ConfigureInputLog` 에서 `builder.RegisterEntryPoint<ProjectInputLogger>(Lifetime.Singleton)`). 다른 클래스가 형식으로 주입받는 서비스는 원래 형식으로도 등록합니다: `NetworkStatusService` 는 `ConfigureNetwork` 에서 `builder.RegisterEntryPoint<ProjectNetworkStatusService>(Lifetime.Singleton).WithParameter(1.0f).As<NetworkStatusService>()`, `AppSettingsProvider` 는 `ConfigureSettings` 에서 `builder.Register<AppSettingsProvider, ProjectAppSettingsProvider>(Lifetime.Singleton)`.
+- `ArduinoManager` 의 수신·송신 단계(`ReadSerialLoop`, `DrainSendQueue`, `HandleReadException` 등)와 `TcpLineClient`·`UdpCommandClient` 의 수신 단계는 작업 스레드에서 불립니다. override에서 Unity API를 부르지 마세요.
+- `OptionsPanel` 은 `SystemCanvas` 가 직접 만들어 파생 클래스로 바꿀 수 없습니다. 탭과 줄은 `ConfigureOptions` 로 더합니다.
+- 파생 클래스에서 같은 이름의 Unity 메시지(`Awake`·`Start` 등)를 `private void Awake()` 로 새로 만들면 템플릿 쪽이 불리지 않습니다(경고 CS0114). `protected override` 로 쓰고 `base` 를 부르세요. 특히 `Awake`·`OnEnable`·`OnDisable`·`OnDestroy`·`Construct` 는 base가 중복 인스턴스 걸러내기, 입력·이벤트 구독과 해제, 정리를 하므로 통째로 바꾸지 말고 base를 부른 뒤 덧붙이세요.
+
 ## 프로젝트 이벤트 브로커 등록
 
 프로젝트 고유 MessagePipe 이벤트는 `RootLifetimeScope` 파생 클래스에서 `ConfigureProjectMessageBrokers`를 override해 등록합니다. 템플릿 브로커를 모두 등록한 뒤 `RegisterMessagePipe()`가 돌려준 `options`를 그대로 넘겨 주므로, 템플릿 목록을 복사할 필요가 없습니다.

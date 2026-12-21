@@ -54,7 +54,7 @@ namespace HuliacDev.Core
         /// 의존성 주입 및 Input Action 초기화.
         /// </summary>
         [Inject]
-        public void Construct(IPublisher<InspectorEvent> publisher, ILogger<GameManagerBase> logger,
+        public virtual void Construct(IPublisher<InspectorEvent> publisher, ILogger<GameManagerBase> logger,
             AppSettingsProvider settingsProvider, IObjectResolver resolver)
         {
             _publisher = publisher;
@@ -144,7 +144,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 디버그 토글 입력을 로그 뷰어 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleDebug(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        protected virtual void OnToggleDebug(UnityEngine.InputSystem.InputAction.CallbackContext _)
         {
             if (TextInputFocus.IsTyping) return;
             ToggleLogViewer();
@@ -153,7 +153,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 인스펙터 토글 입력을 런타임 인스펙터 UI 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleInspector(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        protected virtual void OnToggleInspector(UnityEngine.InputSystem.InputAction.CallbackContext _)
         {
             if (TextInputFocus.IsTyping) return;
             ToggleInspectorUI();
@@ -162,7 +162,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 마우스 토글 입력을 커서 표시 토글로 전달함. 글자 입력 칸에 적는 중이면 그 글자로 보고 무시함.
         /// </summary>
-        private void OnToggleMouse(UnityEngine.InputSystem.InputAction.CallbackContext _)
+        protected virtual void OnToggleMouse(UnityEngine.InputSystem.InputAction.CallbackContext _)
         {
             if (TextInputFocus.IsTyping) return;
             ToggleCursorVisibility();
@@ -288,7 +288,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 로그 뷰어를 열거나 닫음.
         /// </summary>
-        private void ToggleLogViewer()
+        protected virtual void ToggleLogViewer()
         {
             if (!logViewer)
             {
@@ -303,7 +303,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 런타임 인스펙터 UI의 활성화 상태를 토글하고, 닫을 때 InspectorEvent를 발행함.
         /// </summary>
-        private void ToggleInspectorUI()
+        protected virtual void ToggleInspectorUI()
         {
             if (!inspectorContainer)
             {
@@ -350,7 +350,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 씬 로드가 완료될 때마다 루트 스코프가 앞 씬과 함께 사라졌는지 확인하고, 씬 이름과 로드 모드를 기록함.
         /// </summary>
-        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        protected virtual void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             // 스코프가 파괴됐으면 아래 로거도 정리된 것이므로, 로거를 쓰기 전에 먼저 확인함.
             ReportDestroyedRootScope();

@@ -20,7 +20,7 @@ namespace HuliacDev.Network
     /// <para>메인 스레드에서만 부름. 받기가 처음 보낸 호출의 SynchronizationContext로 이어지므로, 그래야 받은 패킷도
     /// 메인 스레드에서 발행됨.</para>
     /// </summary>
-    public sealed class UdpCommandClient : IDisposable
+    public class UdpCommandClient : IDisposable
     {
         /// <summary>장치가 명령을 돌려주기를 기다리는 기본 시간(ms).</summary>
         public const int DefaultReplyTimeoutMs = 3000;
@@ -71,7 +71,7 @@ namespace HuliacDev.Network
         /// 명령을 보낼 장치의 주소를 정함. 이름 풀이를 기다리지 않도록 IP 주소만 받음. 주소가 IP가 아니거나 port가 1~65535 밖이면
         /// 바꾸지 않고 오류를 남긴 뒤 false. 이후 SendAsync로 넣는 명령부터 적용되고, 이미 넣은 명령은 넣을 때의 주소로 감.
         /// </summary>
-        public bool SetTarget(string host, int port)
+        public virtual bool SetTarget(string host, int port)
         {
             if (!IPAddress.TryParse(host, out IPAddress address))
             {
@@ -94,7 +94,7 @@ namespace HuliacDev.Network
         /// 결과가 필요 없으면 기다리지 않고 Forget해도 명령은 끝까지 보내짐. 명령은 ASCII 그대로 한 패킷으로 보냄(줄 끝 문자를
         /// 붙이지 않음). 보낼 곳이 정해지지 않았거나 Dispose한 뒤면 보내지 않고 false.
         /// </summary>
-        public UniTask<bool> SendAsync(string command)
+        public virtual UniTask<bool> SendAsync(string command)
         {
             if (_isDisposed)
             {
@@ -125,7 +125,7 @@ namespace HuliacDev.Network
         /// 앱이 끝날 때 보낼 명령(종료 명령 등)은 Dispose 전에 SendAsync로 넣어 둠. 진행 중이던 명령과 차례를 기다리던 명령의
         /// 결과는 false.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
             if (_isDisposed) return;
 
@@ -182,7 +182,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 차례에 쌓인 명령을 하나씩 응답을 확인하며 보내고, 명령마다 결과를 완료함.
         /// </summary>
-        private async UniTaskVoid ProcessQueueAsync()
+        protected virtual async UniTaskVoid ProcessQueueAsync()
         {
             // 씬 수명과 묶지 않음. 씬을 떠나는 순간 보내는 명령도 끝까지 나가야 함.
             _isSending = true;
@@ -219,7 +219,7 @@ namespace HuliacDev.Network
         /// 명령을 보내고 장치가 같은 문자열을 돌려주기를 기다림. 정한 시간 안에 오지 않으면 최대 횟수까지 다시 보내고,
         /// 돌아오면 true. 뒤 명령이 기다리고 있으면 실제로 보낸 시도 한 번만 기다리고 넘어감.
         /// </summary>
-        private async UniTask<bool> SendAndWaitReplyAsync(string command, IPEndPoint target)
+        protected virtual async UniTask<bool> SendAndWaitReplyAsync(string command, IPEndPoint target)
         {
             // 응답 대기는 timeScale·프레임과 무관하게 실제 시간으로 잼.
             TimeSpan timeout = TimeSpan.FromMilliseconds(Math.Max(MinReplyTimeoutMs, ReplyTimeoutMs));
@@ -284,7 +284,7 @@ namespace HuliacDev.Network
         /// 받기를 함께 도는 소켓으로 명령을 보냄. 보내지 못하면 false. UDP라 장치가 꺼져 있어도 보내기는 성공하며,
         /// 받았는지는 장치의 응답으로만 알 수 있음.
         /// </summary>
-        private bool SendTo(string command, IPEndPoint target)
+        protected virtual bool SendTo(string command, IPEndPoint target)
         {
             UdpClient client;
             try
@@ -303,7 +303,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 주어진 소켓으로 명령을 ASCII 그대로 한 패킷으로 보내고 로그를 남김. 보내지 못하면 경고를 남기고 false.
         /// </summary>
-        private bool SendWith(UdpClient client, string command, IPEndPoint target)
+        protected virtual bool SendWith(UdpClient client, string command, IPEndPoint target)
         {
             try
             {
@@ -322,7 +322,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 명령·응답에 쓸 소켓을 처음 한 번 열고 받기를 시작함. Dispose한 뒤에는 열지 않음.
         /// </summary>
-        private UdpClient GetOrOpenClient()
+        protected virtual UdpClient GetOrOpenClient()
         {
             if (_isDisposed) return null;
             if (_client != null) return _client;
@@ -337,7 +337,7 @@ namespace HuliacDev.Network
         /// 소켓이 닫힐 때까지 대상 장치의 패킷을 받아 발행하고, 기다리던 명령의 응답이면 대기를 끝냄.
         /// 메인 스레드에서 시작하므로 받은 뒤의 처리도 메인 스레드에서 이어짐.
         /// </summary>
-        private async UniTaskVoid ReceiveAsync(UdpClient client)
+        protected virtual async UniTaskVoid ReceiveAsync(UdpClient client)
         {
             while (client == _client)
             {
@@ -386,7 +386,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 받은 패킷이 지금 기다리는 명령을 보낸 장치에서 온 같은 문자열인지.
         /// </summary>
-        private bool IsAwaitedReply(string message, IPEndPoint remote)
+        protected virtual bool IsAwaitedReply(string message, IPEndPoint remote)
         {
             return _replySource != null && _awaitedTarget != null && remote != null
                    && remote.Address.Equals(_awaitedTarget.Address) && message == _awaitedReply;
@@ -395,7 +395,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 받은 패킷이 지금 대상 장치의 IP에서 왔는지.
         /// </summary>
-        private bool IsFromTarget(IPEndPoint remote)
+        protected virtual bool IsFromTarget(IPEndPoint remote)
         {
             return _target != null && remote != null && remote.Address.Equals(_target.Address);
         }

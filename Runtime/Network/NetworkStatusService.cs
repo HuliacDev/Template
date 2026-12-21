@@ -65,7 +65,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 시작 시점의 도달성을 읽어 초기 상태로 반영함.
         /// </summary>
-        public void Initialize()
+        public virtual void Initialize()
         {
             _reachability.Value = ReadReachability();
             _hasEverConnected = IsConnected;
@@ -97,7 +97,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 지정된 주기마다 도달성을 확인하고 변경 시 상태와 이벤트를 발행함.
         /// </summary>
-        public void Tick()
+        public virtual void Tick()
         {
             _elapsed += Time.unscaledDeltaTime;
             if (_elapsed < _checkIntervalSeconds) return;
@@ -136,7 +136,7 @@ namespace HuliacDev.Network
         /// <summary>
         /// 컨테이너 파기 시 모든 스트림을 완료 처리하고 해제함.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
             _networkLostSubject?.OnCompleted();
             _networkRestoredSubject?.OnCompleted();

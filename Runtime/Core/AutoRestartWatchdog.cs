@@ -44,7 +44,7 @@ namespace HuliacDev.Core
     /// 환경 변수 이름을 복사해 읽거나 Application.Quit(코드)를 직접 부르지 말 것(이름이 바뀌거나 ApiManagerBase·Alt+F4 처리기가 종료 코드를 바꿀 수 있음).
     /// </para>
     /// </summary>
-    public sealed class AutoRestartWatchdog : IStartable, IDisposable
+    public class AutoRestartWatchdog : IStartable, IDisposable
     {
         /// <summary>토글 키 표시에 쓰는 감시 상태.</summary>
         internal enum WatchStatus
@@ -576,7 +576,7 @@ while ($true) {
         /// VContainer 컨테이너 빌드 완료 시 자동 호출됨. 감시가 다시 실행한 앱이면 재시작 이유를 남기고,
         /// 앱 종료와 연결된 토큰으로 설정을 읽어 감시를 띄움.
         /// </summary>
-        void IStartable.Start()
+        public virtual void Start()
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             _logOwner = this;
@@ -592,7 +592,7 @@ while ($true) {
         /// 감시 스크립트가 앱을 다시 실행했으면(환경 변수가 있으면) 그 이유를 경고로 남김.
         /// 이전 실행의 로그에는 크래시·강제 종료 흔적이 남지 않으므로, 다시 켜진 앱의 로그에서 원인을 알 수 있게 함.
         /// </summary>
-        private void LogRestartReason()
+        protected virtual void LogRestartReason()
         {
             if (!WasRestarted || _logger == null) return;
 
@@ -604,7 +604,7 @@ while ($true) {
         /// Settings.json을 읽지 못하면 AppSettingsProvider의 대체 설정에 autoRestart가 없으므로 띄우지 않음.
         /// 감시를 띄우지 않기로 했거나 결과가 정해지면 WatchDecided를 완료해 WaitUntilWatchingAsync를 깨움.
         /// </summary>
-        private async UniTaskVoid StartWatchdogAsync(string persistentDataPath, CancellationToken cancellationToken)
+        protected virtual async UniTaskVoid StartWatchdogAsync(string persistentDataPath, CancellationToken cancellationToken)
         {
             Settings settings;
             try
@@ -708,7 +708,7 @@ while ($true) {
         /// 앱 핸들을 열지 못함) 켜지 않음. 감시가 뜨는 데(Add-Type 컴파일 포함) 몇 초 걸리므로 매 프레임이 아니라 간격을 두고 확인함.
         /// 앱 종료 토큰으로만 취소하며, 스코프가 파기된 뒤에는 로그를 남기지 않음.
         /// </summary>
-        private async UniTask WaitForWatchStartAsync(System.Diagnostics.Process watchdog, IntPtr readyEvent, CancellationToken cancellationToken)
+        protected virtual async UniTask WaitForWatchStartAsync(System.Diagnostics.Process watchdog, IntPtr readyEvent, CancellationToken cancellationToken)
         {
             bool isWatching = false;
 
@@ -916,7 +916,7 @@ while ($true) {
         /// 설정 로드를 취소함. 감시 시작 대기는 앱이 끝날 때까지 이어가되 로그는 남기지 않음.
         /// 이미 띄운 감시 스크립트는 앱과 별개 프로세스라 그대로 앱을 지켜봄.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             _isDisposed = true;

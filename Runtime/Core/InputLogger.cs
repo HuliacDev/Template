@@ -30,7 +30,7 @@ namespace HuliacDev.Core
     /// RootLifetimeScope.ConfigureInputLog가 엔트리포인트로 등록하며 항상 켜져 있음. 남기지 않으려면 그 메서드를 빈 본문으로 override함.
     /// </para>
     /// </summary>
-    public sealed class InputLogger : IStartable, IDisposable
+    public class InputLogger : IStartable, IDisposable
     {
         private readonly ILogger<InputLogger> _logger;
         private readonly List<InputAction> _enabledActions = new List<InputAction>();
@@ -50,7 +50,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 모든 입력 장치의 이벤트 구독을 시작함.
         /// </summary>
-        public void Start()
+        public virtual void Start()
         {
             InputSystem.onEvent += OnInputEvent;
         }
@@ -58,7 +58,7 @@ namespace HuliacDev.Core
         /// <summary>
         /// 입력 이벤트 구독을 해제함.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
             InputSystem.onEvent -= OnInputEvent;
         }
@@ -68,7 +68,7 @@ namespace HuliacDev.Core
         /// onEvent는 상태가 적용되기 전에 불리므로, 지금 눌려 있지 않고 이벤트 값으로는 눌린 버튼이 이번에 눌린 것임.
         /// 같은 상태를 주기적으로 보내는 장치의 보고는 바뀐 컨트롤이 없어 남지 않음.
         /// </summary>
-        private void OnInputEvent(InputEventPtr eventPtr, InputDevice device)
+        protected virtual void OnInputEvent(InputEventPtr eventPtr, InputDevice device)
         {
             if (!IsLoggedDevice(device)) return;
             if (!eventPtr.IsA<StateEvent>() && !eventPtr.IsA<DeltaStateEvent>()) return;
@@ -89,7 +89,7 @@ namespace HuliacDev.Core
         /// 누를 때만 불리므로 그때의 문자열 할당은 허용함. 목록·이벤트 데이터는 다시 씀.
         /// 장면의 레이캐스터가 예외를 던져도 기본 "Pressed" 줄은 남도록 덧붙일 내용만 버림.
         /// </summary>
-        private string DescribeTarget(InputControl control, InputDevice device, InputEventPtr eventPtr)
+        protected virtual string DescribeTarget(InputControl control, InputDevice device, InputEventPtr eventPtr)
         {
             _detail.Clear();
             try
@@ -112,7 +112,7 @@ namespace HuliacDev.Core
         }
 
         /// <summary>이 컨트롤에 묶인 지금 켜진 입력 액션 이름(맵/액션)을 붙임.</summary>
-        private void AppendActions(InputControl control)
+        protected virtual void AppendActions(InputControl control)
         {
             _enabledActions.Clear();
             InputSystem.ListEnabledActions(_enabledActions);
@@ -140,7 +140,7 @@ namespace HuliacDev.Core
         /// 마우스 자리에서 EventSystem 레이캐스트로 맨 위 오브젝트를 찾아 그 장면 경로를 붙임. 보통 uGUI이고, 장면에 Physics Raycaster가 있으면
         /// 3D·2D 오브젝트도 잡힘. 클릭과 위치가 한 이벤트에 함께 오면(원격 제어, 프레임이 밀린 때) 아직 적용되지 않은 이벤트의 위치를 씀.
         /// </summary>
-        private void AppendUiTarget(Mouse mouse, InputEventPtr eventPtr)
+        protected virtual void AppendUiTarget(Mouse mouse, InputEventPtr eventPtr)
         {
             EventSystem eventSystem = EventSystem.current;
             if (!eventSystem) return;
@@ -164,7 +164,7 @@ namespace HuliacDev.Core
             _detail.Append(')');
         }
 
-        private void AppendPath(Transform target)
+        protected virtual void AppendPath(Transform target)
         {
             if (target.parent)
             {

@@ -11,6 +11,7 @@
 - **InspectorButtonAttribute**(`Runtime/Debugging/InspectorButtonAttribute.cs`): 매개변수 없는 메서드에 `[InspectorButton("라벨")]` 을 붙이면 런타임 인스펙터의 그 컴포넌트 아래에 버튼이 생김.
 
 ### Changed
+- **템플릿 매니저·서비스 19개**(`GameManagerBase`, `InactivityTimer`, `InputLogger`, `AutoRestartWatchdog`, `WindowFocusRestorer`, `UIManager`, `SoundManager`, `FadeManager`, `OptionsPanel`(SystemCanvas가 직접 만들어 아직 바꿔 끼울 수 없음), `ArduinoManager`, `ApiManagerBase`, `NetworkStatusService`, `TcpLineClient`, `UdpCommandClient`, `MediaPlayer`, `MediaPlaylist`, `SystemCanvas`, `LogRetentionService`, `AppSettingsProvider`): 프로젝트에서 동작을 바꿀 수 있게 `sealed` 를 풀고 인스턴스 메서드를 모두 `virtual` 로 바꿈(public은 `public virtual`, private 단계와 Unity 메시지는 `protected virtual`). `WindowFocusRestorer`·`LogRetentionService`·`AutoRestartWatchdog` 의 인터페이스 명시 구현(`IStartable.Start`·`ITickable.Tick`·`IDisposable.Dispose`)도 `public virtual` 로 바꿈. private 중첩 형식·내부 백엔드를 주고받는 메서드 21개만 private으로 남김. 파생 클래스에 같은 이름의 private Unity 메시지(`Awake` 등)가 있으면 경고 CS0114가 나며 동작은 예전과 같음(`protected override` 로 바꾸고 `base` 를 부를 것). docs/USAGE.md에 "템플릿 매니저·서비스 확장" 절을 더함.
 - **InputLogger**(`Runtime/Core/InputLogger.cs`): 누른 버튼에 묶인 켜진 입력 액션(`(action: 맵/액션)`)과 마우스로 누른 자리의 맨 위 uGUI 오브젝트(`(UI: 장면/경로)`)를 `Pressed` 줄 끝에 붙여, 키·클릭이 무엇을 하려던 것인지 로그만 보고 알 수 있게 함. 해당하는 것이 없으면 예전과 같은 줄. `GameManagerBase` 는 D·I 키로 로그 뷰어·인스펙터를 열고 닫을 때 그 결과를 남김. 테스트 1건(`InputLoggerTests`: 켜진 액션만 붙임).
 
 - **D 키**(`Runtime/Core/GameManagerBase.cs`): **동작 변경:** 예전에는 Reporter의 작은 조작 막대를 켜고 끄던 것을, 이제 로그 뷰어 화면 전체를 바로 열고 닫음.

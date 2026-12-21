@@ -63,7 +63,7 @@ namespace HuliacDev.Data
         /// 넘긴 취소 토큰은 호출자의 '대기(await)'만 취소하며, 공유 중인 로드 작업 자체는
         /// 취소하지 않으므로 다른 소비자에게 영향을 주지 않음.
         /// </summary>
-        public async UniTask<Settings> GetAsync(CancellationToken cancellationToken = default)
+        public virtual async UniTask<Settings> GetAsync(CancellationToken cancellationToken = default)
         {
             Task<Settings> loadTask;
 
@@ -92,7 +92,7 @@ namespace HuliacDev.Data
         /// 설정 파일을 다시 읽어와 캐시된 설정을 갱신함.
         /// 런타임에 설정 파일이 변경되었을 때 재로드를 위해 사용함.
         /// </summary>
-        public async UniTask<Settings> ReloadAsync(CancellationToken cancellationToken = default)
+        public virtual async UniTask<Settings> ReloadAsync(CancellationToken cancellationToken = default)
         {
             Task<Settings> loadTask;
 
@@ -112,7 +112,7 @@ namespace HuliacDev.Data
         /// Settings.json을 읽고, 읽지 못하면 비활동 타이머를 켠 대체 설정을 반환함.
         /// 취소되면 대체 설정을 만들지 않고 OperationCanceledException을 그대로 전파함.
         /// </summary>
-        private async UniTask<Settings> LoadOrFallbackAsync(CancellationToken cancellationToken)
+        protected virtual async UniTask<Settings> LoadOrFallbackAsync(CancellationToken cancellationToken)
         {
             (bool isSuccess, Settings data) result = await JsonLoader.TryLoadAsync<Settings>(SettingsFileName, cancellationToken, _logger);
             return ResolveLoadResult(result, _logger);
@@ -150,7 +150,7 @@ namespace HuliacDev.Data
         /// <summary>
         /// 컨테이너 파기 시 진행 중인 로드를 취소하고 리소스를 해제함.
         /// </summary>
-        public void Dispose()
+        public virtual void Dispose()
         {
             _cts.Cancel();
             _cts.Dispose();
