@@ -554,10 +554,13 @@ namespace HuliacDev.Debugging
             style.hover.background = background;
             style.active.background = background;
             style.focused.background = background;
+#if UNITY_EDITOR
+            // scaledBackgrounds는 Editor에만 있는 API(고해상도 화면용 배경). Player에는 없어 감싸지 않으면 빌드가 실패함.
             style.normal.scaledBackgrounds = null;
             style.hover.scaledBackgrounds = null;
             style.active.scaledBackgrounds = null;
             style.focused.scaledBackgrounds = null;
+#endif
             return style;
         }
 
@@ -565,7 +568,9 @@ namespace HuliacDev.Debugging
         {
             state.textColor = textColor;
             state.background = background;
+#if UNITY_EDITOR
             state.scaledBackgrounds = null;
+#endif
         }
 
         private static void Destroy(Object target)

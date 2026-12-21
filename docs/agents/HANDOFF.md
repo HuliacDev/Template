@@ -4,6 +4,12 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 16:30] Claude · DebugGui Player 빌드 실패 수정, 그래프 칸 폭 12px (fix/debuggui-player-build)
+- 요청: 다른 프로젝트에서 Windows 빌드가 `DebugGui.cs` 의 `GUIStyleState.scaledBackgrounds`(Editor 전용 API) 때문에 CS1061로 실패(다른 세션이 전달). 사용자가 그래프 칸 폭 12px도 함께 요청.
+- 변경: `scaledBackgrounds` 다섯 줄을 `#if UNITY_EDITOR` 로 감쌈. `GraphColumnWidth` 8 → 12.
+- Claude 확인: Runtime에서 `UnityEditor`·`EditorApplication`·`scaledBackgrounds` 를 찾아 나머지는 이미 `#if UNITY_EDITOR` 안인 것을 확인. 검증 프로젝트를 batchmode `-buildWindows64Player` 로 빌드해 `Build Finished, Result: Success`, `error CS` 0. 리뷰 서브에이전트·agy는 전처리 지시문과 상수만 바뀌어 돌리지 않음.
+- 남은 것: Editor에서 Play 중 Player 전용 컴파일 오류를 잡을 방법이 없음. 디버그 도구를 고칠 때는 Player 빌드로 확인할 것(기록만).
+
 ### [2026-12-21 16:00] Claude · 로그 뷰어 그래프 칸 폭 4px → 8px (feat/logviewer-graph-width)
 - 요청: 그래프 가로 범위가 좁아 원하는 칸을 누르기 어려움(다른 세션이 사용자 요청을 전달).
 - 변경: `GraphColumnWidth` 상수만 8로. 그리기·클릭·스크롤 폭이 모두 이 상수를 써서 상수 한 줄이라 리뷰 서브에이전트·agy는 돌리지 않음.

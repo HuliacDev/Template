@@ -3,6 +3,16 @@
 
 ## [Unreleased]
 
+## [26.12.21-6] - 2026-12-21
+
+### Fixed
+
+- **DebugGui Player 빌드 실패**(`Runtime/Debugging/DebugGui.cs`): Editor에만 있는 `GUIStyleState.scaledBackgrounds` 를 그대로 써서 26.12.21-1 이후 버전으로 Windows Player를 빌드하면 `error CS1061` 로 컴파일이 실패하던 것. 해당 줄을 `#if UNITY_EDITOR` 로 감쌈(Player에는 이 값이 없어 지울 것도 없음). 검증 프로젝트를 Windows Player로 빌드해 확인.
+
+### Changed
+
+- **LogViewer 그래프 칸 폭**(`Runtime/Debugging/LogViewerGUI.cs`): 로그 한 칸의 폭을 8px에서 12px로 더 넓혀 원하는 로그를 누르기 쉽게 함. 한 화면에 보이는 로그 수는 8px 때의 3분의 2.
+
 ## [26.12.21-5] - 2026-12-21
 
 ### Changed
