@@ -4,6 +4,12 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 12:20] Claude · 로그 뷰어 배경·줄 투명도를 예전 Reporter 값으로 (feat/logviewer-alpha)
+- 요청: D 키 로그 창 알파를 예전 Reporter와 같게, 짝수·홀수 줄 색을 조금 더 다르게.
+- 변경: `DebugGui.Background`·`RowEven`·`RowOdd` 알파 0.64(예전 even_log·odd_log 이미지 163/255), 홀수 줄 0.19 → 0.22. 색 상수 세 줄만 바꿔 리뷰 서브에이전트·agy는 돌리지 않음.
+- Claude 확인: 삭제 전 커밋의 Reporter 이미지 픽셀로 예전 알파 계산. 다른 프로젝트(Editor 열림)에서 manifest를 로컬 경로로 잠시 바꿔 컴파일 에러 0, 사용자가 Play에서 화면 확인. 확인 뒤 manifest·lock 원래대로.
+- 남은 것: 없음.
+
 ### [2026-12-21 11:50] Claude → 서브에이전트 · 로그 뷰어 Ctrl+C 복사와 Min FPS 0 (feat/logviewer-ctrl-c)
 - 요청: D 키 로그 뷰어에서 고른 로그를 Ctrl+C로도 복사, 앱을 켠 직후 FPS가 0으로 잡혀 그래프 Min FPS가 늘 0.0인 것 고치기.
 - 변경: `LogViewerGUI.HandleFocus` 에 Ctrl+C(KeyDown과 에디터 Copy 명령), `LogSample.NoFps`·`HasFps`, 그래프 최소·최대와 점에서 FPS 없는 샘플 제외, 툴바·줄의 FPS 글자는 측정 전 `-`. `LogStoreTests` 1건 추가.
