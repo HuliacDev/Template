@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [26.12.21-2] - 2026-12-21
+
 ### Added
 
 - **LogViewer Ctrl+C**(`Runtime/Debugging/LogViewerGUI.cs`): D 키로 연 로그 뷰어에서 로그를 하나 고른 뒤 Ctrl+C(macOS는 Cmd+C)를 누르면 `Copy` 버튼처럼 그 로그의 내용과 스택을 클립보드로 복사함. 검색 칸이나 런타임 인스펙터 입력 칸에 적는 중이거나 정보 화면에서는 동작하지 않고, 고른 로그가 없으면 클립보드를 덮어쓰지 않음.
