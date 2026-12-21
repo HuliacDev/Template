@@ -4,6 +4,18 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 10:50] Claude → Antigravity + 서브에이전트 · 디버그 도구 2차(에디터식 인스펙터·창 크기·입력 로그) (feat/own-debug-tools)
+- 요청: 로그 뷰어 도구 모음을 아이콘 위·글자 아래로, 정보 화면 정렬과 빌드 정보, 인스펙터 창 크기를 끌어 바꾸기, 에디터 인스펙터처럼 보이기, 글자 크기 슬라이더, 입력 로그에 키·클릭이 무엇을 바꿨는지 남기기.
+- 변경: `DebugGuiSkin` 에디터 테마(테두리 입력 칸·체크박스·삼각형·탭), `RuntimeInspectorPanel` 가장자리·탭 끌기와 `Aa` 슬라이더·PlayerPrefs·`[RuntimeInspector]` 로그, `InspectorView` 머리·컴포넌트 머리·고르는 칸, `InputLogger` 의 `(action: …)`·`(UI: …)`, `GameManagerBase` 의 D·I 결과 로그, `Editor/BuildInfoWriter`.
+- Claude 확인: Template_Dev 컴파일 에러 0(변경마다 Assets > Refresh 후 Editor.log). 테스트·Play 화면 확인은 하지 못함 → 사용자 확인 필요. `InputLoggerTests` 1건 추가.
+- agy (gemini-4-neon-high):
+  - 창 크기 조절 → 지적: 최대 크기가 화면 끝 기준이라 손잡이가 밖으로 나감, 나눔 비율 범위 불일치, 저장값 검증 없음, 되돌릴 때 키를 지우지 않음 → 고침
+  - InputLogger → 지적: 클릭과 위치가 같은 이벤트면 이전 좌표, 액션 목록 참조 남음·이름 없는 맵, 레이캐스터 예외 때 기본 줄 누락 → 고침. 다른 테스트가 EventSystem을 남기면 기존 테스트에 `(UI: …)` 가 붙을 수 있다는 지적은 지금 테스트에 해당 없어 남김
+- 서브에이전트 (unity-reviewer):
+  - 에디터 테마·크기 조절·도구 모음 → 지적: 개수 1000 넘으면 매 이벤트 할당, 창이 화면 밖으로 나감 → 고침
+  - 패널 로그·크기 슬라이더 → 지적: 중첩 값 로그 두 줄, 없는 태그도 로그, AddComponent 실패도 로그, 슬라이더 끄는 동안 매번 저장, 글자 키우면 창 크기 되돌아감 → 고침. 고친 뒤 재확인은 하지 않음
+- 남은 것: 실기 확인(I 키 창 모양·끌기·슬라이더, D 키 도구 모음, 로그 문구), PlayMode 테스트.
+
 ### [2026-12-21 11:00] Claude → Antigravity + 서브에이전트 · 서드파티 디버그 도구를 직접 만든 코드로 (feat/own-debug-tools)
 - 요청: `Runtime/ThirdParty` 의 Reporter(D 키 로그 뷰어)와 RuntimeInspector·RuntimeHierarchy(I 키)를 서드파티 없이 템플릿 코드로. 기능은 Reporter 전부·플러그인 수준, IMGUI. 확인 후 사용자가 버전을 올리므로 머지하지 않음.
 - 변경: `Runtime/Debugging/`(LogViewer·LogViewerGUI·LogStore·LogViewerIcons·DebugGui·RaycastBlocker, RuntimeInspectorPanel·HierarchyView·InspectorView·InspectorMembers·InspectorPopup·InspectorButtonAttribute), 직접 그린 아이콘 17개, `Editor/BuildInfoWriter`, ThirdParty 삭제, SystemCanvas 프리팹·GameManagerBase(`[FormerlySerializedAs("reporter")]`)·TextInputFocus·문서. Reporter·ReporterMessageReceiver GUID를 LogViewer·LogViewerGUI가 이어받음.

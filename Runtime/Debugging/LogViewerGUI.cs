@@ -39,10 +39,10 @@ namespace HuliacDev.Debugging
 
         private readonly string[] _infoValues = new string[InfoLabels.Length];
         private readonly GUIContent _content = new GUIContent();
-        private readonly GUIContent _stackContent = new GUIContent();
-        private readonly GUIContent _conditionContent = new GUIContent();
         private readonly string[] _countTexts = new string[3];
         private readonly int[] _shownCounts = { -1, -1, -1 };
+        private readonly GUIContent _stackContent = new GUIContent();
+        private readonly GUIContent _conditionContent = new GUIContent();
         private LogViewer _viewer;
         private DebugGuiSkin _skin;
         private GUIStyle _rowText;
@@ -55,6 +55,9 @@ namespace HuliacDev.Debugging
         private GUIStyle _memoryLabel;
         private GUIStyle _iconButton;
         private GUIStyle _iconActiveButton;
+        // 도구 모음 버튼: 아이콘을 위에, 글자를 아래 가운데에 둠.
+        private GUIStyle _topButton;
+        private GUIStyle _topActiveButton;
         private LogEntry _selected;
         private LogEntry _detailEntry;
         private LogSample _detailSample;
@@ -193,6 +196,10 @@ namespace HuliacDev.Debugging
             int iconPadding = _skin.Button.padding.left + Mathf.RoundToInt(_iconSize + size * 0.25f);
             _iconButton = new GUIStyle(_skin.Button) { padding = new RectOffset(iconPadding, _skin.Button.padding.right, 0, 0) };
             _iconActiveButton = new GUIStyle(_skin.ActiveButton) { padding = new RectOffset(iconPadding, _skin.ActiveButton.padding.right, 0, 0) };
+            int side = Mathf.RoundToInt(size * 0.2f);
+            int bottom = Mathf.RoundToInt(size * 0.15f);
+            _topButton = new GUIStyle(_skin.Button) { alignment = TextAnchor.LowerCenter, padding = new RectOffset(side, side, 0, bottom), clipping = TextClipping.Clip };
+            _topActiveButton = new GUIStyle(_skin.ActiveButton) { alignment = TextAnchor.LowerCenter, padding = new RectOffset(side, side, 0, bottom), clipping = TextClipping.Clip };
             _stackWidth = -1f;
         }
 
@@ -269,7 +276,7 @@ namespace HuliacDev.Debugging
             }
 
             float closeWidth = MeasureText("Close", size);
-            if (IconButton(new Rect(x, 0f, closeWidth, buttonHeight), LogViewerIcon.Close, "Close", false)) _viewer.Hide();
+            if (ToolButton(new Rect(x, 0f, closeWidth, buttonHeight), LogViewerIcon.Close, "Close", false)) _viewer.Hide();
             GUI.EndGroup();
         }
 
@@ -280,10 +287,10 @@ namespace HuliacDev.Debugging
                 case ToolItem.Clear: return MeasureText("Clear", size);
                 case ToolItem.Collapse: return MeasureText("Collapse", size);
                 case ToolItem.ClearOnLoad: return _viewer.ShowClearOnSceneLoadButton ? MeasureText("Clear On Load", size) : 0f;
-                case ToolItem.Time: return _viewer.ShowTimeButton ? MeasureText("Time", size) : 0f;
-                case ToolItem.Scene: return _viewer.ShowSceneButton ? MeasureText("Scene", size) : 0f;
-                case ToolItem.Memory: return _viewer.ShowMemoryButton ? MeasureText("Memory", size) : 0f;
-                case ToolItem.Fps: return _viewer.ShowFpsButton ? MeasureText("FPS", size) : 0f;
+                case ToolItem.Time: return _viewer.ShowTimeButton ? MeasureText(_viewer.TimeText, size) : 0f;
+                case ToolItem.Scene: return _viewer.ShowSceneButton ? MeasureText(_viewer.SceneName, size) : 0f;
+                case ToolItem.Memory: return _viewer.ShowMemoryButton ? MeasureText(_viewer.MemoryText, size) : 0f;
+                case ToolItem.Fps: return _viewer.ShowFpsButton ? MeasureText(_viewer.FpsText, size) : 0f;
                 case ToolItem.Graph: return MeasureText("Graph", size);
                 case ToolItem.Search: return _viewer.ShowSearch ? size * 9f : 0f;
                 case ToolItem.Copy: return _viewer.ShowCopyButton ? MeasureText("Copy", size) : 0f;
@@ -299,7 +306,7 @@ namespace HuliacDev.Debugging
             switch (item)
             {
                 case ToolItem.Clear:
-                    if (IconButton(rect, LogViewerIcon.Clear, "Clear", false))
+                    if (ToolButton(rect, LogViewerIcon.Clear, "Clear", false))
                     {
                         store.Clear();
                         Select(null);
@@ -307,7 +314,7 @@ namespace HuliacDev.Debugging
 
                     break;
                 case ToolItem.Collapse:
-                    if (IconButton(rect, LogViewerIcon.Collapse, "Collapse", store.Collapse))
+                    if (ToolButton(rect, LogViewerIcon.Collapse, "Collapse", store.Collapse))
                     {
                         store.Collapse = !store.Collapse;
                         if (store.Collapse && _selected != null) _selected = store.FindGroup(_selected);
@@ -316,38 +323,34 @@ namespace HuliacDev.Debugging
 
                     break;
                 case ToolItem.ClearOnLoad:
-                    if (IconButton(rect, LogViewerIcon.ClearOnLoad, "Clear On Load", _viewer.ClearOnSceneLoad)) _viewer.ClearOnSceneLoad = !_viewer.ClearOnSceneLoad;
+                    if (ToolButton(rect, LogViewerIcon.ClearOnLoad, "Clear On Load", _viewer.ClearOnSceneLoad)) _viewer.ClearOnSceneLoad = !_viewer.ClearOnSceneLoad;
                     break;
                 case ToolItem.Time:
-                    if (IconButton(rect, LogViewerIcon.Time, "Time", _viewer.ShowTime)) _viewer.ShowTime = !_viewer.ShowTime;
-                    GUI.Label(rect, _viewer.TimeText, _skin.SmallLabel);
+                    if (ToolButton(rect, LogViewerIcon.Time, _viewer.TimeText, _viewer.ShowTime)) _viewer.ShowTime = !_viewer.ShowTime;
                     break;
                 case ToolItem.Scene:
-                    if (IconButton(rect, LogViewerIcon.Scene, "Scene", _viewer.ShowScene)) _viewer.ShowScene = !_viewer.ShowScene;
-                    GUI.Label(rect, _viewer.SceneName, _skin.SmallLabel);
+                    if (ToolButton(rect, LogViewerIcon.Scene, _viewer.SceneName, _viewer.ShowScene)) _viewer.ShowScene = !_viewer.ShowScene;
                     break;
                 case ToolItem.Memory:
-                    if (IconButton(rect, LogViewerIcon.Memory, "Memory", _viewer.ShowMemory)) _viewer.ShowMemory = !_viewer.ShowMemory;
-                    GUI.Label(rect, _viewer.MemoryText, _skin.SmallLabel);
+                    if (ToolButton(rect, LogViewerIcon.Memory, _viewer.MemoryText, _viewer.ShowMemory)) _viewer.ShowMemory = !_viewer.ShowMemory;
                     break;
                 case ToolItem.Fps:
-                    if (IconButton(rect, LogViewerIcon.Fps, "FPS", _viewer.ShowFps)) _viewer.ShowFps = !_viewer.ShowFps;
-                    GUI.Label(rect, _viewer.FpsText, _skin.SmallLabel);
+                    if (ToolButton(rect, LogViewerIcon.Fps, _viewer.FpsText, _viewer.ShowFps)) _viewer.ShowFps = !_viewer.ShowFps;
                     break;
                 case ToolItem.Graph:
-                    if (IconButton(rect, LogViewerIcon.Graph, "Graph", _viewer.ShowGraph)) _viewer.ShowGraph = !_viewer.ShowGraph;
+                    if (ToolButton(rect, LogViewerIcon.Graph, "Graph", _viewer.ShowGraph)) _viewer.ShowGraph = !_viewer.ShowGraph;
                     break;
                 case ToolItem.Search:
                     DrawSearch(rect);
                     break;
                 case ToolItem.Copy:
-                    if (IconButton(rect, LogViewerIcon.Copy, "Copy", false)) CopySelected();
+                    if (ToolButton(rect, LogViewerIcon.Copy, "Copy", false)) CopySelected();
                     break;
                 case ToolItem.Save:
-                    if (IconButton(rect, LogViewerIcon.Save, "Save", false)) _viewer.SaveToFile();
+                    if (ToolButton(rect, LogViewerIcon.Save, "Save", false)) _viewer.SaveToFile();
                     break;
                 case ToolItem.Info:
-                    if (IconButton(rect, LogViewerIcon.Info, "Info", false))
+                    if (ToolButton(rect, LogViewerIcon.Info, "Info", false))
                     {
                         _showInfo = true;
                         _infoRefreshTime = 0f;
@@ -394,7 +397,7 @@ namespace HuliacDev.Debugging
         {
             LogStore store = _viewer.Store;
             bool visible = store.IsKindVisible(kind);
-            if (IconButton(rect, KindIcon(kind), GetCountText(kind), visible, KindColor(kind)))
+            if (ToolButton(rect, KindIcon(kind), GetCountText(kind), visible, KindColor(kind)))
             {
                 store.SetKindVisible(kind, !visible);
                 ScrollToSelected();
@@ -404,44 +407,48 @@ namespace HuliacDev.Debugging
             _skin.Fill(new Rect(rect.x + 1f, rect.yMax - mark - 1f, rect.width - 2f, mark), KindColor(kind));
         }
 
-        /// <summary>종류별 개수 글자. 개수가 바뀔 때만 새로 만듦.</summary>
+        /// <summary>종류별 개수 글자(아이콘이 종류를 나타내므로 숫자만). 개수가 바뀔 때만 새로 만들어, 1000개가 넘어도 매 이벤트 할당하지 않음.</summary>
         private string GetCountText(LogKind kind)
         {
             int index = (int)kind;
             int count = _viewer.Store.GetCount(kind);
             if (_countTexts[index] != null && _shownCounts[index] == count) return _countTexts[index];
 
-            string label = kind == LogKind.Log ? "Log " : kind == LogKind.Warning ? "Warning " : "Error ";
-            _countTexts[index] = label + count.ToString(CultureInfo.InvariantCulture);
+            _countTexts[index] = GetNumberText(count);
             _shownCounts[index] = count;
             return _countTexts[index];
         }
 
-        /// <summary>아이콘 버튼의 폭.</summary>
+        /// <summary>도구 모음 버튼의 폭. 아래 글자 폭에 맞추되 아이콘보다 좁지 않게 함.</summary>
         private float MeasureText(string text, float size)
         {
             _content.text = text;
-            return Mathf.Max(size * 2f, _iconButton.CalcSize(_content).x + size * 0.5f);
+            return Mathf.Max(size * 1.6f, _topButton.CalcSize(_content).x);
         }
 
-        /// <summary>왼쪽에 아이콘이 있는 버튼. 켜진 토글이면 강조 색. 아이콘 파일이 없으면 아이콘 자리를 비워 둠.</summary>
-        private bool IconButton(Rect rect, LogViewerIcon icon, string text, bool on)
+        /// <summary>도구 모음 버튼. 아이콘을 위 가운데에, 글자를 아래에 둠. 켜진 토글이면 강조 색. 아이콘 파일이 없으면 그 자리를 비워 둠.</summary>
+        private bool ToolButton(Rect rect, LogViewerIcon icon, string text, bool on)
         {
-            return IconButton(rect, icon, text, on, on ? Color.white : DebugGui.Text);
+            return ToolButton(rect, icon, text, on, on ? Color.white : DebugGui.Text);
         }
 
-        private bool IconButton(Rect rect, LogViewerIcon icon, string text, bool on, Color tint)
+        private bool ToolButton(Rect rect, LogViewerIcon icon, string text, bool on, Color tint)
         {
             Texture2D texture = LogViewerIcons.Get(icon);
-            bool clicked = GUI.Button(rect, text, on ? _iconActiveButton : _iconButton);
-            if (texture) DrawIcon(texture, IconRect(rect), tint);
+            bool clicked = GUI.Button(rect, text, on ? _topActiveButton : _topButton);
+            if (texture)
+            {
+                float iconSize = Mathf.Round(rect.height * 0.42f);
+                DrawIcon(texture, new Rect(rect.x + (rect.width - iconSize) * 0.5f, rect.y + rect.height * 0.1f, iconSize, iconSize), tint);
+            }
+
             return clicked;
         }
 
-        /// <summary>버튼 왼쪽 아이콘 자리. 아래에 작은 글(지금 값)이 오는 버튼이 있어 가운데보다 조금 위에 둠.</summary>
+        /// <summary>버튼 왼쪽 아이콘 자리(검색 칸, 정보 화면 버튼).</summary>
         private Rect IconRect(Rect rect)
         {
-            return new Rect(rect.x + _skin.Button.padding.left, rect.y + (rect.height - _iconSize) * 0.35f, _iconSize, _iconSize);
+            return new Rect(rect.x + _skin.Button.padding.left, rect.y + (rect.height - _iconSize) * 0.5f, _iconSize, _iconSize);
         }
 
         private static void DrawIcon(Texture2D texture, Rect rect, Color tint)

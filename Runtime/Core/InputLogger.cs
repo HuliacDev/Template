@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
 using Microsoft.Extensions.Logging;
+using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.Utilities;
 using UnityEngine.InputSystem.LowLevel;
 using VContainer.Unity;
 using ZLogger;
@@ -17,12 +22,22 @@ namespace HuliacDev.Core
     /// 게임패드 트리거는 버튼 컨트롤이라 눌림 기준을 넘으면 남김.
     /// </para>
     /// <para>
+    /// 무엇을 하려고 누른 것인지 알 수 있게, 그 버튼에 묶인 켜진 입력 액션("(action: Debug/ToggleInspector)")과
+    /// 마우스로 누른 자리의 맨 위 uGUI 오브젝트("(UI: 장면/Canvas/StartButton)")를 같은 줄 끝에 붙임. 해당하는 것이 없으면 붙이지 않음.
+    /// 눌러서 실제로 바뀐 것은 그 기능 쪽이 따로 남김(예: GameManagerBase의 로그 뷰어·인스펙터 열고 닫기, RuntimeInspectorPanel의 고르기·값 바꾸기).
+    /// </para>
+    /// <para>
     /// RootLifetimeScope.ConfigureInputLog가 엔트리포인트로 등록하며 항상 켜져 있음. 남기지 않으려면 그 메서드를 빈 본문으로 override함.
     /// </para>
     /// </summary>
     public sealed class InputLogger : IStartable, IDisposable
     {
         private readonly ILogger<InputLogger> _logger;
+        private readonly List<InputAction> _enabledActions = new List<InputAction>();
+        private readonly List<RaycastResult> _raycastResults = new List<RaycastResult>();
+        private readonly StringBuilder _detail = new StringBuilder(128);
+        private PointerEventData _pointerData;
+        private EventSystem _pointerDataOwner;
 
         /// <summary>
         /// 로그를 남길 로거를 주입받음.
@@ -63,9 +78,101 @@ namespace HuliacDev.Core
                 if (control is ButtonControl button && !button.isPressed
                     && button.ReadValueFromEvent(eventPtr, out float value) && button.IsValueConsideredPressed(value))
                 {
-                    _logger.ZLogInformation($"[InputLogger] Pressed {control.path}");
+                    string detail = DescribeTarget(control, device, eventPtr);
+                    _logger.ZLogInformation($"[InputLogger] Pressed {control.path}{detail}");
                 }
             }
+        }
+
+        /// <summary>
+        /// 눌린 버튼에 묶인 켜진 입력 액션과, 마우스면 누른 자리의 맨 위 uGUI 오브젝트를 " (action: …) (UI: …)" 형태로 만듦. 없으면 빈 문자열.
+        /// 누를 때만 불리므로 그때의 문자열 할당은 허용함. 목록·이벤트 데이터는 다시 씀.
+        /// 장면의 레이캐스터가 예외를 던져도 기본 "Pressed" 줄은 남도록 덧붙일 내용만 버림.
+        /// </summary>
+        private string DescribeTarget(InputControl control, InputDevice device, InputEventPtr eventPtr)
+        {
+            _detail.Clear();
+            try
+            {
+                AppendActions(control);
+                if (device is Mouse mouse) AppendUiTarget(mouse, eventPtr);
+            }
+            catch (Exception)
+            {
+                _detail.Clear();
+            }
+            finally
+            {
+                // 다음 입력까지 액션·결과 참조를 붙들지 않게 비움.
+                _enabledActions.Clear();
+                _raycastResults.Clear();
+            }
+
+            return _detail.Length == 0 ? string.Empty : _detail.ToString();
+        }
+
+        /// <summary>이 컨트롤에 묶인 지금 켜진 입력 액션 이름(맵/액션)을 붙임.</summary>
+        private void AppendActions(InputControl control)
+        {
+            _enabledActions.Clear();
+            InputSystem.ListEnabledActions(_enabledActions);
+            bool first = true;
+            for (int i = 0; i < _enabledActions.Count; i++)
+            {
+                InputAction action = _enabledActions[i];
+                ReadOnlyArray<InputControl> controls = action.controls;
+                for (int c = 0; c < controls.Count; c++)
+                {
+                    if (controls[c] != control) continue;
+
+                    _detail.Append(first ? " (action: " : ", ");
+                    if (action.actionMap != null && !string.IsNullOrEmpty(action.actionMap.name)) _detail.Append(action.actionMap.name).Append('/');
+                    _detail.Append(action.name);
+                    first = false;
+                    break;
+                }
+            }
+
+            if (!first) _detail.Append(')');
+        }
+
+        /// <summary>
+        /// 마우스 자리에서 EventSystem 레이캐스트로 맨 위 오브젝트를 찾아 그 장면 경로를 붙임. 보통 uGUI이고, 장면에 Physics Raycaster가 있으면
+        /// 3D·2D 오브젝트도 잡힘. 클릭과 위치가 한 이벤트에 함께 오면(원격 제어, 프레임이 밀린 때) 아직 적용되지 않은 이벤트의 위치를 씀.
+        /// </summary>
+        private void AppendUiTarget(Mouse mouse, InputEventPtr eventPtr)
+        {
+            EventSystem eventSystem = EventSystem.current;
+            if (!eventSystem) return;
+
+            if (_pointerData == null || _pointerDataOwner != eventSystem)
+            {
+                _pointerData = new PointerEventData(eventSystem);
+                _pointerDataOwner = eventSystem;
+            }
+
+            _pointerData.position = mouse.position.ReadValueFromEvent(eventPtr, out Vector2 eventPosition) ? eventPosition : mouse.position.ReadValue();
+            _raycastResults.Clear();
+            eventSystem.RaycastAll(_pointerData, _raycastResults);
+            if (_raycastResults.Count == 0) return;
+
+            GameObject target = _raycastResults[0].gameObject;
+            if (!target) return;
+
+            _detail.Append(" (UI: ").Append(target.scene.name).Append('/');
+            AppendPath(target.transform);
+            _detail.Append(')');
+        }
+
+        private void AppendPath(Transform target)
+        {
+            if (target.parent)
+            {
+                AppendPath(target.parent);
+                _detail.Append('/');
+            }
+
+            _detail.Append(target.name);
         }
 
         /// <summary>

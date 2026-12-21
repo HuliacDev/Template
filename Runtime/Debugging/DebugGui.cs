@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace HuliacDev.Debugging
@@ -25,6 +26,23 @@ namespace HuliacDev.Debugging
         public static readonly Color FpsColor = new Color(0.35f, 0.85f, 0.4f, 1f);
         public static readonly Color MemoryColor = new Color(0.35f, 0.65f, 1f, 1f);
 
+        // 런타임 인스펙터가 쓰는 Unity 에디터(어두운 테마) 색.
+        internal static readonly Color EditorBackground = new Color(0.22f, 0.22f, 0.22f, 1f);
+        internal static readonly Color EditorHeader = new Color(0.243f, 0.243f, 0.243f, 1f);
+        internal static readonly Color EditorTab = new Color(0.157f, 0.157f, 0.157f, 1f);
+        internal static readonly Color EditorField = new Color(0.165f, 0.165f, 0.165f, 1f);
+        internal static readonly Color EditorFieldBorder = new Color(0.13f, 0.13f, 0.13f, 1f);
+        internal static readonly Color EditorFocusBorder = new Color(0.23f, 0.47f, 0.73f, 1f);
+        internal static readonly Color EditorButton = new Color(0.345f, 0.345f, 0.345f, 1f);
+        internal static readonly Color EditorButtonHover = new Color(0.4f, 0.4f, 0.4f, 1f);
+        internal static readonly Color EditorButtonBorder = new Color(0.19f, 0.19f, 0.19f, 1f);
+        internal static readonly Color EditorLine = new Color(0.1f, 0.1f, 0.1f, 1f);
+        internal static readonly Color EditorSelected = new Color(0.17f, 0.36f, 0.53f, 1f);
+        internal static readonly Color EditorActive = new Color(0.23f, 0.45f, 0.7f, 1f);
+        internal static readonly Color EditorText = new Color(0.82f, 0.82f, 0.82f, 1f);
+        internal static readonly Color EditorDimText = new Color(0.55f, 0.55f, 0.55f, 1f);
+        internal static readonly Color EditorCheck = new Color(0.86f, 0.86f, 0.86f, 1f);
+
         // 끌기 상태. 한 번에 한 곳만 끌 수 있으므로 정적으로 둠.
         private static Vector2 _dragStart;
         private static int _dragOwner;
@@ -51,6 +69,94 @@ namespace HuliacDev.Debugging
             texture.SetPixel(0, 0, color);
             texture.Apply(false, true);
             return texture;
+        }
+
+        /// <summary>가운데를 fill로, 가장자리 1픽셀을 border로 칠한 3×3 텍스처. GUIStyle.border를 1로 두고 늘려 씀. 만든 쪽이 파괴함.</summary>
+        internal static Texture2D CreateBorderTexture(Color fill, Color border)
+        {
+            Texture2D texture = new Texture2D(3, 3, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            Color32[] pixels = new Color32[9];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = border;
+            pixels[4] = fill;
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        /// <summary>
+        /// 체크박스 그림(32×32). check면 안에 체크 표시를 그림. 만든 쪽이 파괴함.
+        /// </summary>
+        internal static Texture2D CreateCheckboxTexture(Color fill, Color border, Color mark, bool check)
+        {
+            const int n = 32;
+            Texture2D texture = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            Color32[] pixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    bool edge = x < 2 || y < 2 || x >= n - 2 || y >= n - 2;
+                    Color color = edge ? border : fill;
+                    // 체크 표시: (7,15)→(13,9)→(25,22) 두 선분(아래가 y=0). 선분까지 거리가 2.2 안이면 칠함.
+                    if (check && !edge && (Distance(x, y, 7f, 15f, 13f, 9f) < 2.2f || Distance(x, y, 13f, 9f, 25f, 22f) < 2.2f)) color = mark;
+                    pixels[y * n + x] = color;
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        /// <summary>펼치기 화살표(흰 삼각형, 32×32). down이면 아래, 아니면 오른쪽을 가리킴. GUI.color로 색을 입혀 씀. 만든 쪽이 파괴함.</summary>
+        internal static Texture2D CreateArrowTexture(bool down)
+        {
+            const int n = 32;
+            Texture2D texture = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            Color32[] pixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    // 아래 방향: 위 변 y=22(가로 8~24)에서 꼭짓점 (16,10)으로. 오른쪽 방향은 x와 y를 바꿔 같은 모양을 돌림.
+                    float u = down ? x : 31 - y;
+                    float v = down ? y : x;
+                    float half = (v - 10f) * (8f / 12f);
+                    bool inside = down
+                        ? v >= 10f && v <= 22f && Mathf.Abs(u - 16f) <= half
+                        : v >= 10f && v <= 22f && Mathf.Abs(u - 16f) <= (22f - v) * (8f / 12f);
+                    pixels[y * n + x] = inside ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private static float Distance(float px, float py, float ax, float ay, float bx, float by)
+        {
+            float dx = bx - ax;
+            float dy = by - ay;
+            float t = Mathf.Clamp01(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy));
+            float ex = px - (ax + dx * t);
+            float ey = py - (ay + dy * t);
+            return Mathf.Sqrt(ex * ex + ey * ey);
         }
 
         /// <summary>
@@ -146,7 +252,6 @@ namespace HuliacDev.Debugging
         public readonly GUIStyle Label;
         public readonly GUIStyle DimLabel;
         public readonly GUIStyle BoldLabel;
-        public readonly GUIStyle SmallLabel;
         public readonly GUIStyle WrapLabel;
         public readonly GUIStyle Button;
         public readonly GUIStyle ActiveButton;
@@ -160,27 +265,42 @@ namespace HuliacDev.Debugging
         public readonly Texture2D BarTexture;
         public readonly Texture2D ActiveTexture;
         public readonly Texture2D SelectedTexture;
+        // 에디터 테마에서만 만드는 것(기본 테마에서는 null). 런타임 인스펙터가 씀.
+        public readonly GUIStyle Popup;
+        public readonly GUIStyle Header;
+        public readonly GUIStyle Tab;
+        public readonly GUIStyle Checkbox;
+        public readonly Texture2D LineTexture;
+        public readonly Texture2D ArrowDown;
+        public readonly Texture2D ArrowRight;
+        public readonly bool EditorTheme;
         public readonly float Size;
         public readonly int FontSize;
 
-        public DebugGuiSkin(float size)
+        /// <summary>
+        /// 한 줄 높이 size에 맞춘 스킨을 만듦. editorTheme이면 Unity 에디터 인스펙터처럼 회색 바탕, 테두리 있는 입력 칸·버튼, 체크박스를 씀.
+        /// </summary>
+        public DebugGuiSkin(float size, bool editorTheme = false)
         {
             Size = size;
-            FontSize = Mathf.Max(8, Mathf.RoundToInt(size * 0.5f));
+            EditorTheme = editorTheme;
+            FontSize = Mathf.Max(8, Mathf.RoundToInt(size * (editorTheme ? 0.48f : 0.5f)));
+            Color text = editorTheme ? DebugGui.EditorText : DebugGui.Text;
+            Color dimText = editorTheme ? DebugGui.EditorDimText : DebugGui.DimText;
 
             White = DebugGui.CreateTexture(Color.white);
-            BackgroundTexture = DebugGui.CreateTexture(DebugGui.Background);
-            RowEvenTexture = DebugGui.CreateTexture(DebugGui.RowEven);
-            RowOddTexture = DebugGui.CreateTexture(DebugGui.RowOdd);
-            BarTexture = DebugGui.CreateTexture(DebugGui.Bar);
-            ActiveTexture = DebugGui.CreateTexture(DebugGui.Active);
-            SelectedTexture = DebugGui.CreateTexture(DebugGui.Selected);
+            BackgroundTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorBackground : DebugGui.Background);
+            RowEvenTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorBackground : DebugGui.RowEven);
+            RowOddTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorField : DebugGui.RowOdd);
+            BarTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorHeader : DebugGui.Bar);
+            ActiveTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorActive : DebugGui.Active);
+            SelectedTexture = DebugGui.CreateTexture(editorTheme ? DebugGui.EditorSelected : DebugGui.Selected);
 
             Skin = Object.Instantiate(GUI.skin);
             Skin.hideFlags = HideFlags.HideAndDontSave;
             int padding = Mathf.RoundToInt(size * 0.2f);
 
-            Label = MakeStyle(Skin.label, DebugGui.Text, null);
+            Label = MakeStyle(Skin.label, text, null);
             Label.alignment = TextAnchor.MiddleLeft;
             Label.clipping = TextClipping.Clip;
             Label.wordWrap = false;
@@ -189,14 +309,8 @@ namespace HuliacDev.Debugging
             Label.richText = false;
             Skin.label = Label;
 
-            DimLabel = new GUIStyle(Label) { normal = { textColor = DebugGui.DimText } };
+            DimLabel = new GUIStyle(Label) { normal = { textColor = dimText } };
             BoldLabel = new GUIStyle(Label) { fontStyle = FontStyle.Bold };
-            SmallLabel = new GUIStyle(Label)
-            {
-                fontSize = Mathf.Max(8, Mathf.RoundToInt(FontSize * 0.85f)),
-                alignment = TextAnchor.LowerLeft,
-                padding = new RectOffset(2, 2, 1, 1)
-            };
             WrapLabel = new GUIStyle(Label)
             {
                 wordWrap = true,
@@ -204,7 +318,7 @@ namespace HuliacDev.Debugging
                 padding = new RectOffset(padding, padding, padding, padding)
             };
 
-            Button = MakeStyle(Skin.button, DebugGui.Text, BarTexture);
+            Button = MakeStyle(Skin.button, text, BarTexture);
             Button.hover.background = ActiveTexture;
             Button.active.background = SelectedTexture;
             Button.alignment = TextAnchor.MiddleCenter;
@@ -227,16 +341,16 @@ namespace HuliacDev.Debugging
             Skin.textArea = new GUIStyle(TextField) { wordWrap = true, alignment = TextAnchor.UpperLeft };
 
             Skin.toggle.fontSize = FontSize;
-            Skin.toggle.normal.textColor = DebugGui.Text;
-            Skin.toggle.onNormal.textColor = DebugGui.Text;
+            Skin.toggle.normal.textColor = text;
+            Skin.toggle.onNormal.textColor = text;
 
             Row = new GUIStyle(Label) { normal = { background = RowEvenTexture } };
             Box = new GUIStyle { normal = { background = BackgroundTexture } };
             Skin.box = new GUIStyle(Box);
             Skin.window = new GUIStyle
             {
-                normal = { background = BarTexture, textColor = DebugGui.Text },
-                onNormal = { background = BarTexture, textColor = DebugGui.Text },
+                normal = { background = BarTexture, textColor = text },
+                onNormal = { background = BarTexture, textColor = text },
                 padding = new RectOffset(padding, padding, padding, padding),
                 border = new RectOffset(0, 0, 0, 0)
             };
@@ -264,6 +378,125 @@ namespace HuliacDev.Debugging
             Skin.horizontalSliderThumb = MakeBar(Skin.horizontalSliderThumb, ActiveTexture);
             Skin.horizontalSliderThumb.fixedWidth = Mathf.Max(8f, size * 0.5f);
             Skin.horizontalSliderThumb.fixedHeight = Mathf.Max(6f, size * 0.3f);
+
+            if (editorTheme) ApplyEditorTheme(size, padding, ref Popup, ref Header, ref Tab, ref Checkbox, ref LineTexture, ref ArrowDown, ref ArrowRight);
+        }
+
+        // 에디터 테마에서 만든 텍스처. Dispose에서 함께 파괴함.
+        private readonly List<Texture2D> _extraTextures = new List<Texture2D>();
+
+        private Texture2D Keep(Texture2D texture)
+        {
+            _extraTextures.Add(texture);
+            return texture;
+        }
+
+        /// <summary>
+        /// 에디터 인스펙터처럼 보이게 입력 칸·버튼에 1픽셀 테두리를 두르고, 고르는 칸(Popup)·컴포넌트 머리(Header)·창 탭(Tab)·체크박스·화살표를 만듦.
+        /// 테두리는 3×3 텍스처를 GUIStyle.border 1로 늘려 그림.
+        /// </summary>
+        private void ApplyEditorTheme(float size, int padding, ref GUIStyle popup, ref GUIStyle header, ref GUIStyle tab, ref GUIStyle checkbox,
+            ref Texture2D line, ref Texture2D arrowDown, ref Texture2D arrowRight)
+        {
+            RectOffset one = new RectOffset(1, 1, 1, 1);
+            Texture2D field = Keep(DebugGui.CreateBorderTexture(DebugGui.EditorField, DebugGui.EditorFieldBorder));
+            Texture2D fieldFocus = Keep(DebugGui.CreateBorderTexture(DebugGui.EditorField, DebugGui.EditorFocusBorder));
+            Texture2D button = Keep(DebugGui.CreateBorderTexture(DebugGui.EditorButton, DebugGui.EditorButtonBorder));
+            Texture2D buttonHover = Keep(DebugGui.CreateBorderTexture(DebugGui.EditorButtonHover, DebugGui.EditorButtonBorder));
+            Texture2D buttonDown = Keep(DebugGui.CreateBorderTexture(DebugGui.EditorActive, DebugGui.EditorButtonBorder));
+            int margin = Mathf.Max(1, Mathf.RoundToInt(size * 0.07f));
+
+            TextField.normal.background = field;
+            TextField.hover.background = field;
+            TextField.active.background = fieldFocus;
+            TextField.focused.background = fieldFocus;
+            TextField.focused.textColor = DebugGui.EditorText;
+            TextField.normal.textColor = DebugGui.EditorText;
+            TextField.hover.textColor = DebugGui.EditorText;
+            TextField.border = one;
+            TextField.margin = new RectOffset(margin, margin, margin, margin);
+
+            Button.normal.background = button;
+            Button.hover.background = buttonHover;
+            Button.active.background = buttonDown;
+            Button.focused.background = button;
+            Button.border = one;
+            Button.margin = new RectOffset(margin, margin, margin, margin);
+            ActiveButton.normal.background = buttonDown;
+            ActiveButton.border = one;
+            ActiveButton.margin = Button.margin;
+
+            // 에디터의 고르는 칸: 입력 칸 바탕에 글자는 왼쪽, 오른쪽에 ▼ 자리를 비워 둠(화살표는 쓰는 쪽이 그림).
+            popup = new GUIStyle(Button)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(padding, Mathf.RoundToInt(size * 0.7f), 0, 0),
+                clipping = TextClipping.Clip
+            };
+            popup.normal.background = button;
+            popup.hover.background = buttonHover;
+
+            header = new GUIStyle(Label) { fontStyle = FontStyle.Bold };
+            header.normal.background = Keep(DebugGui.CreateTexture(DebugGui.EditorHeader));
+            tab = new GUIStyle(Label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            tab.normal.background = Keep(DebugGui.CreateTexture(DebugGui.EditorTab));
+
+            checkbox = new GUIStyle
+            {
+                normal = { background = Keep(DebugGui.CreateCheckboxTexture(DebugGui.EditorField, DebugGui.EditorFieldBorder, DebugGui.EditorCheck, false)) },
+                onNormal = { background = Keep(DebugGui.CreateCheckboxTexture(DebugGui.EditorField, DebugGui.EditorFieldBorder, DebugGui.EditorCheck, true)) },
+                hover = { background = Keep(DebugGui.CreateCheckboxTexture(DebugGui.EditorField, DebugGui.EditorFocusBorder, DebugGui.EditorCheck, false)) },
+                onHover = { background = Keep(DebugGui.CreateCheckboxTexture(DebugGui.EditorField, DebugGui.EditorFocusBorder, DebugGui.EditorCheck, true)) }
+            };
+            checkbox.active.background = checkbox.hover.background;
+            checkbox.onActive.background = checkbox.onHover.background;
+
+            line = Keep(DebugGui.CreateTexture(DebugGui.EditorLine));
+            arrowDown = Keep(DebugGui.CreateArrowTexture(true));
+            arrowRight = Keep(DebugGui.CreateArrowTexture(false));
+
+            Skin.verticalScrollbar.normal.background = Keep(DebugGui.CreateTexture(DebugGui.EditorBackground));
+            Texture2D thumb = Keep(DebugGui.CreateTexture(new Color(0.37f, 0.37f, 0.37f, 1f)));
+            Skin.verticalScrollbarThumb.normal.background = thumb;
+            Skin.verticalScrollbarThumb.hover.background = thumb;
+            Skin.verticalScrollbarThumb.active.background = thumb;
+            Skin.horizontalScrollbar.normal.background = Skin.verticalScrollbar.normal.background;
+            Skin.horizontalScrollbarThumb.normal.background = thumb;
+            Skin.horizontalScrollbarThumb.hover.background = thumb;
+            Skin.horizontalScrollbarThumb.active.background = thumb;
+        }
+
+        /// <summary>체크박스를 rect 가운데에 줄 높이의 0.6 크기로 그림. 눌렀으면 바뀐 값을 돌려줌. 에디터 테마가 아니면 기본 토글.</summary>
+        public bool DrawCheckbox(Rect rect, bool value)
+        {
+            if (Checkbox == null) return GUI.Toggle(rect, value, GUIContent.none);
+
+            float box = Mathf.Round(Size * 0.6f);
+            Rect boxRect = new Rect(rect.x + Mathf.Round((rect.width - box) * 0.5f), rect.y + Mathf.Round((rect.height - box) * 0.5f), box, box);
+            return GUI.Toggle(boxRect, value, GUIContent.none, Checkbox);
+        }
+
+        /// <summary>펼치기·접기 버튼. 에디터 테마면 삼각형 그림을, 아니면 ▼·► 글자를 씀. 눌렸으면 true.</summary>
+        public bool FoldoutButton(Rect rect, bool open)
+        {
+            if (!ArrowDown) return GUI.Button(rect, open ? "\u25BC" : "\u25BA", Label);
+
+            bool clicked = GUI.Button(rect, GUIContent.none, GUIStyle.none);
+            DrawArrow(rect, open, DebugGui.EditorDimText);
+            return clicked;
+        }
+
+        /// <summary>펼치기 화살표를 rect 가운데에 그림(Repaint 때만).</summary>
+        public void DrawArrow(Rect rect, bool open, Color tint)
+        {
+            Texture2D texture = open ? ArrowDown : ArrowRight;
+            if (!texture || Event.current.type != EventType.Repaint) return;
+
+            float arrow = Mathf.Round(Size * 0.55f);
+            Color previous = GUI.color;
+            GUI.color = tint;
+            GUI.DrawTexture(new Rect(rect.x + (rect.width - arrow) * 0.5f, rect.y + (rect.height - arrow) * 0.5f, arrow, arrow), texture);
+            GUI.color = previous;
         }
 
         /// <summary>만든 텍스처와 스킨을 파괴함.</summary>
@@ -276,6 +509,8 @@ namespace HuliacDev.Debugging
             Destroy(BarTexture);
             Destroy(ActiveTexture);
             Destroy(SelectedTexture);
+            for (int i = 0; i < _extraTextures.Count; i++) Destroy(_extraTextures[i]);
+            _extraTextures.Clear();
             Destroy(Skin);
         }
 

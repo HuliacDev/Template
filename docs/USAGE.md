@@ -80,7 +80,7 @@ void OnVideoFinished() => _inactivityTimer?.Resume();
 
 ## InputLogger (입력 로그)
 
-키보드 키·마우스 버튼·조이스틱(게임패드 포함) 버튼을 누를 때마다 로그에 `[InputLogger] Pressed /Keyboard/space` 처럼 한 줄씩 남깁니다. 현장에서 버튼이 안 먹는다거나 무입력 복귀가 이상할 때 입력이 앱에 실제로 들어왔는지 로그 파일로 확인하는 용도입니다. 누를 때만 남기고 뗄 때·마우스 이동·스틱·터치는 남기지 않습니다(게임패드 트리거는 끝까지 당겨 눌림 기준을 넘으면 버튼으로 남김). 경로 앞부분이 장치 이름이라 조이스틱이 여러 대여도 어느 장치인지 알 수 있습니다.
+키보드 키·마우스 버튼·조이스틱(게임패드 포함) 버튼을 누를 때마다 로그에 `[InputLogger] Pressed /Keyboard/space` 처럼 한 줄씩 남깁니다. 현장에서 버튼이 안 먹는다거나 무입력 복귀가 이상할 때 입력이 앱에 실제로 들어왔는지 로그 파일로 확인하는 용도입니다. 누를 때만 남기고 뗄 때·마우스 이동·스틱·터치는 남기지 않습니다(게임패드 트리거는 끝까지 당겨 눌림 기준을 넘으면 버튼으로 남김). 경로 앞부분이 장치 이름이라 조이스틱이 여러 대여도 어느 장치인지 알 수 있습니다. 그 버튼에 켜진 입력 액션이 묶여 있으면 `(action: System/ToggleInspector)` 처럼, 마우스로 uGUI를 눌렀으면 맨 위 오브젝트를 `(UI: 장면/Canvas/StartButton)` 처럼 같은 줄 끝에 붙여 무엇을 하려고 누른 것인지 보입니다. 눌러서 바뀐 결과는 그 기능 쪽 로그(로그 뷰어·인스펙터 열고 닫기, 인스펙터의 고르기·값 바꾸기)에 남습니다.
 
 `RootLifetimeScope` 가 등록해 항상 켜져 있으며 씬 배치는 필요 없습니다. 남기지 않으려면 파생 스코프에서 `ConfigureInputLog` 를 빈 본문으로 override합니다.
 
@@ -523,12 +523,15 @@ public class GameLifetimeScope : RootLifetimeScope
 
 **로그 뷰어(`LogViewer`, D 키)** — 화면 전체에 Unity 로그를 보여 줍니다.
 
-- 위 도구 모음: `Clear`(지우기), `Collapse`(같은 로그 묶기), `Clear On Load`(켜 두면 Single 모드로 장면을 바꿀 때마다 지워 지금 장면의 로그만 보임. Additive로 더할 때는 그대로), `Time`·`Scene`·`Memory`·`FPS`(줄마다 그 로그가 들어온 순간의 값 표시, 버튼 아래 작은 글은 지금 값), `Graph`(아래 칸을 로그별 FPS·메모리 그래프로. FPS는 초록 점, 메모리는 파란 점, 맨 아래 작은 막대는 로그 종류 색이며 칸을 누르면 그 로그를 고름), 검색 칸, `Copy`(고른 로그를 클립보드로), `Save`(`persistentDataPath/logs.txt` 로 저장), `Info`(앱 버전, 빌드한 컴퓨터와 시각(`Build`, 빌드할 때 `StreamingAssets/build_info` 에 저절로 씀), 기기·그래픽·메모리·OS·시각 정보, 도구 모음 버튼 숨기기, 화면 크기(한 줄 높이 16~64, 글자는 그 절반)), 오른쪽에 `Log`·`Warning`·`Error` 거르기와 개수, `Close`. 버튼마다 왼쪽에 아이콘이 있고 켜진 토글은 파란 바탕이 됨.
+- 위 도구 모음: `Clear`(지우기), `Collapse`(같은 로그 묶기), `Clear On Load`(켜 두면 Single 모드로 장면을 바꿀 때마다 지워 지금 장면의 로그만 보임. Additive로 더할 때는 그대로), `Time`·`Scene`·`Memory`·`FPS`(줄마다 그 로그가 들어온 순간의 값 표시, 버튼 아이콘 아래 글은 지금 값), `Graph`(아래 칸을 로그별 FPS·메모리 그래프로. FPS는 초록 점, 메모리는 파란 점, 맨 아래 작은 막대는 로그 종류 색이며 칸을 누르면 그 로그를 고름), 검색 칸, `Copy`(고른 로그를 클립보드로), `Save`(`persistentDataPath/logs.txt` 로 저장), `Info`(앱 버전, 빌드한 컴퓨터와 시각(`Build`, 빌드할 때 `StreamingAssets/build_info` 에 저절로 씀), 기기·그래픽·메모리·OS·시각 정보, 도구 모음 버튼 숨기기, 화면 크기(한 줄 높이 16~64, 글자는 그 절반)), 오른쪽에 로그·경고·오류 거르기와 개수, `Close`. 도구 모음 버튼은 아이콘을 위에, 이름(`Time`·`Scene`·`Memory`·`FPS` 는 지금 값, 거르기 버튼은 개수)을 아래에 두어 폭을 줄였고, 켜진 토글은 파란 바탕이 됨.
 - 줄을 누르면 아래 칸에 스택 추적, 맨 아래 줄에 그 로그의 시각·장면·메모리·FPS가 보입니다. 누른 채 끌면 스크롤됩니다(터치 화면).
 - 로그와 기록이 20MB(`maxSizeMb`)를 넘으면 모두 지우고 그 사실을 첫 줄에 남깁니다. 보기 설정은 PlayerPrefs(`HuliacDev.LogViewer.*`)에 남고, 열림 상태는 남기지 않아 앱을 켜면 늘 닫혀 있습니다.
 - 정보 화면의 `User` 줄에는 `LogViewer.UserData` 에 넣은 글(설치 장소 등)이 보입니다. 코드에서는 `Show`·`Hide`·`Toggle`·`Clear`·`SaveToFile` 을 부를 수 있습니다.
 
-**런타임 인스펙터(`RuntimeInspectorPanel`, I 키)** — `SystemCanvas` 의 `Container` 자리(오른쪽)에 위는 하이어라키, 아래는 인스펙터를 그립니다. 캔버스 배율을 따릅니다.
+**런타임 인스펙터(`RuntimeInspectorPanel`, I 키)** — `SystemCanvas` 의 `Container` 자리(오른쪽)에 위는 하이어라키, 아래는 인스펙터를 Unity 에디터(어두운 테마)처럼 그립니다. 캔버스 배율을 따릅니다.
+
+- 창 크기: 왼쪽 가장자리를 끌면 폭, 아래 가장자리를 끌면 높이, 왼쪽 아래 모서리는 둘 다 바뀝니다(오른쪽·위는 그대로). `Inspector` 탭을 위아래로 끌면 하이어라키와 인스펙터의 나눔이 바뀝니다. 가장자리나 탭을 두 번 누르면 처음 크기로 돌아갑니다. `Hierarchy` 탭 줄 오른쪽 `Aa` 슬라이더로 글자·줄 크기(한 줄 높이 16~64)를 바꿉니다. 모두 PlayerPrefs(`HuliacDev.RuntimeInspector.*`)에 남고, 해상도가 바뀌어 창이 화면 밖으로 나가면 안으로 들입니다.
+- 로그: 고른 오브젝트(`Selected 장면/경로`), 바꾼 값(`Set 오브젝트.컴포넌트.멤버 = 값`, 글자 입력·끌기는 멈춘 뒤 한 줄), 켜고 끄기, 컴포넌트 더하기·빼기, 버튼 메서드를 `[RuntimeInspector]` 로 남깁니다. I 키로 열고 닫은 것은 `[GameManagerBase]` 가 남깁니다.
 
 - 하이어라키: 불러온 장면과 DontDestroyOnLoad. 누르면 고르고, Ctrl은 더하기·빼기, Shift는 범위. 검색 칸에 이름 일부를 적으면 맞는 오브젝트만 보입니다. 길게 누른 뒤 끌어서 인스펙터의 오브젝트 참조 칸에 놓으면 그 오브젝트(또는 그 형식의 컴포넌트)가 들어갑니다. 맨 아래 줄은 고른 오브젝트의 경로입니다.
 - 인스펙터: GameObject의 켜기·이름·태그·레이어, 컴포넌트 켜기·`Remove`·`Add Component`. public이거나 `[SerializeField]` 인 필드와 getter가 public이고 setter가 있는(읽고 쓰는) 속성을 보이며, `[HideInInspector]`·`[NonSerialized]`·`[Obsolete]` 는 뺍니다. Transform은 Local Position·Local Euler Angles·Local Scale만 보입니다.

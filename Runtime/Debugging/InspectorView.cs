@@ -177,7 +177,8 @@ namespace HuliacDev.Debugging
 
             DebugGui.HandleDragScroll(new Rect(0f, 0f, area.width, area.height), _panel.GetInstanceID() ^ 0x21, ref _scroll, false, true);
             _scroll = GUILayout.BeginScrollView(_scroll);
-            _labelWidth = area.width * 0.4f;
+            // 에디터처럼 이름 칸은 폭의 45%, 한 줄 높이 4개보다 좁지 않게 함.
+            _labelWidth = Mathf.Max(_size * 4f, area.width * 0.45f);
 
             if (_target is GameObject go) DrawGameObject(go);
             else DrawObject(_target);
@@ -203,6 +204,7 @@ namespace HuliacDev.Debugging
 
             if (_componentToRemove)
             {
+                _panel.Report("Removed component " + GetTypeName(_componentToRemove.GetType()) + " from " + _panel.GetPath(_componentToRemove.transform));
                 Object.Destroy(_componentToRemove);
                 _componentToRemove = null;
             }
@@ -211,6 +213,7 @@ namespace HuliacDev.Debugging
             if (_activeTarget)
             {
                 _activeTarget.SetActive(_activeValue);
+                _panel.Report((_activeValue ? "Activated " : "Deactivated ") + _panel.GetPath(_activeTarget.transform));
             }
 
             _activeTarget = null;
@@ -224,6 +227,7 @@ namespace HuliacDev.Debugging
                 _methodOwner = null;
                 if (!(owner is Object unityOwner) || unityOwner)
                 {
+                    _panel.Report("Invoked " + OwnerName(owner) + "." + method.Label);
                     Exception exception = method.Invoke(owner);
                     if (exception != null) Debug.LogException(exception);
                 }
@@ -259,37 +263,55 @@ namespace HuliacDev.Debugging
 
         // ---------- GameObject ----------
 
+        /// <summary>
+        /// 에디터 인스펙터 머리처럼 그림: 첫 줄은 켜기 체크박스와 이름, 둘째 줄은 Tag와 Layer. 그 아래 컴포넌트를 차례로 그리고 Add Component 버튼을 둠.
+        /// </summary>
         private void DrawGameObject(GameObject go)
         {
             long key = go.GetInstanceID();
-            GUILayout.BeginHorizontal(_skin.Row, GUILayout.Height(_size));
-            GUILayout.Label(go.name, _skin.BoldLabel, GUILayout.Height(_size));
-            GUILayout.EndHorizontal();
-
-            BeginRow(0, "Is Active", null);
-            bool active = GUILayout.Toggle(go.activeSelf, GUIContent.none, GUILayout.Height(_size));
-            EndRow();
+            GUILayout.BeginVertical(_skin.Header ?? _skin.Row);
+            GUILayout.Space(_size * 0.15f);
+            GUILayout.BeginHorizontal(GUILayout.Height(_size));
+            GUILayout.Space(Inset);
+            bool active = Checkbox(go.activeSelf);
             if (active != go.activeSelf)
             {
                 _activeTarget = go;
                 _activeValue = active;
             }
 
-            BeginRow(0, "Name", null);
             string name = TextInput(go.name);
-            EndRow();
-            if (!string.Equals(name, go.name, StringComparison.Ordinal)) go.name = name;
+            GUILayout.Space(Inset);
+            GUILayout.EndHorizontal();
+            if (!string.Equals(name, go.name, StringComparison.Ordinal))
+            {
+                _panel.ReportChange("name" + key, "Renamed " + go.name + " to " + name);
+                go.name = name;
+            }
 
-            BeginRow(0, "Tag", null);
-            string tag = TextInput(go.tag);
-            EndRow();
-            if (!string.Equals(tag, go.tag, StringComparison.Ordinal)) TrySetTag(go, tag);
-
-            BeginRow(0, "Layer", null);
-            if (GUILayout.Button(GetLayerLabel(go.layer), GUILayout.Height(_size))) OpenLayerPicker(go, key);
-            EndRow();
+            GUILayout.BeginHorizontal(GUILayout.Height(_size));
+            GUILayout.Space(Inset);
+            GUILayout.Label("Tag", _skin.Label, GUILayout.Width(_size * 1.6f), GUILayout.Height(_size));
+            string tag = TextInput(go.tag, GUILayout.MinWidth(_size * 2f), GUILayout.Height(_size));
+            GUILayout.Label("Layer", _skin.Label, GUILayout.Width(_size * 2f), GUILayout.Height(_size));
+            if (PopupButton(GetLayerLabel(go.layer), GUILayout.MinWidth(_size * 2f))) OpenLayerPicker(go, key);
+            GUILayout.Space(Inset);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(_size * 0.15f);
+            GUILayout.EndVertical();
+            if (!string.Equals(tag, go.tag, StringComparison.Ordinal))
+            {
+                string before = go.tag;
+                TrySetTag(go, tag);
+                // 정의되지 않은 태그는 설정되지 않으므로, 실제로 바뀐 때만 남김.
+                if (!string.Equals(before, go.tag, StringComparison.Ordinal)) _panel.ReportChange("tag" + key, "Set " + go.name + ".tag = " + go.tag);
+            }
             object layerValue = go.layer;
-            if (TakePending(Key(key, 0x4C61), ref layerValue)) go.layer = (int)layerValue;
+            if (TakePending(Key(key, 0x4C61), ref layerValue))
+            {
+                go.layer = (int)layerValue;
+                _panel.Report("Set " + go.name + ".layer = " + GetLayerLabel(go.layer));
+            }
 
             go.GetComponents(_components);
             for (int i = 0; i < _components.Count; i++)
@@ -297,8 +319,13 @@ namespace HuliacDev.Debugging
                 DrawComponent(_components[i], key);
             }
 
+            Separator();
             GUILayout.Space(_size * 0.5f);
-            if (GUILayout.Button("Add Component", GUILayout.Height(_size))) OpenAddComponent(go);
+            GUILayout.BeginHorizontal();
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Add Component", GUILayout.Width(Mathf.Min(_size * 9f, _labelWidth * 1.6f)), GUILayout.Height(_size))) OpenAddComponent(go);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
         }
 
         private static void TrySetTag(GameObject go, string tag)
@@ -325,27 +352,35 @@ namespace HuliacDev.Debugging
 
             long key = Key(parentKey, component.GetInstanceID());
             bool open = IsExpanded(key, true);
-            GUILayout.Space(2f);
-            GUILayout.BeginHorizontal(_skin.Row, GUILayout.Height(_size));
-            if (GUILayout.Button(open ? "▼" : "►", _skin.Label, GUILayout.Width(_size), GUILayout.Height(_size))) QueueToggle(key);
+            // 에디터처럼 컴포넌트 사이에 선을 긋고, 머리 줄(접기·켜기·이름)을 조금 밝은 바탕에 그림.
+            Separator();
+            GUILayout.BeginHorizontal(_skin.Header ?? _skin.Row, GUILayout.Height(_size));
+            if (Foldout(open)) QueueToggle(key);
 
             if (TryGetEnabled(component, out bool enabled))
             {
-                bool next = GUILayout.Toggle(enabled, GUIContent.none, GUILayout.Width(_size), GUILayout.Height(_size));
-                if (next != enabled) SetEnabled(component, next);
+                bool next = Checkbox(enabled);
+                if (next != enabled)
+                {
+                    SetEnabled(component, next);
+                    _panel.Report((next ? "Enabled " : "Disabled ") + OwnerName(component));
+                }
             }
 
             if (GUILayout.Button(GetTypeName(component.GetType()), _skin.BoldLabel, GUILayout.Height(_size))) QueueToggle(key);
             GUILayout.FlexibleSpace();
-            if (!(component is Transform) && GUILayout.Button("Remove", GUILayout.Width(_size * 3f), GUILayout.Height(_size)))
+            if (!(component is Transform) && GUILayout.Button("Remove", GUILayout.Width(_size * 2.6f), GUILayout.Height(_size * 0.8f)))
             {
                 _componentToRemove = component;
             }
 
+            GUILayout.Space(Inset);
             GUILayout.EndHorizontal();
             if (!open) return;
 
+            GUILayout.Space(_size * 0.1f);
             DrawMembers(component, component.GetType(), key, 1);
+            GUILayout.Space(_size * 0.2f);
         }
 
         private static bool TryGetEnabled(Component component, out bool enabled)
@@ -417,7 +452,14 @@ namespace HuliacDev.Debugging
                 long memberKey = Key(key, member.Name.GetHashCode());
                 if (!DrawValue(member.DisplayName, member.Tooltip, member.ValueType, ref value, memberKey, depth, member)) continue;
 
-                if (member.TrySetValue(owner, value)) changed = true;
+                if (!member.TrySetValue(owner, value)) continue;
+
+                changed = true;
+                // 중첩된 클래스·구조체 안쪽은 남기지 않음. 바깥 멤버(컴포넌트의 필드)가 바뀐 값 전체로 한 줄 남겨, 키가 번갈아 두 줄씩 남지 않게 함.
+                if (!(owner is Object)) continue;
+
+                string ownerName = OwnerName(owner);
+                _panel.ReportChange(ownerName + "." + member.Name, "Set " + ownerName + "." + member.Name + " = " + DescribeValue(value));
             }
 
             InspectorMethod[] methods = InspectorMembers.GetMethods(type);
@@ -465,7 +507,8 @@ namespace HuliacDev.Debugging
         {
             BeginRow(depth, label, tooltip);
             bool current = value is bool b && b;
-            bool next = GUILayout.Toggle(current, GUIContent.none, GUILayout.Height(_size));
+            bool next = Checkbox(current);
+            GUILayout.FlexibleSpace();
             EndRow();
             if (next == current) return false;
 
@@ -585,7 +628,7 @@ namespace HuliacDev.Debugging
             BeginRow(depth, label, tooltip);
             int index = Array.IndexOf(info.Values, value);
             string text = index >= 0 && !info.Flags ? info.Names[index] : value != null ? value.ToString() : string.Empty;
-            if (GUILayout.Button(text, GUILayout.Height(_size)))
+            if (PopupButton(text))
             {
                 if (info.Flags)
                 {
@@ -855,7 +898,9 @@ namespace HuliacDev.Debugging
                 if (Event.current.type == EventType.Repaint) GUI.DrawTextureWithTexCoords(thumb, preview, texCoords, true);
             }
 
-            bool pressed = GUILayout.Button(current ? GetObjectLabel(current, type) : GetNoneLabel(type), GUILayout.Height(_size), GUILayout.ExpandWidth(true));
+            // 에디터의 오브젝트 칸처럼 입력 칸 모양으로 그림. 누르면 고르는 목록을 엶.
+            bool pressed = GUILayout.Button(current ? GetObjectLabel(current, type) : GetNoneLabel(type), _skin.TextField, GUILayout.Height(_size),
+                GUILayout.ExpandWidth(true));
             Rect field = GUILayoutUtility.GetLastRect();
             if (pressed) OpenReferencePicker(label, type, current, key);
 
@@ -948,7 +993,7 @@ namespace HuliacDev.Debugging
             bool open = IsExpanded(key, false);
             GUILayout.BeginHorizontal(GUILayout.Height(_size));
             GUILayout.Space(Indent(depth));
-            if (GUILayout.Button(open ? "▼" : "►", _skin.Label, GUILayout.Width(_size), GUILayout.Height(_size))) QueueToggle(key);
+            if (Foldout(open)) QueueToggle(key);
             _content.text = label;
             _content.tooltip = tooltip;
             if (GUILayout.Button(_content, _skin.Label, GUILayout.Width(Mathf.Max(_size, _labelWidth - Indent(depth) - _size)), GUILayout.Height(_size))) QueueToggle(key);
@@ -1068,7 +1113,7 @@ namespace HuliacDev.Debugging
             bool open = IsExpanded(key, false);
             GUILayout.BeginHorizontal(GUILayout.Height(_size));
             GUILayout.Space(Indent(depth));
-            if (GUILayout.Button(open ? "▼" : "►", _skin.Label, GUILayout.Width(_size), GUILayout.Height(_size))) QueueToggle(key);
+            if (Foldout(open)) QueueToggle(key);
             _content.text = label;
             _content.tooltip = tooltip;
             if (GUILayout.Button(_content, _skin.Label, GUILayout.Height(_size))) QueueToggle(key);
@@ -1142,7 +1187,8 @@ namespace HuliacDev.Debugging
 
                 try
                 {
-                    _addComponentTarget.AddComponent((Type)_listValues[index]);
+                    // DisallowMultipleComponent 중복 등으로 더해지지 않으면 null이 오므로 그때는 남기지 않음.
+                    if (_addComponentTarget.AddComponent((Type)_listValues[index])) _panel.Report("Added component " + GetTypeName((Type)_listValues[index]) + " to " + _panel.GetPath(_addComponentTarget.transform));
                 }
                 catch (Exception e)
                 {
@@ -1195,6 +1241,68 @@ namespace HuliacDev.Debugging
         // ---------- 줄·입력 도우미 ----------
 
         /// <summary>들여쓰기와 이름 칸을 그리고 이름 칸의 자리를 돌려줌(Layout 이벤트에서는 의미 없음).</summary>
+        /// <summary>로그에 쓰는 멤버 주인 이름. 컴포넌트는 "오브젝트 이름.형식 이름".</summary>
+        private string OwnerName(object owner)
+        {
+            if (owner is Component component) return component ? component.gameObject.name + "." + GetTypeName(component.GetType()) : "(destroyed)";
+            if (owner is Object unityObject) return unityObject ? unityObject.name : "(destroyed)";
+            return owner != null ? GetTypeName(owner.GetType()) : "null";
+        }
+
+        /// <summary>로그에 쓰는 값 글자. Unity 오브젝트는 이름, 문자열은 따옴표로 묶음.</summary>
+        private static string DescribeValue(object value)
+        {
+            switch (value)
+            {
+                case null: return "null";
+                case Object unityObject: return unityObject ? unityObject.name + " (" + unityObject.GetType().Name + ")" : "None";
+                case string text: return "\"" + text + "\"";
+                case IFormattable formattable: return formattable.ToString(null, CultureInfo.InvariantCulture);
+                case ICollection collection: return value.GetType().Name + " (" + collection.Count.ToString(CultureInfo.InvariantCulture) + ")";
+                default: return value.ToString();
+            }
+        }
+
+        /// <summary>내용 왼쪽·오른쪽 여백.</summary>
+        private float Inset => Mathf.Round(_size * 0.2f);
+
+        /// <summary>접기 화살표 버튼(한 줄 높이 정사각형). 눌렸으면 true.</summary>
+        private bool Foldout(bool open)
+        {
+            Rect rect = GUILayoutUtility.GetRect(_size, _size, GUILayout.Width(_size), GUILayout.Height(_size));
+            return _skin.FoldoutButton(rect, open);
+        }
+
+        /// <summary>체크박스(한 줄 높이 정사각형 자리). 바뀐 값을 돌려줌.</summary>
+        private bool Checkbox(bool value)
+        {
+            Rect rect = GUILayoutUtility.GetRect(_size, _size, GUILayout.Width(_size), GUILayout.Height(_size));
+            return _skin.DrawCheckbox(rect, value);
+        }
+
+        /// <summary>에디터의 고르는 칸(글자 왼쪽, 오른쪽에 ▼). 눌렸으면 true.</summary>
+        private bool PopupButton(string text, params GUILayoutOption[] options)
+        {
+            GUIStyle style = _skin.Popup ?? _skin.Button;
+            bool clicked = options.Length > 0
+                ? GUILayout.Button(text, style, options)
+                : GUILayout.Button(text, style, GUILayout.Height(_size));
+            if (_skin.ArrowDown && Event.current.type == EventType.Repaint)
+            {
+                Rect field = GUILayoutUtility.GetLastRect();
+                _skin.DrawArrow(new Rect(field.xMax - _size * 0.65f, field.y, _size * 0.6f, field.height), true, DebugGui.EditorText);
+            }
+
+            return clicked;
+        }
+
+        /// <summary>컴포넌트 사이 가로선.</summary>
+        private void Separator()
+        {
+            Rect line = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true), GUILayout.Height(1f));
+            if (_skin.LineTexture && Event.current.type == EventType.Repaint) GUI.DrawTexture(line, _skin.LineTexture);
+        }
+
         private Rect BeginRow(int depth, string label, string tooltip)
         {
             float indent = Indent(depth);
@@ -1206,8 +1314,9 @@ namespace HuliacDev.Debugging
             return GUILayoutUtility.GetLastRect();
         }
 
-        private static void EndRow()
+        private void EndRow()
         {
+            GUILayout.Space(Inset);
             GUILayout.EndHorizontal();
         }
 
@@ -1218,7 +1327,7 @@ namespace HuliacDev.Debugging
             EndRow();
         }
 
-        private float Indent(int depth) => depth * _size * 0.6f;
+        private float Indent(int depth) => Inset + depth * _size * 0.6f;
 
         /// <summary>
         /// 글자 입력 칸. 포커스를 가진 칸은 적는 중인 글(버퍼)을 보여 주어, "1."처럼 아직 숫자가 아닌 글도 지워지지 않게 함.

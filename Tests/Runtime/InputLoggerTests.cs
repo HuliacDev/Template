@@ -97,6 +97,37 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 누른 키에 켜진 입력 액션이 묶여 있으면 그 액션 이름(맵/액션)을 같은 줄 끝에 붙여, 무엇을 하려고 누른 것인지 보여야 함.
+        /// 꺼진 액션은 붙이지 않아야 함.
+        /// </summary>
+        [Test]
+        public void 누른_키에_묶인_켜진_액션을_붙인다()
+        {
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            InputActionMap map = new InputActionMap("Debug");
+            map.AddAction("ToggleInspector", binding: "<Keyboard>/i");
+            InputAction disabled = new InputAction("Unused", binding: "<Keyboard>/j");
+            try
+            {
+                map.Enable();
+                PressAndRelease(keyboard.iKey);
+                PressAndRelease(keyboard.jKey);
+
+                CollectionAssert.AreEqual(new[]
+                {
+                    "[InputLogger] Pressed " + keyboard.iKey.path + " (action: Debug/ToggleInspector)",
+                    "[InputLogger] Pressed " + keyboard.jKey.path,
+                }, _logger.Messages, "켜진 액션만 붙어야 함");
+            }
+            finally
+            {
+                map.Disable();
+                disabled.Dispose();
+                map.Dispose();
+            }
+        }
+
+        /// <summary>
         /// 누르고 있는 동안 같은 상태 보고가 계속 와도, 뗄 때도 다시 남기지 않아야 함.
         /// </summary>
         [Test]

@@ -297,6 +297,7 @@ namespace HuliacDev.Core
             }
 
             logViewer.Toggle();
+            if (_logger != null) _logger.ZLogInformation($"[GameManagerBase] Log viewer {(logViewer.IsVisible ? "opened" : "closed")} by the ToggleDebug key.");
         }
         
         /// <summary>
@@ -312,6 +313,7 @@ namespace HuliacDev.Core
 
             bool isActivating = !inspectorContainer.activeSelf;
             inspectorContainer.SetActive(isActivating);
+            if (_logger != null) _logger.ZLogInformation($"[GameManagerBase] Runtime inspector {(isActivating ? "opened" : "closed")} by the ToggleInspector key.");
 
             if (!isActivating)
             {

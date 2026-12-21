@@ -16,8 +16,6 @@ namespace HuliacDev.Debugging
         private const string SearchControlName = "HuliacDev.Hierarchy.Search";
         private const float LongPressSeconds = 0.4f;
         private const float NameRefreshSeconds = 1f;
-        private const string Expanded = "▼";
-        private const string Collapsed = "►";
 
         private readonly RuntimeInspectorPanel _panel;
         private readonly List<Row> _rows = new List<Row>();
@@ -284,7 +282,7 @@ namespace HuliacDev.Debugging
             {
                 bool open = !_collapsedScenes.Contains(row.Scene.handle);
                 GUI.DrawTexture(rect, skin.BarTexture);
-                if (GUI.Button(arrow, open ? Expanded : Collapsed, skin.Label) || GUI.Button(label, GetSceneName(row.Scene), skin.BoldLabel))
+                if (skin.FoldoutButton(arrow, open) || GUI.Button(label, GetSceneName(row.Scene), skin.BoldLabel))
                 {
                     if (open) _collapsedScenes.Add(row.Scene.handle);
                     else _collapsedScenes.Remove(row.Scene.handle);
@@ -298,13 +296,14 @@ namespace HuliacDev.Debugging
 
             bool selected = _selection.Contains(transform);
             if (selected) GUI.DrawTexture(rect, skin.SelectedTexture);
-            else if (index % 2 == 1) GUI.DrawTexture(rect, skin.RowOddTexture);
+            // 에디터 하이어라키처럼 에디터 테마에서는 줄마다 바탕을 번갈아 칠하지 않음.
+            else if (index % 2 == 1 && !skin.EditorTheme) GUI.DrawTexture(rect, skin.RowOddTexture);
 
             if (transform.childCount > 0 && _search.Length == 0)
             {
                 int id = transform.GetInstanceID();
                 bool open = _expanded.Contains(id);
-                if (GUI.Button(arrow, open ? Expanded : Collapsed, skin.Label))
+                if (skin.FoldoutButton(arrow, open))
                 {
                     if (open) _expanded.Remove(id);
                     else _expanded.Add(id);
