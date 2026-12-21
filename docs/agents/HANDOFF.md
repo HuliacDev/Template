@@ -4,6 +4,13 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 18:00] Claude · 하이어라키 이름 클릭 2차 수정 (fix/hierarchy-click-scrollview)
+- 요청: 26.12.21-7 빌드에서도 오브젝트 이름(Main Camera·Menu 등)을 눌러도 골라지지 않음. 씬 줄 이름(GUI.Button)은 눌림. 사용자가 검증 프로젝트에 런타임 인스펙터를 넣어 확인하라고 함.
+- 원인: 프로젝트 빌드의 Player.log에 `Selected` 로그가 없어 `HandleRowPress` 에서 막힌 것으로 판단. 같은 자리의 `GUI.Button` 은 눌리므로 이벤트는 오고, 남은 것은 보이는 구간 검사(스크롤 뷰 밖 `GUIToScreenRect` 와 안 `GUIToScreenPoint` 비교)가 `GUI.matrix` 배율에서 맞지 않는 것.
+- 변경: `_listScreenRect` 를 스크롤 뷰 안 좌표 `_listVisibleRect`(BeginScrollView 뒤 `_scroll` 과 영역 크기)로 바꿈.
+- Claude 확인: 검증 프로젝트에 시험용 에디터 스크립트(`Assets/Editor/InspectorClickTest.cs`)와 고르기 로그 스크립트(`Assets/InspectorSelectionProbe.cs`)를 넣어 캔버스 배율 2, 1600x900 창 모드 Player를 만듦. 사용자가 고친 Player에서 이름을 눌러 Player.log에 `[Probe] selected Main Camera/Leaf1/Leaf2` 를 확인. 고치기 전 Player는 화면 조작 도구가 멈춰 직접 누르지 못했고, 대신 프로젝트 빌드의 증상으로 재현을 갈음함. 리뷰 서브에이전트·agy는 돌리지 않음(한 검사의 좌표계만 바꾸고 실제 빌드에서 확인).
+- 남은 것: 26.12.21-7의 `GUIToScreenRect` 는 로그 뷰어 검색 칸에만 남음(배율 없음, 동작 같음).
+
 ### [2026-12-21 17:00] Claude → 서브에이전트 · 런타임 인스펙터 하이어라키 이름 클릭이 빌드에서 안 되던 것 (fix/inspector-click-scale)
 - 요청: Player 빌드에서 하이어라키 이름 클릭이 안 되고 화살표만 눌림, Editor에서는 됨(다른 세션이 사용자 말과 원인 추정을 전달).
 - 변경: `DebugGui.GUIToScreenRect`(두 모서리를 `GUIToScreenPoint` 로 바꿈) 추가, `HierarchyView._listScreenRect`·`LogViewerGUI._searchRect` 에 사용.
