@@ -4,6 +4,15 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-21 11:50] Claude → 서브에이전트 · 로그 뷰어 Ctrl+C 복사와 Min FPS 0 (feat/logviewer-ctrl-c)
+- 요청: D 키 로그 뷰어에서 고른 로그를 Ctrl+C로도 복사, 앱을 켠 직후 FPS가 0으로 잡혀 그래프 Min FPS가 늘 0.0인 것 고치기.
+- 변경: `LogViewerGUI.HandleFocus` 에 Ctrl+C(KeyDown과 에디터 Copy 명령), `LogSample.NoFps`·`HasFps`, 그래프 최소·최대와 점에서 FPS 없는 샘플 제외, 툴바·줄의 FPS 글자는 측정 전 `-`. `LogStoreTests` 1건 추가.
+- Claude 확인: Template_Dev 컴파일 에러 0(Assets > Refresh 후 Editor.log). 사용자가 Play에서 Ctrl+C 복사 확인. Min FPS 수정과 새 테스트는 실행하지 못함.
+- 서브에이전트 (unity-reviewer):
+  - Ctrl+C → 지적(낮음): 런타임 인스펙터 입력 칸에 포커스가 남으면 가로챔, USAGE 문구가 버튼과 동작이 다름 → 고침. 에디터 Game 뷰는 Copy 명령으로 올 수 있다는 불확실 → 명령도 받게 함
+  - Min FPS → 지적(낮음): 측정 전에 뷰어를 열면 툴바·정보 화면에 `-1.000` → 고침. 그래프 범위별 계산·사용처·필드 순서·테스트 통과
+- 남은 것: Play에서 그래프 Min FPS 확인, LogStoreTests 실행.
+
 ### [2026-12-21 12:00] Claude → 서브에이전트 · PlayMode 테스트 결과와 InputLogger 테스트 수정 (feat/own-debug-tools, feat/overridable-managers)
 - 요청: 사용자가 Template_Dev Test Runner로 PlayMode 전체를 돌려 실패 1건(`누른_키에_묶인_켜진_액션을_붙인다`)을 알림.
 - 변경: 루트 스코프가 켠 템플릿 입력 액션 `System/ToggleInspector` 도 같은 줄에 붙어 정확 일치 단언이 실패한 것이라, 테스트 액션이 붙고 꺼진 액션이 안 붙는지만 확인하도록 단언을 고침(런타임 코드는 그대로).
