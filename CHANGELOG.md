@@ -3,6 +3,12 @@
 
 ## [Unreleased]
 
+## [26.12.21-7] - 2026-12-21
+
+### Fixed
+
+- **RuntimeInspector 하이어라키 클릭**(`Runtime/Debugging/HierarchyView.cs`, `DebugGui.cs`): 캔버스 배율이 1보다 큰 해상도(큰 화면의 Player 빌드 등)에서 하이어라키의 게임 오브젝트 이름을 눌러도 골라지지 않고 접기 화살표만 눌리던 것. 목록의 클릭 영역을 화면 좌표로 바꿀 때 시작점에만 `GUI.matrix` 배율이 적용되고 크기는 그대로여서 영역이 실제보다 작게 잡혔음. 두 모서리를 모두 바꾸는 `DebugGui.GUIToScreenRect` 를 추가해 하이어라키 목록과 로그 뷰어 검색 칸에 씀.
+
 ## [26.12.21-6] - 2026-12-21
 
 ### Fixed

@@ -433,7 +433,7 @@ namespace HuliacDev.Debugging
 
             Rect field = new Rect(rect.x + iconWidth + 2f, rect.y + rect.height * 0.2f, rect.width - iconWidth - 4f, rect.height * 0.6f);
             // 검색 칸에서 빠져나오는 판정(HandleFocus, 그룹 밖)에 쓰도록 화면 좌표로 남김.
-            _searchRect = new Rect(GUIUtility.GUIToScreenPoint(field.position), field.size);
+            _searchRect = DebugGui.GUIToScreenRect(field);
 
             LogStore store = _viewer.Store;
             EventType typeBefore = Event.current.type;
