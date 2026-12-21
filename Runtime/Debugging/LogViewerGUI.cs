@@ -17,7 +17,8 @@ namespace HuliacDev.Debugging
         internal const int EditingBit = 1;
 
         private const string SearchControlName = "HuliacDev.LogViewer.Search";
-        private const float GraphColumnWidth = 4f;
+        // 그래프에서 로그 한 칸의 폭. 4px은 손가락·마우스로 원하는 칸을 누르기 어려워 8px로 둠.
+        private const float GraphColumnWidth = 8f;
         private const float GraphPointSize = 4f;
         private const float GraphRedrawInterval = 0.1f;
         private const int CachedNumberCount = 1000;
