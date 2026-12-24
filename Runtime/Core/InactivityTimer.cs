@@ -21,6 +21,8 @@ namespace HuliacDev.Core
     /// "최초 화면"이 별도 씬인지, 같은 씬의 첫 패널인지는 프로젝트마다 다르므로,
     /// 이 컴포넌트는 언제 타임아웃됐는지만 알리고 실제 복귀 로직은 프로젝트가
     /// ISubscriber&lt;InactivityTimeoutEvent&gt;를 구독해 구현함.
+    /// 타이틀 같은 대기화면이 보이는 동안에는 되돌아갈 곳이 없으므로 시간을 재지 않음. 대기화면은 프로젝트가
+    /// <see cref="IdleScreen"/> 컴포넌트나 <see cref="SetOnIdleScreen"/>으로 알려야 하며, 알리지 않은 채 타임아웃되면 경고를 한 번 남김.
     /// Settings.json의 useInactivityTimer가 false거나 resetTime이 0 이하이면 동작하지 않음.
     /// 긴 영상 재생처럼 입력 없이도 사용자가 실제로는 콘텐츠를 보고 있는 구간에서는
     /// Pause()/Resume()으로 카운트를 일시 중지할 수 있음.
@@ -50,12 +52,18 @@ namespace HuliacDev.Core
         private bool _isEnabled;
         private bool _isPaused;
         private bool _hasTimedOut;
+        private bool _isIdleSetByCode;
+        private bool _wasOnIdleScreen;
+        private bool _shouldWarnNoIdleScreen = true;
 
         /// <summary>Settings.json 로드가 끝난 뒤 타이머가 활성화된 상태인지.</summary>
         public bool IsEnabled => _isEnabled;
 
         /// <summary>Pause() 호출로 카운트가 일시 중지된 상태인지.</summary>
         public bool IsPaused => _isPaused;
+
+        /// <summary>대기화면이 보여 시간을 재지 않는 상태인지. Pause()와 따로 관리되므로 Resume()을 불러도 풀리지 않음.</summary>
+        public bool IsOnIdleScreen => _isIdleSetByCode || IdleScreen.IsAnyVisible;
 
         /// <summary>
         /// VContainer 의존성 주입.
@@ -152,6 +160,8 @@ namespace HuliacDev.Core
                 if (settings != null && settings.useInactivityTimer && settings.resetTime > 0f)
                 {
                     _isEnabled = true;
+                    // 앱을 켤 때 이미 보이던 대기화면은 설정을 읽기 전이라 로그를 남기지 못했으므로, 다음 Update에서 다시 남기게 함.
+                    _wasOnIdleScreen = false;
                     _timeoutSeconds = settings.resetTime;
 
                     if (_logger != null)
@@ -187,10 +197,19 @@ namespace HuliacDev.Core
 
         /// <summary>
         /// 마지막 활동 이후 경과 시간을 검사해 타임아웃 시 이벤트를 1회 발행함.
+        /// 대기화면이 보이는 동안은 매 프레임 카운트를 되돌려, 대기화면을 벗어난 때부터 전체 시간을 다시 잼.
         /// </summary>
         protected virtual void Update()
         {
-            if (!_isOriginal || !_isEnabled || _hasTimedOut || _isPaused)
+            if (!_isOriginal) return;
+
+            if (UpdateIdleScreenState())
+            {
+                ResetTimer();
+                return;
+            }
+
+            if (!_isEnabled || _hasTimedOut || _isPaused)
             {
                 return;
             }
@@ -207,7 +226,37 @@ namespace HuliacDev.Core
                 _logger.ZLogInformation($"[InactivityTimer] No activity for {_timeoutSeconds}s. Publishing timeout event.");
             }
 
+            if (_shouldWarnNoIdleScreen && _logger != null)
+            {
+                _shouldWarnNoIdleScreen = false;
+                _logger.ZLogWarning($"[InactivityTimer] Timed out but no idle screen has been shown since the app started. Without one, the timeout event and the move_idle_timeout log are also sent on the title screen. Add the IdleScreen component to the title panel (or to any object in the title scene), or call SetOnIdleScreen(true/false).");
+            }
+
             _publisher?.Publish(new InactivityTimeoutEvent());
+        }
+
+        /// <summary>
+        /// 대기화면이 보이는지 확인하고, 바뀌었으면 카운트를 되돌리고 로그를 남김. 벗어난 프레임에도 되돌리므로,
+        /// 대기화면 씬에서 다음 씬을 동기로 불러오느라 걸린 시간은 비활동 시간에 들어가지 않음. IdleScreen을 늘 켜져 있는 오브젝트에 붙여
+        /// 타이머가 계속 멈춰 있는 경우를 로그로 알아볼 수 있게 함.
+        /// </summary>
+        /// <returns>대기화면이 보이는지.</returns>
+        protected virtual bool UpdateIdleScreenState()
+        {
+            bool isOnIdleScreen = IsOnIdleScreen;
+            if (isOnIdleScreen == _wasOnIdleScreen) return isOnIdleScreen;
+
+            _wasOnIdleScreen = isOnIdleScreen;
+            ResetTimer();
+            if (isOnIdleScreen) _shouldWarnNoIdleScreen = false;
+
+            if (_isEnabled && _logger != null)
+            {
+                if (isOnIdleScreen) _logger.ZLogInformation($"[InactivityTimer] Idle screen shown. Timer is on hold.");
+                else _logger.ZLogInformation($"[InactivityTimer] Idle screen hidden.");
+            }
+
+            return isOnIdleScreen;
         }
 
         /// <summary>
@@ -289,8 +338,17 @@ namespace HuliacDev.Core
         }
 
         /// <summary>
+        /// 지금 대기화면(타이틀)인지 코드로 알림. <see cref="IdleScreen"/> 컴포넌트를 붙이기 어려운 화면에서만 쓰고,
+        /// 대기화면에 들어갈 때 true, 벗어날 때 false로 부름. 보이는 IdleScreen이 있으면 이 값과 상관없이 대기화면으로 봄.
+        /// </summary>
+        public virtual void SetOnIdleScreen(bool isOnIdleScreen)
+        {
+            _isIdleSetByCode = isOnIdleScreen;
+        }
+
+        /// <summary>
         /// 비활동 시간 측정을 일시 중지함.
-        /// 긴 동영상 재생 등 사용자 입력 없이 화면을 봐야 하는 상황에서 호출함.
+        /// 긴 동영상 재생 등 사용자 입력 없이 화면을 봐야 하는 상황에서 호출함. 대기화면에는 <see cref="IdleScreen"/>을 씀.
         /// </summary>
         public virtual void Pause()
         {

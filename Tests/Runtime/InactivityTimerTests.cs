@@ -1,9 +1,12 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using MessagePipe;
+using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -11,6 +14,7 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using HuliacDev.App;
 using HuliacDev.Core;
+using HuliacDev.Data;
 using HuliacDev.Utils;
 
 namespace HuliacDev.Tests
@@ -69,6 +73,34 @@ namespace HuliacDev.Tests
             public void Publish(InactivityTimeoutEvent message)
             {
                 _onPublish();
+            }
+        }
+
+        /// <summary> 받은 로그 문장을 모아 두는 최소 ILogger 테스트 더블. </summary>
+        private class RecordingLogger : ILogger<InactivityTimer>
+        {
+            private readonly List<string> _messages = new List<string>();
+
+            public int CountContaining(string text) => _messages.FindAll(message => message.Contains(text)).Count;
+
+            public IDisposable BeginScope<TState>(TState state) => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
+                Func<TState, Exception, string> formatter)
+            {
+                _messages.Add(formatter(state, exception));
+            }
+        }
+
+        /// <summary> 몇 프레임 뒤에 타이머를 켠 설정을 돌려주는 설정 제공자. 파일을 읽는 동안을 흉내 냄. </summary>
+        private class DelayedSettingsProvider : AppSettingsProvider
+        {
+            public override async UniTask<Settings> GetAsync(CancellationToken cancellationToken = default)
+            {
+                await UniTask.DelayFrame(3, cancellationToken: cancellationToken);
+                return new Settings { useInactivityTimer = true, resetTime = 90f };
             }
         }
 
@@ -388,6 +420,151 @@ namespace HuliacDev.Tests
 
             await AwaitInvocation();
             Assert.IsTrue(_invoked, "Resume 이후 재설정된 시간이 지났는데도 발동하지 않음");
+        });
+
+        /// <summary>
+        /// 대기화면 패널이 보이는 동안에는 발동하지 않고, 숨기면(GameObject 끄기) 그때부터 전체 시간을 다시 재야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 대기화면이_보이는_동안_발동하지_않고_숨기면_전체_시간을_다시_잰다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            GameObject screen = new GameObject("IdleScreen", typeof(IdleScreen));
+            try
+            {
+                SetTimeout(DelayCheckTimeoutSeconds, isEnabled: true);
+                await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds * 2f), DelayType.UnscaledDeltaTime);
+                Assert.IsTrue(_timer.IsOnIdleScreen, "대기화면이 보이는데 대기 상태가 아님");
+                Assert.IsFalse(_invoked, "대기화면인데 타임아웃 이벤트가 발동함");
+
+                screen.SetActive(false);
+                await UniTask.Delay(TimeSpan.FromSeconds(DelayCheckWaitSeconds), DelayType.UnscaledDeltaTime);
+                Assert.IsFalse(_invoked, "대기화면을 벗어난 뒤 전체 시간이 다시 주어지지 않음");
+
+                await AwaitInvocation();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(screen);
+            }
+        });
+
+        /// <summary>
+        /// CanvasGroup 투명도로 숨기는 패널은 오브젝트가 켜져 있어도 alpha가 0이면 대기화면이 아닌 것으로 봐야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 대기화면의_CanvasGroup_alpha가_0이면_발동한다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            GameObject screen = new GameObject("IdleScreen", typeof(CanvasGroup), typeof(IdleScreen));
+            try
+            {
+                SetTimeout(0.05f, isEnabled: true);
+                await UniTask.Delay(TimeSpan.FromSeconds(0.2), DelayType.UnscaledDeltaTime);
+                Assert.IsFalse(_invoked, "대기화면이 보이는데 타임아웃 이벤트가 발동함");
+
+                Assert.IsTrue(screen.TryGetComponent(out CanvasGroup canvasGroup));
+                canvasGroup.alpha = 0f;
+                await AwaitInvocation();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(screen);
+            }
+        });
+
+        /// <summary>
+        /// 영상이 끝나 Resume()을 불러도 대기화면의 멈춤은 풀리지 않고, Pause() 중에 대기화면을 벗어나도 Pause는 풀리지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 대기화면과_Pause는_서로의_멈춤을_풀지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            SetTimeout(0.05f, isEnabled: true);
+            _timer.SetOnIdleScreen(true);
+            _timer.Pause();
+            _timer.Resume();
+
+            await UniTask.Delay(TimeSpan.FromSeconds(0.2), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "Resume이 대기화면의 멈춤까지 풀어 타임아웃 이벤트가 발동함");
+
+            _timer.Pause();
+            _timer.SetOnIdleScreen(false);
+            await UniTask.Delay(TimeSpan.FromSeconds(0.2), DelayType.UnscaledDeltaTime);
+            Assert.IsFalse(_invoked, "대기화면을 벗어나면서 Pause까지 풀려 타임아웃 이벤트가 발동함");
+
+            _timer.Resume();
+            await AwaitInvocation();
+        });
+
+        /// <summary>
+        /// 타임아웃으로 대기화면에 돌아온 뒤에는 입력이 없어도(장치 신호 등으로) 대기화면을 벗어나면 다시 발동해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 타임아웃_뒤_대기화면을_거쳐_벗어나면_다시_발동한다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            SetTimeout(0.05f, isEnabled: true);
+            await AwaitInvocation();
+
+            _invoked = false;
+            _timer.SetOnIdleScreen(true);
+            await UniTask.DelayFrame(2);
+            _timer.SetOnIdleScreen(false);
+            await AwaitInvocation();
+        });
+
+        /// <summary>
+        /// 앱을 켤 때 이미 대기화면이면 설정을 읽기 전부터 보이더라도, 타이머가 켜진 뒤 대기화면 로그가 한 번 남아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 설정을_읽기_전부터_대기화면이면_읽은_뒤_로그를_한번_남긴다() => UniTask.ToCoroutine(async () =>
+        {
+            ExpectMissingDependencyLog();
+            await UniTask.DelayFrame(2);
+
+            RecordingLogger logger = new RecordingLogger();
+            using (DelayedSettingsProvider provider = new DelayedSettingsProvider())
+            {
+                _timer.Construct(new FakePublisher(() => _invoked = true), logger, provider);
+                _timer.SetOnIdleScreen(true);
+                // 주입 없이 이미 끝난 Start를 주입한 뒤 다시 불러 설정 로드를 시작함.
+                typeof(InactivityTimer).GetMethod("Start", Nonpublic).Invoke(_timer, null);
+
+                await UniTask.WaitUntil(() => _timer.IsEnabled)
+                    .AwaitWithRealtimeTimeout(3f, "제한 시간 3초 내에 타이머가 켜지지 않음");
+                await UniTask.DelayFrame(3);
+
+                Assert.AreEqual(1, logger.CountContaining("Idle screen shown"), "대기화면 로그 개수가 다름");
+            }
+        });
+
+        /// <summary>
+        /// 대기화면을 한 번도 알리지 않은 채 타임아웃되면 경고를 한 번만 남기고, 알린 적이 있으면 남기지 않아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 대기화면을_알린_적이_없을_때만_타임아웃에_경고를_남긴다([Values(false, true)] bool hasIdleScreen) => UniTask.ToCoroutine(async () =>
+        {
+            // 주입 없이 Start가 끝난 뒤에 로거를 넣어, 미주입 오류가 늘 콘솔로 남게 함.
+            ExpectMissingDependencyLog();
+            await UniTask.DelayFrame(2);
+
+            RecordingLogger logger = new RecordingLogger();
+            typeof(InactivityTimer).GetField("_logger", Nonpublic).SetValue(_timer, logger);
+            SetTimeout(0.05f, isEnabled: true);
+
+            if (hasIdleScreen)
+            {
+                _timer.SetOnIdleScreen(true);
+                await UniTask.DelayFrame(2);
+                _timer.SetOnIdleScreen(false);
+            }
+
+            await AwaitInvocation();
+            _invoked = false;
+            _timer.ResetTimer();
+            await AwaitInvocation();
+            Assert.AreEqual(hasIdleScreen ? 0 : 1, logger.CountContaining("no idle screen"), "대기화면 미지정 경고 개수가 다름");
         });
 
         /// <summary>
