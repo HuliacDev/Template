@@ -92,6 +92,78 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 디코딩해 둔 그림보다 멀리 앞으로 건너뛰어도(1초 안쪽) 목표 그림이 정확히 그려지고, 이어서 재생하면 다음 그림으로 넘어가야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 앞으로_조금씩_건너뛰어도_그_프레임이_보인다([ValueSource(nameof(AllFiles))] string file) => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenAsync(file), _player.LastError);
+            foreach (long target in new long[] { 2, 6, 15, 27, 52, 53, 80 })
+            {
+                Assert.IsTrue(await _player.SeekToFrameAsync(target, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), $"{target} 탐색이 끝나지 않음");
+                Assert.AreEqual(target, _player.CurrentFrame);
+                Assert.AreEqual(target, MediaPlayerTests.ReadFrameIndex(_player.Texture), $"{target} 탐색 뒤 보이는 그림이 다름");
+            }
+
+            Assert.IsTrue(await _player.SeekToFrameAsync(30, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            _player.Play();
+            await UniTask.WaitUntil(() => _player.CurrentFrame > 32).AwaitWithRealtimeTimeout(WaitSeconds, "탐색 뒤 재생이 이어지지 않음");
+        });
+
+        /// <summary>
+        /// 탐색이 끝나기 전에 앞뒤로 여러 번 옮겨도(재생 막대 끌기) 마지막에 요청한 그림이 보여야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 앞뒤로_빠르게_옮겨도_마지막_요청한_그림이_보인다([Values("frame_index_h264.mp4", "frame_index_vp9_alpha.webm", "frame_index_hap.mov", LargeHapChunksFile)] string file) => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenAsync(file), _player.LastError);
+            System.Random random = new System.Random(7);
+            long target = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                int moves = random.Next(0, 4);
+                for (int m = 0; m < moves; m++)
+                {
+                    target = System.Math.Clamp(target + random.Next(-18, 23), 0, FrameCount - 1);
+                    _player.SeekToFrameAsync(target, CancellationToken.None).Forget();
+                    await UniTask.Yield();
+                }
+
+                target = System.Math.Clamp(target + random.Next(-12, 6), 0, FrameCount - 1);
+                Assert.IsTrue(await _player.SeekToFrameAsync(target, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds), $"{target} 탐색이 끝나지 않음");
+                Assert.AreEqual(target, MediaPlayerTests.ReadFrameIndex(_player.Texture), $"{i}번째: {target} 탐색 뒤 보이는 그림이 다름");
+            }
+        });
+
+        /// <summary>
+        /// 화면이 따라갈 수 있는 것보다 빠른 배속에서도 그림이 뒤로 가지 않고 끝까지 가야 함(지난 그림은 버리고 가장 늦은 그림을 보임).
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 아주_빠른_배속에서도_그림이_앞으로만_간다([Values("frame_index_h264.mp4", "frame_index_vp9_alpha.webm", "frame_index_hap.mov", LargeHapChunksFile)] string file) => UniTask.ToCoroutine(async () =>
+        {
+            Assert.IsTrue(await OpenAsync(file), _player.LastError);
+            _player.PlaybackRate = 12f;
+            _player.Play();
+            long previous = -1;
+            int changes = 0;
+            float deadline = Time.realtimeSinceStartup + WaitSeconds;
+            while (_player.State.CurrentValue == MediaState.Playing && Time.realtimeSinceStartup < deadline)
+            {
+                long frame = _player.CurrentFrame;
+                Assert.GreaterOrEqual(frame, previous, "그림이 뒤로 감");
+                if (frame != previous) changes++;
+                previous = frame;
+                await UniTask.Yield();
+            }
+
+            Assert.AreEqual(MediaState.Finished, _player.State.CurrentValue, "끝까지 재생하지 못함");
+            await UniTask.WaitUntil(() => _player.CurrentFrame == FrameCount - 1).AwaitWithRealtimeTimeout(WaitSeconds, "마지막 그림이 올라오지 않음");
+            await UniTask.DelayFrame(2);
+            Assert.AreEqual(FrameCount - 1, MediaPlayerTests.ReadFrameIndex(_player.Texture), "보이는 마지막 그림이 다름");
+            Assert.Greater(changes, 3, "재생 중 그림이 바뀌지 않음");
+        });
+
+        /// <summary>
         /// 코덱마다 영상 정보가 맞고, 탐색한 프레임이 정확히 그려져야 함.
         /// </summary>
         [UnityTest]

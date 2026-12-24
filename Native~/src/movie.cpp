@@ -26,6 +26,8 @@ namespace hv
     {
         // 디코더 위치보다 이만큼(초) 넘게 앞으로 건너뛰면 이어서 디코딩하지 않고 탐색한다.
         constexpr double ForwardSeekSeconds = 1.0;
+        // HAP 은 모든 프레임이 키프레임이라 탐색하면 한 장만 풀면 된다. 소리가 나오는 중이 아니면 이보다(프레임) 멀 때 사이 프레임을 풀지 않고 탐색한다.
+        constexpr int64_t HapForwardSeekFrames = 3;
         // 탐색한 키프레임이 목표보다 뒤에 떨어지면 이만큼(초)씩 앞에서 다시 탐색한다(최대 횟수).
         constexpr double SeekBackoffSeconds = 1.0;
         constexpr int32_t MaxSeekBackoff = 3;
@@ -173,7 +175,7 @@ namespace hv
 
     DecodedFrame::~DecodedFrame()
     {
-        av_frame_free(&hw);
+        av_frame_free(&source);
     }
 
     Movie::Movie(std::string path, int32_t flags, int32_t audioSampleRate, int32_t audioChannels, ID3D11Device* device)
@@ -270,10 +272,17 @@ namespace hv
             else if (frame != presented)
             {
                 int64_t lowest = _queue.empty() ? _decodedUntil + 1 : _queue.front()->index;
-                int64_t forwardLimit = _decodedUntil + static_cast<int64_t>(ForwardSeekSeconds * _info.frameRate);
+                int64_t forwardFrames = static_cast<int64_t>(ForwardSeekSeconds * _info.frameRate);
+                // 탐색은 쌓인 소리를 버리므로 소리가 나오는 중에는 이어서 푼다. 앞 탐색의 그림이 올라오기 전에도 이어서 푼다
+                // (요청이 계속 앞서 가면 탐색만 되풀이하고 그림이 올라오지 않음).
+                if (_isHap && !_freshSeek && (_audioStream < 0 || !_clockRunning.load())) forwardFrames = std::min(forwardFrames, HapForwardSeekFrames);
+                int64_t forwardLimit = _decodedUntil + forwardFrames;
                 // 요청이 큐·앞으로 디코딩할 범위보다 앞이면 탐색한다. 다만 올라온 그림과 큐 사이(프레임이 빈 영상)는 올라온 그림을 그대로 쓴다.
                 bool inGap = presented >= 0 && presented <= frame;
                 bool behind = frame < lowest && !inGap;
+                // 지난 그림이라 큐에서 뺀 자리로 되돌아가는 요청은, 앞뒤 그림이 남아 있어도 그 그림이 없으므로 탐색한다.
+                // 렌더 스레드는 빈 구간을 옮기지 않은 요청 번호로 그림을 고르므로 두 번호를 모두 본다.
+                if (IsDropped(frame, presented) || IsDropped(_requested.load(), presented)) behind = true;
                 // 번호는 반복마다 이어서 세므로(재생 시계는 각 반복의 마지막 프레임까지만 요청) 멀리 앞이면 늘 탐색한다. 길이를 모르는 영상은 탐색하지 않는다.
                 bool farAhead = frame > forwardLimit && _info.frameCount > 0;
                 if (behind || farAhead)
@@ -285,6 +294,20 @@ namespace hv
         }
 
         if (wake) _wake.notify_all();
+    }
+
+    bool Movie::IsDropped(int64_t frame, int64_t presented) const
+    {
+        if (_droppedFrom < 0 || frame < _droppedFrom || frame == presented) return false;
+
+        // 뺀 그림 뒤에는 늘 더 늦은 그림을 넣었으므로, 그 그림부터는 빠진 것이 없다.
+        for (const std::unique_ptr<DecodedFrame>& queued : _queue)
+        {
+            if (queued->index == frame) return false;
+            if (queued->index > _droppedTo) return frame < queued->index;
+        }
+
+        return frame <= _droppedTo;
     }
 
     int32_t Movie::GetPlaneViews(void** views, int32_t viewCount)
@@ -331,6 +354,7 @@ namespace hv
                 // 꺼낸 그림의 번호는 같은 잠금 안에서 바꾼다(업로드하는 동안 탐색 판단이 이전 번호를 보지 않게).
                 // 업로드는 이 렌더 이벤트 안에서 끝나므로 뒤따르는 변환(Blit)은 늘 이 그림을 본다.
                 _presented = show->index;
+                if (show->index >= _droppedTo) _droppedFrom = _droppedTo = -1;
                 _freshSeek = false;
             }
         }
@@ -343,11 +367,11 @@ namespace hv
 
         ID3D11DeviceContext* context = nullptr;
         device->GetImmediateContext(&context);
-        if (show->hw)
+        if (show->source && show->source->format == AV_PIX_FMT_D3D11)
         {
             // 그래픽 장치가 바뀐 뒤(옛 장치의 표면)에는 복사하지 않는다: 다른 장치의 리소스끼리는 복사할 수 없다.
             // 그림이 멈춘 채 조용히 재생되지 않게 오류로 알린다(다시 열면 새 장치로 열림).
-            if (!show->hw->data[0] || !show->hw->hw_frames_ctx || device != _device)
+            if (!show->source->data[0] || !show->source->hw_frames_ctx || device != _device)
             {
                 context->Release();
                 ReturnToPool(std::move(show));
@@ -358,10 +382,10 @@ namespace hv
 
             // 하드웨어 디코딩: 디코더 표면(텍스처 배열의 한 칸)을 GPU 안에서 우리 텍스처로 복사한다. 표면은 가로·세로가 올림된 크기라 그림 크기만큼만.
             // 장치 문맥은 이 표면이 붙잡고 있어, 영상을 닫는 중에도 살아 있다. 디코더와 같은 잠금 안에서 복사한다.
-            AVHWFramesContext* frames = reinterpret_cast<AVHWFramesContext*>(show->hw->hw_frames_ctx->data);
+            AVHWFramesContext* frames = reinterpret_cast<AVHWFramesContext*>(show->source->hw_frames_ctx->data);
             AVD3D11VADeviceContext* d3d11 = static_cast<AVD3D11VADeviceContext*>(frames->device_ctx->hwctx);
-            ID3D11Texture2D* surface = reinterpret_cast<ID3D11Texture2D*>(show->hw->data[0]);
-            UINT slice = static_cast<UINT>(reinterpret_cast<intptr_t>(show->hw->data[1]));
+            ID3D11Texture2D* surface = reinterpret_cast<ID3D11Texture2D*>(show->source->data[0]);
+            UINT slice = static_cast<UINT>(reinterpret_cast<intptr_t>(show->source->data[1]));
             D3D11_BOX box = {0, 0, 0, static_cast<UINT>(_info.width), static_cast<UINT>(_info.height), 1};
             d3d11->lock(d3d11->lock_ctx);
             context->CopySubresourceRegion(_textures[0], 0, 0, 0, 0, surface, slice, &box);
@@ -371,7 +395,8 @@ namespace hv
         {
             for (int32_t i = 0; i < _info.planeCount; i++)
             {
-                context->UpdateSubresource(_textures[i], 0, nullptr, show->planes[i].data(), static_cast<UINT>(show->pitch[i]), 0);
+                const uint8_t* data = show->source ? show->source->data[i] : show->planes[i].data();
+                context->UpdateSubresource(_textures[i], 0, nullptr, data, static_cast<UINT>(show->pitch[i]), 0);
             }
         }
         context->Release();
@@ -386,6 +411,7 @@ namespace hv
         std::lock_guard<std::mutex> lock(_audioMutex);
         _clockTime = time;
         _clockRate = rate;
+        _clockRunning = rate > 0;
         _clockLatency = std::max(0.0, latency);
         _clockStamp = NowNanoseconds();
     }
@@ -491,7 +517,8 @@ namespace hv
         bool drained = _endOfFile && _queue.empty();
         // 요청한 번호가 올라왔거나, 다음 프레임이 요청보다 뒤이거나(프레임 사이가 빈 영상), 더 올릴 프레임이 없으면 탐색이 끝난 것으로 본다.
         // 탐색 뒤 첫 그림이 아직 올라오지 않았으면 올라온 그림은 탐색 전 것이므로 끝나지 않았다.
-        bool settled = _seekTarget < 0 && !_freshSeek && presented >= 0 &&
+        // 그림을 올리는 사이 요청이 바뀌었으면 큐가 새 요청에 맞춰져 이 번호로 판단할 수 없다(다음 렌더 이벤트에서 다시 봄).
+        bool settled = requested == _requested.load() && _seekTarget < 0 && !_freshSeek && presented >= 0 &&
                        (presented == target || (!_queue.empty() && _queue.front()->index > target && presented <= target) || drained);
         _settled = settled ? requested : -1;
         _endOfStream = drained ? 1 : 0;
@@ -1329,6 +1356,8 @@ namespace hv
 
         _skipUntil = frame;
         _decodedUntil = frame - 1;
+        _droppedFrom = -1;
+        _droppedTo = -1;
         _lastIndex = frame - 1;
         _endOfFile = false;
         _freshSeek = true;
@@ -1435,20 +1464,27 @@ namespace hv
     {
         std::unique_ptr<DecodedFrame> decoded = TakeFromPool();
         decoded->index = index;
-        if (frame->format == AV_PIX_FMT_D3D11)
+        // 아래에서 위로 저장된 그림(음수 줄 간격)은 그대로 올릴 수 없어 바로 세워 복사한다.
+        bool isTopDown = true;
+        for (int32_t p = 0; p < _info.planeCount; p++) isTopDown = isTopDown && frame->linesize[p] >= 0;
+        if (isTopDown || frame->format == AV_PIX_FMT_D3D11)
         {
-            // 하드웨어 디코딩: 그림을 복사하지 않고 표면을 붙잡아 둔다. 렌더 스레드가 텍스처로 복사한 뒤 놓는다.
-            if (!decoded->hw) decoded->hw = av_frame_alloc();
-            if (!decoded->hw || av_frame_ref(decoded->hw, frame) < 0)
+            // 디코더가 내놓은 그림을 복사하지 않고 붙잡아 둔다. 렌더 스레드가 텍스처로 올린 뒤 놓는다.
+            if (!decoded->source) decoded->source = av_frame_alloc();
+            if (!decoded->source || av_frame_ref(decoded->source, frame) < 0)
             {
+                av_frame_free(&decoded->source);
                 ReturnToPool(std::move(decoded));
                 return;
             }
 
+            for (int32_t p = 0; p < _info.planeCount; p++) decoded->pitch[p] = decoded->source->linesize[p];
             EnqueueFrame(std::move(decoded));
             return;
         }
 
+        // 다시 쓰는 칸이면 빈 참조가 남아 있으므로 지워 평면을 올리게 한다.
+        av_frame_free(&decoded->source);
         for (int32_t p = 0; p < _info.planeCount; p++)
         {
             const PlaneDesc& plane = _planes[p];
@@ -1479,6 +1515,22 @@ namespace hv
         }
 
         _decodedUntil = std::max(_decodedUntil, frame->index);
+        // 큐의 마지막 그림과 이 그림이 모두 요청한 번호 이하면 앞의 것은 올라갈 일이 없다(렌더 스레드는 요청 이하에서 가장 늦은 것만 올림).
+        // 바로 빼서, 뒤처졌거나 앞으로 건너뛸 때 지난 그림이 큐를 채워 렌더 이벤트마다 큐 크기만큼만 따라잡는 일이 없게 한다.
+        // 번호가 거꾸로 온 그림은 빼지 않고, 같은 번호(시각이 촘촘한 영상)는 바꿔 넣기만 하고 빠진 것으로 적지 않는다.
+        if (!_queue.empty() && frame->index <= _requested.load() && _queue.back()->index <= frame->index)
+        {
+            int64_t dropped = _queue.back()->index;
+            if (dropped < frame->index)
+            {
+                _droppedFrom = _droppedFrom < 0 ? dropped : std::min(_droppedFrom, dropped);
+                _droppedTo = std::max(_droppedTo, dropped);
+            }
+
+            Recycle(std::move(_queue.back()));
+            _queue.pop_back();
+        }
+
         _queue.push_back(std::move(frame));
     }
 
@@ -1620,8 +1672,8 @@ namespace hv
 
     void Movie::Recycle(std::unique_ptr<DecodedFrame> frame)
     {
-        // 붙잡은 GPU 표면은 바로 놓아 디코더가 다시 쓰게 한다(풀에 든 채로 붙잡고 있으면 디코더의 표면이 모자람).
-        if (frame->hw) av_frame_unref(frame->hw);
+        // 붙잡은 그림은 바로 놓아 디코더가 다시 쓰게 한다(풀에 든 채로 붙잡고 있으면 하드웨어 디코더의 표면이 모자람).
+        if (frame->source) av_frame_unref(frame->source);
         _pool.push_back(std::move(frame));
     }
 
