@@ -26,7 +26,7 @@ namespace HuliacDev.UI
         /// <summary>SetButton이 버튼 텍스트를 찾고 만드는 직계 자식 오브젝트 이름.</summary>
         public const string ButtonTextChildName = "Text";
 
-        private static readonly ProfilerMarker DecodeSpriteMarker = new ProfilerMarker("UIManager.CreateSprite");
+        private static readonly ProfilerMarker CreateSpriteMarker = new ProfilerMarker("UIManager.CreateSprite");
 
         private readonly Dictionary<string, string> _fontAddresses = new Dictionary<string, string>();
 
@@ -915,7 +915,6 @@ namespace HuliacDev.UI
 
         /// <summary>
         /// StreamingAssets에서 이미지 파일을 비동기로 읽어와 Sprite로 변환함.
-        /// URL 기반 플랫폼(Android)에서는 UnityWebRequest, 그 외에는 파일 I/O를 사용함.
         /// 메모리 최적화를 위해 이미 로드된 이미지는 캐싱하여 재사용함.
         /// </summary>
         protected virtual async UniTask<Sprite> LoadSpriteAsync(string fileName, CancellationToken cancellationToken, bool compress = false)
@@ -951,52 +950,38 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 이미지 바이트를 디코딩(필요하면 압축)해 스프라이트를 만들고, 디코딩에 실패하면 텍스처를 해제한 뒤 null을 돌려줌.
-        /// 메인 스레드에서 동기로 디코딩·압축해 큰 이미지면 프레임을 멈출 수 있으므로 프로파일러에 따로 보이도록 마커로 감쌈.
+        /// 디코딩된 텍스처로 스프라이트를 만듦. compress면 압축한 뒤 CPU 사본을 놓음.
+        /// 압축은 메인 스레드에서 해 큰 이미지면 프레임을 멈출 수 있으므로 프로파일러에 따로 보이도록 마커로 감쌈.
         /// </summary>
-        private static Sprite CreateSprite(byte[] fileData, bool compress)
+        private static Sprite CreateSprite(Texture2D texture, bool compress)
         {
-            using (DecodeSpriteMarker.Auto())
+            using (CreateSpriteMarker.Auto())
             {
-                Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-
-                if (!texture.LoadImage(fileData))
-                {
-                    DestroyUtil.SafeDestroy(texture);
-                    return null;
-                }
-
                 if (compress)
                 {
                     texture.Compress(false);
+                    texture.Apply(false, true);
                 }
-                texture.Apply(false, true);
+
                 return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
             }
         }
 
         /// <summary>
-        /// 실제 바이트 읽기와 스프라이트 생성을 수행함. 캐시/중복 방지는 호출자가 담당하며,
+        /// 텍스처 읽기와 스프라이트 생성을 수행함. 캐시/중복 방지는 호출자가 담당하며,
         /// 캐시 키도 호출자가 계산한 것을 그대로 받아 중복 문자열 생성을 피함.
         /// </summary>
         protected virtual async UniTask<Sprite> DecodeSpriteAsync(string path, string cacheKey, CancellationToken cancellationToken, bool compress = false)
         {
             try
             {
-                byte[] fileData = await ReadSpriteBytesAsync(path, cancellationToken);
-                if (fileData == null) return null;
+                // 압축하려면 CPU 사본이 있어야 하므로 그때만 읽을 수 있는 텍스처로 받음.
+                Texture2D texture = await LoadTextureAsync(path, compress, cancellationToken);
+                if (!texture) return null;
 
-                Sprite newSprite = CreateSprite(fileData, compress);
-                if (newSprite)
-                {
-                    _cachedSprites[cacheKey] = newSprite;
-                    return newSprite;
-                }
-                else
-                {
-                    if (_logger != null) _logger.ZLogError($"[UIManager] Failed to decode image data: {path}");
-                    return null;
-                }
+                Sprite newSprite = CreateSprite(texture, compress);
+                _cachedSprites[cacheKey] = newSprite;
+                return newSprite;
             }
             catch (OperationCanceledException)
             {
@@ -1011,40 +996,67 @@ namespace HuliacDev.UI
         }
 
         /// <summary>
-        /// 경로 유형에 맞춰 이미지 바이트 데이터를 읽어옴.
-        /// URL 경로(Android)는 UnityWebRequest, 로컬 경로는 파일 I/O를 사용함.
+        /// 이미지 파일(PNG·JPG)을 텍스처로 읽어 옴. 파일 읽기와 디코딩은 Unity의 작업 스레드가 해서 큰 이미지도 메인 스레드를 오래 멈추지 않음.
+        /// 파일이 없거나 이미지로 풀 수 없으면 로그를 남기고 null. path는 로컬 경로 또는 URL(Android의 StreamingAssets).
         /// </summary>
-        protected virtual async UniTask<byte[]> ReadSpriteBytesAsync(string path, CancellationToken cancellationToken)
+        protected virtual async UniTask<Texture2D> LoadTextureAsync(string path, bool isReadable, CancellationToken cancellationToken)
         {
-            if (path.Contains("://"))
-            {
-                using (UnityWebRequest request = UnityWebRequest.Get(path))
-                {
-                    try
-                    {
-                        // ToUniTask는 result가 Success가 아니면 결과를 반환하는 대신
-                        // UnityWebRequestException을 던지므로, 실패는 예외로 잡아 처리한다.
-                        await request.SendWebRequest().ToUniTask(cancellationToken: cancellationToken);
-                    }
-                    catch (UnityWebRequestException e)
-                    {
-                        if (_logger != null) _logger.ZLogWarning($"[UIManager] Image not found: {path} / {e.Error}");
-                        return null;
-                    }
-
-                    return request.downloadHandler.data;
-                }
-            }
-
-            if (!File.Exists(path))
+            bool isUrl = path.Contains("://");
+            if (!isUrl && !File.Exists(path))
             {
                 if (_logger != null) _logger.ZLogWarning($"[UIManager] Image not found: {path}");
                 return null;
             }
 
-            byte[] fileData = await File.ReadAllBytesAsync(path, cancellationToken);
-            await UniTask.SwitchToMainThread(cancellationToken);
-            return fileData;
+            // UnityWebRequest는 file URL의 서버 이름을 버려 네트워크 공유(//server/share)를 읽지 못하고, 이스케이프해도 %나 +가 든 이름을 잘못 풂. 그때만 메인 스레드에서 풂.
+            if (!isUrl && (path.StartsWith("//", StringComparison.Ordinal) || path.Contains("%") || path.Contains("+")))
+            {
+                byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                Texture2D fileTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (fileTexture.LoadImage(bytes, !isReadable)) return fileTexture;
+
+                DestroyUtil.SafeDestroy(fileTexture);
+                if (_logger != null) _logger.ZLogError($"[UIManager] Failed to decode image data: {path}");
+                return null;
+            }
+
+            // 경로의 공백·한글·# 를 이스케이프함(그대로 붙이면 # 뒤가 잘림).
+            string url = isUrl ? path : new Uri(path).AbsoluteUri;
+            using (UnityWebRequest request = UnityWebRequestTexture.GetTexture(url))
+            {
+                try
+                {
+                    // ToUniTask는 result가 Success가 아니면 결과를 반환하는 대신
+                    // UnityWebRequestException을 던지므로, 실패는 예외로 잡아 처리한다.
+                    await request.SendWebRequest().ToUniTask(cancellationToken: cancellationToken);
+                }
+                catch (UnityWebRequestException e)
+                {
+                    if (_logger == null) return null;
+                    if (e.Result == UnityWebRequest.Result.DataProcessingError) _logger.ZLogError($"[UIManager] Failed to decode image data: {path} / {e.Error}");
+                    else _logger.ZLogWarning($"[UIManager] Failed to load image: {path} / {e.Error}");
+                    return null;
+                }
+
+                return RemoveMipmaps(DownloadHandlerTexture.GetContent(request), isReadable);
+            }
+        }
+
+        /// <summary>
+        /// 원본 크기 그림만 밉맵 없는 새 텍스처로 옮기고 받은 텍스처는 파괴함. DownloadHandlerTexture는 늘 밉맵을 만들어(끄는 옵션 없음)
+        /// 메모리를 3분의 1 더 쓰고, 줄여 보이는 UI가 작은 밉맵으로 그려져 흐려짐.
+        /// </summary>
+        private static Texture2D RemoveMipmaps(Texture2D source, bool isReadable)
+        {
+            if (!source) return null;
+
+            Texture2D texture = new Texture2D(source.width, source.height, source.format, false, false, true);
+            // Graphics.CopyTexture는 Quality의 밉맵 제한이 켜져 있으면 실패하므로 CPU 사본에서 옮김(걸리는 시간은 같음).
+            texture.SetPixelData(source.GetPixelData<byte>(0), 0);
+            texture.Apply(false, !isReadable);
+            DestroyUtil.SafeDestroy(source);
+            return texture;
         }
 
         #endregion

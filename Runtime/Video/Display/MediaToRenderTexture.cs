@@ -1,4 +1,6 @@
+using System;
 using Microsoft.Extensions.Logging;
+using R3;
 using UnityEngine;
 using VContainer;
 using ZLogger;
@@ -6,9 +8,10 @@ using ZLogger;
 namespace HuliacDev.Video
 {
     /// <summary>
-    /// MediaPlayer의 텍스처를 RGBA RenderTexture로 옮기는 컴포넌트. 새 그림이 올라올 때(Unity VideoPlayer 백엔드는 그 뒤 0.2초까지)만 복사하고, 위아래 뒤집힘을 바로잡음.
+    /// MediaPlayer의 그림을 RGBA RenderTexture로 내보내는 컴포넌트. 새 그림이 올라올 때(Unity VideoPlayer 백엔드는 그 뒤 0.2초까지)만 복사하고, 위아래 뒤집힘을 바로잡음.
     /// <para>
     /// targetTexture를 Inspector에서 연결하면 그 텍스처에 그리고, 비워 두면 영상 크기로 만들어 Output으로 내보냄(직접 만든 것만 파괴함).
+    /// 비워 두었고 재생기가 이미 바로 선 RenderTexture에 그리면(FFmpeg 백엔드) 복사하지 않고 그 텍스처를 그대로 내보내며, 영상을 닫을 때만 마지막 그림을 복사해 남김.
     /// RenderTexture를 받는 다른 시스템(머티리얼, UI, 후처리)에 영상을 넘길 때 씀.
     /// </para>
     /// </summary>
@@ -23,6 +26,12 @@ namespace HuliacDev.Video
 
         private ILogger<MediaToRenderTexture> _logger;
         private RenderTexture _ownedTexture;
+        // 그대로 내보내기 시작해 더 쓰지 않는 복사본. Output을 Update에서 읽는 쪽이 새 텍스처로 바꿀 때까지 한 프레임 더 둠
+        private RenderTexture _retiredTexture;
+        // 복사하지 않고 그대로 내보내는 재생기의 텍스처(재생기가 파괴함). 복사해 내보내면 null
+        private RenderTexture _sharedTexture;
+        // _sharedTexture를 가진 재생기의 알림 구독. 닫히기 직전에 마지막 그림을 남기려고 받음
+        private IDisposable _sharedSubscription;
         // 새 그림 뒤 더 복사할 남은 시간(초)
         private float _extraCopySeconds;
         private int _copiedUpdateCount = -1;
@@ -44,6 +53,8 @@ namespace HuliacDev.Video
             get => player;
             set
             {
+                // 앞 재생기의 텍스처를 계속 내보내지 않게 마지막 그림만 남김(같은 재생기를 다시 넣을 때는 그대로 둠).
+                if (!ReferenceEquals(player, value)) KeepLastFrame();
                 player = value;
                 _copiedUpdateCount = -1;
             }
@@ -51,19 +62,35 @@ namespace HuliacDev.Video
 
         /// <summary>
         /// 영상이 그려지는 RenderTexture. 첫 그림을 복사하기 전에는 연결한 targetTexture(없으면 null).
-        /// targetTexture를 비워 두면 영상 크기가 바뀔 때 새 RenderTexture로 바뀌므로, 다른 곳에 넘길 때는 그때마다 다시 읽을 것.
+        /// targetTexture를 비워 두면 영상을 열고 닫을 때 다른 RenderTexture로 바뀔 수 있으므로, 다른 곳에 넘길 때는 그때마다 다시 읽을 것.
         /// </summary>
-        public RenderTexture Output => targetTexture ? targetTexture : _ownedTexture;
+        public RenderTexture Output
+        {
+            get
+            {
+                if (targetTexture) return targetTexture;
+
+                return _sharedTexture ? _sharedTexture : _ownedTexture;
+            }
+        }
 
         /// <summary>
-        /// 새 그림이 올라왔으면 RenderTexture로 복사함. Unity VideoPlayer 백엔드면 늦게 바뀐 내용을 받으려고 그 뒤 0.2초 동안 더 복사함.
+        /// 새 그림이 올라왔으면 RenderTexture로 복사함(그대로 내보낼 수 있으면 복사하지 않음). Unity VideoPlayer 백엔드면 늦게 바뀐 내용을 받으려고 그 뒤 0.2초 동안 더 복사함.
         /// </summary>
         private void LateUpdate()
         {
+            if (!ReferenceEquals(_retiredTexture, null)) ReleaseTexture(ref _retiredTexture);
             if (!player) return;
 
             Texture source = player.Texture;
             if (!source) return;
+
+            // FFmpeg 백엔드의 텍스처는 이 컴포넌트가 만들 것과 크기·형식이 같은 RenderTexture라 한 번 더 복사할 까닭이 없음.
+            if (!targetTexture && player.ActiveBackend == MediaBackendKind.Ffmpeg && !player.TextureLayout.FlipY && source is RenderTexture frame)
+            {
+                Share(frame);
+                return;
+            }
 
             int updateCount = player.TextureUpdateCount;
             if (updateCount != _copiedUpdateCount)
@@ -92,14 +119,64 @@ namespace HuliacDev.Video
             {
                 Graphics.Blit(source, destination);
             }
+
+            StopSharing();
         }
 
         /// <summary>
-        /// 직접 만든 RenderTexture를 해제함.
+        /// 재생기의 텍스처를 그대로 내보내기 시작함. 복사해 두던 RenderTexture는 다음 LateUpdate에서 놓음.
+        /// </summary>
+        private void Share(RenderTexture frame)
+        {
+            if (ReferenceEquals(frame, _sharedTexture)) return;
+
+            StopSharing();
+            _sharedTexture = frame;
+            _sharedSubscription = player.Events.Subscribe(this, static (mediaEvent, self) =>
+            {
+                if (mediaEvent.Type == MediaEventType.Closing) self.KeepLastFrame();
+            });
+            ReleaseTexture(ref _retiredTexture);
+            _retiredTexture = _ownedTexture;
+            _ownedTexture = null;
+            _copiedUpdateCount = -1;
+        }
+
+        /// <summary>
+        /// 그대로 내보내던 텍스처를 재생기가 파괴하기 직전에 마지막 그림을 직접 만든 RenderTexture로 옮김. 닫은 뒤에도 Output에 그 그림이 남음.
+        /// </summary>
+        private void KeepLastFrame()
+        {
+            if (_sharedTexture && !targetTexture)
+            {
+                // 곧 파괴될 텍스처나 복사본이 활성 렌더 타깃으로 남지 않게 되돌림.
+                RenderTexture previousActive = RenderTexture.active;
+                RenderTexture destination = GetDestination(_sharedTexture.width, _sharedTexture.height);
+                if (destination) Graphics.Blit(_sharedTexture, destination);
+                RenderTexture.active = previousActive;
+            }
+
+            StopSharing();
+        }
+
+        /// <summary>
+        /// 재생기의 텍스처를 내보내지 않음. 텍스처는 재생기 것이라 파괴하지 않음.
+        /// </summary>
+        private void StopSharing()
+        {
+            if (_sharedSubscription != null) _sharedSubscription.Dispose();
+            _sharedSubscription = null;
+            _sharedTexture = null;
+        }
+
+        /// <summary>
+        /// 구독을 끊고 직접 만든 RenderTexture를 해제함.
         /// </summary>
         private void OnDestroy()
         {
-            ReleaseOwnedTexture();
+            StopSharing();
+            ReleaseTexture(ref _retiredTexture);
+            ReleaseTexture(ref _ownedTexture);
         }
 
         /// <summary>
@@ -111,7 +188,7 @@ namespace HuliacDev.Video
 
             if (_ownedTexture && _ownedTexture.width == width && _ownedTexture.height == height) return _ownedTexture;
 
-            ReleaseOwnedTexture();
+            ReleaseTexture(ref _ownedTexture);
             if (width <= 0 || height <= 0)
             {
                 if (_logger != null) _logger.ZLogWarning($"[MediaToRenderTexture] Invalid movie size {width}x{height} on {name}.");
@@ -128,13 +205,15 @@ namespace HuliacDev.Video
         /// <summary>
         /// 직접 만든 RenderTexture가 있으면 해제·파괴함.
         /// </summary>
-        private void ReleaseOwnedTexture()
+        private static void ReleaseTexture(ref RenderTexture texture)
         {
-            if (!_ownedTexture) return;
+            if (texture)
+            {
+                texture.Release();
+                Destroy(texture);
+            }
 
-            _ownedTexture.Release();
-            Destroy(_ownedTexture);
-            _ownedTexture = null;
+            texture = null;
         }
     }
 }

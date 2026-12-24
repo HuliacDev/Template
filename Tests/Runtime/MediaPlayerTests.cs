@@ -699,6 +699,79 @@ namespace HuliacDev.Tests
         });
 
         /// <summary>
+        /// MediaToRenderTexture는 FFmpeg 백엔드의 텍스처를 복사하지 않고 그대로 내보내고, 닫으면 마지막 그림을 남기고, 다시 열면 새 텍스처로 바뀌어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MediaToRenderTexture는_닫은_뒤에도_마지막_그림을_남긴다() => UniTask.ToCoroutine(async () =>
+        {
+            MediaToRenderTexture output = _go.AddComponent<MediaToRenderTexture>();
+            output.Player = _player;
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            Assert.IsTrue(await _player.SeekToFrameAsync(20, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            await UniTask.DelayFrame(2);
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => output.Output);
+            if (_backend == MediaBackendKind.Ffmpeg) Assert.AreSame(_player.Texture, output.Output, "그대로 내보내지 않고 복사함");
+
+            _player.Close();
+            await UniTask.DelayFrame(3);
+
+            Assert.IsTrue(output.Output, "닫은 뒤 RenderTexture가 없음");
+            Assert.AreEqual(shown, ReadFrameIndex(output.Output), "닫은 뒤 마지막 그림이 남지 않음");
+
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            Assert.IsTrue(await _player.SeekToFrameAsync(40, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            await UniTask.DelayFrame(2);
+            await AssertTextureShowsCurrentFrameAsync(() => output.Output);
+            if (_backend == MediaBackendKind.Ffmpeg) Assert.AreSame(_player.Texture, output.Output, "다시 연 뒤 그대로 내보내지 않음");
+        });
+
+        /// <summary>
+        /// Player를 비우면 앞 재생기의 텍스처를 계속 내보내지 않고 그때의 그림을 남겨야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MediaToRenderTexture는_Player를_비우면_그때의_그림을_남긴다() => UniTask.ToCoroutine(async () =>
+        {
+            MediaToRenderTexture output = _go.AddComponent<MediaToRenderTexture>();
+            output.Player = _player;
+            Assert.IsTrue(await OpenTestVideoAsync(false));
+            Assert.IsTrue(await _player.SeekToFrameAsync(20, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            await UniTask.DelayFrame(2);
+            long shown = await AssertTextureShowsCurrentFrameAsync(() => output.Output);
+
+            output.Player = null;
+            Assert.IsTrue(await _player.SeekToFrameAsync(40, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+            await UniTask.DelayFrame(2);
+
+            Assert.AreEqual(shown, ReadFrameIndex(output.Output), "Player를 비운 뒤에도 앞 재생기의 그림이 바뀜");
+        });
+
+        /// <summary>
+        /// targetTexture를 연결했으면 재생기의 텍스처를 그대로 내보내지 않고 그 텍스처에 복사해야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MediaToRenderTexture는_연결한_텍스처에_복사한다() => UniTask.ToCoroutine(async () =>
+        {
+            RenderTexture target = new RenderTexture(VideoWidth, VideoHeight, 0, RenderTextureFormat.ARGB32);
+            MediaToRenderTexture output = _go.AddComponent<MediaToRenderTexture>();
+            typeof(MediaToRenderTexture).GetField("targetTexture", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(output, target);
+            output.Player = _player;
+            try
+            {
+                Assert.IsTrue(await OpenTestVideoAsync(false));
+                Assert.IsTrue(await _player.SeekToFrameAsync(20, CancellationToken.None).AwaitWithRealtimeTimeout(WaitSeconds));
+                await UniTask.DelayFrame(2);
+
+                Assert.AreSame(target, output.Output);
+                await AssertTextureShowsCurrentFrameAsync(() => target);
+            }
+            finally
+            {
+                Object.DestroyImmediate(output);
+                Object.DestroyImmediate(target);
+            }
+        });
+
+        /// <summary>
         /// 열기를 취소하면 false를 돌려주고 닫힌 상태로 남아야 함.
         /// </summary>
         [UnityTest]

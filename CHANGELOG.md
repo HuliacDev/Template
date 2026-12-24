@@ -3,6 +3,21 @@
 
 ## [Unreleased]
 
+## [26.12.24-2] - 2026-12-24
+
+`HuliacVideo.dll` 이 바뀌었으므로 패키지를 올린 뒤 Editor를 다시 켜야 합니다.
+
+### Changed
+
+- **Breaking: UIManager 이미지 불러오기**(`Runtime/UI/UIManager.cs`): 이미지를 메인 스레드에서 풀어 큰 이미지를 처음 띄울 때 화면이 멈추던 것을, Unity의 작업 스레드에서 풀게 함(`UnityWebRequestTexture`). 7200x2160 PNG·JPG에서 가장 긴 프레임이 약 280~330ms에서 60~80ms로 줄고, 다 불러올 때까지의 시간은 약 100ms 늘어남. 결과 텍스처의 크기·형식·밉맵(없음)은 전과 같음. 네트워크 공유 경로와 `%`·`+` 가 든 경로는 전처럼 메인 스레드에서 풂(UnityWebRequest가 읽지 못함). `compress` 를 켠 이미지의 압축은 전처럼 메인 스레드에서 함. 재정의용 메서드 `ReadSpriteBytesAsync` 를 `LoadTextureAsync(path, isReadable, cancellationToken)` 로 바꿈(재정의하지 않은 프로젝트는 고칠 것 없음). 테스트 17건.
+- **MediaToRenderTexture**(`Runtime/Video/Display/MediaToRenderTexture.cs`): FFmpeg 백엔드이고 `targetTexture` 를 비워 두었으면 재생기의 RenderTexture를 한 번 더 복사하지 않고 그대로 `Output` 으로 내보냄(4K에서 그래픽 메모리 약 32MB와 새 그림마다 복사 한 번이 줄어듦). 닫으면 전처럼 마지막 그림이 남지만, 영상을 열고 닫을 때 `Output` 이 다른 텍스처로 바뀌므로 그때마다 다시 읽어야 함. 컴포넌트만 꺼도 그림이 멈추지 않음. 테스트 6건.
+- **FFmpeg 백엔드 디코딩**(`Native~/src/movie.cpp`): 소프트웨어 디코더가 내놓은 그림을 큐에 넣을 때 한 번 더 복사하던 것을 참조로 붙잡게 함(4K30 H.264에서 CPU 시간 약 10%, 메모리 약 48MB 감소).
+
+### Fixed
+
+- **FFmpeg 백엔드 앞으로 건너뛰기**(`Native~/src/movie.cpp`): 1초 안쪽으로 앞으로 탐색하거나 재생이 뒤처졌을 때, 이미 지난 그림이 큐 6장을 채워 디코딩 속도와 상관없이 화면 갱신마다 6장씩만 따라잡고 그 사이 그림이 비치던 것. 지난 그림은 큐에 쌓지 않게 함(4K 30fps에서 29장 앞으로 탐색: H.264 약 70ms → 37ms).
+- **HAP 앞으로 건너뛰기**(`Native~/src/movie.cpp`): 모든 프레임을 바로 찾아갈 수 있는데도 1초 안쪽이면 사이 프레임을 모두 풀던 것. 소리가 나오는 중이 아니면 바로 그 프레임으로 감(4K에서 29장 앞으로 탐색: 약 68ms → 18ms). 위 두 항목 테스트 20건.
+
 ## [26.12.24-1] - 2026-12-24
 
 ### Added

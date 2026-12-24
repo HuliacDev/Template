@@ -54,7 +54,7 @@ Tests/
 | | `FadeManager` | 화면 페이드 인/아웃(DOTween/UniTask), 커스텀 색상(`Color? color`) 및 `SortingOrder` 제어 |
 | | `SoundManager` | BGM/SFX 비동기 재생, 미리 불러오기(`PreloadAsync`), 마스터/BGM/SFX 개별 볼륨 및 음소거(`Mute`), DOTween 페이드 충돌 방어 |
 | **Video** | `MediaPlayer` | 영상 열기(`OpenAsync`, StreamingAssets 기준 상대 경로)·재생·멈춤·배속·음량, 프레임 단위 탐색(`SeekToFrameAsync`는 그 프레임 그림이 올라온 뒤 끝남), 지금 보이는 그림의 프레임 번호(`CurrentFrame`), 상태(`State`)·이벤트(`Events`) R3 노출, 프레임 추출(`ExtractFrameAsync`), 재생 통계(`Statistics`), 외부 시계 동기화(`SyncToTime`). 백엔드는 FFmpeg 네이티브 DLL(WebM·VP9 알파·ProRes·AV1·HEVC·HAP 등과 소리, `Auto` 기본)과 Unity `VideoPlayer`(DLL을 쓸 수 없을 때나 `Backend = UnityVideo`) ([VIDEO_DESIGN.md](VIDEO_DESIGN.md)) |
-| | `MediaRawImage` · `MediaToMaterial` · `MediaToRenderTexture` | 재생기 텍스처를 RawImage·머티리얼 속성·RenderTexture로 내보냄. 위아래 뒤집힘을 바로잡고, RenderTexture는 새 그림이 올라올 때만 복사 |
+| | `MediaRawImage` · `MediaToMaterial` · `MediaToRenderTexture` | 재생기 텍스처를 RawImage·머티리얼 속성·RenderTexture로 내보냄. 위아래 뒤집힘을 바로잡고, RenderTexture는 새 그림이 올라올 때만 복사(FFmpeg 백엔드이고 `targetTexture` 가 없으면 복사 없이 그대로 내보냄) |
 | **Network** | `NetworkStatusService` | R3 기반 실시간 네트워크 도달성/끊김/복구 모니터링, Windows의 인터넷 판정 반영 (오프라인 키오스크 초기 알림 억제) |
 | | `ApiManagerBase` | 시작/종료/비활동/외부 API 호출 이력 사내 서버 전송 추상 베이스 클래스 |
 | | `ApiRetryUtil` | 고정 간격 재시도 및 소켓/DNS 네트워크 예외 격리를 지원하는 WebRequest 안정적 재시도, 응답 본문 반환(`GetTextWithRetryAsync`), 인터넷이 없으면 전송 생략 |

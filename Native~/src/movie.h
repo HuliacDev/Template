@@ -26,8 +26,9 @@ struct SwrContext;
 
 namespace hv
 {
-    // 디코딩한 프레임 한 장의 평면 데이터(CPU). 풀에서 꺼내 다시 쓴다.
-    // 하드웨어 디코딩이면 평면 대신 디코더가 내놓은 GPU 표면(hw)을 붙잡고, 풀로 돌아갈 때 놓는다.
+    // 디코딩한 프레임 한 장. 풀에서 꺼내 다시 쓴다.
+    // FFmpeg 디코더가 내놓은 그림(CPU 평면 또는 하드웨어 디코딩의 GPU 표면)은 복사하지 않고 참조(source)로 붙잡고, 풀로 돌아갈 때 놓는다.
+    // HAP 처럼 직접 푼 그림은 planes 에 둔다.
     struct DecodedFrame
     {
         DecodedFrame() = default;
@@ -36,7 +37,7 @@ namespace hv
         DecodedFrame& operator=(const DecodedFrame&) = delete;
 
         std::vector<uint8_t> planes[4];
-        AVFrame* hw = nullptr;
+        AVFrame* source = nullptr;
         int64_t index = -1;
         int32_t pitch[4] = {};
         int32_t rows[4] = {};
@@ -103,6 +104,8 @@ namespace hv
         bool DecodeVideoPacket(AVPacket* packet);
         bool DescribeHap(const AVPacket* packet);
         bool DecodeHapPacket(const AVPacket* packet);
+        // 요청한 그림이 올리지 않고 큐에서 뺀 것인지(_mutex를 잡고 부름)
+        bool IsDropped(int64_t frame, int64_t presented) const;
         void EnqueueFrame(std::unique_ptr<DecodedFrame> frame);
         bool FinishVideo();
         bool RewindForLoop(bool flushVideo);
@@ -120,7 +123,7 @@ namespace hv
         void PushFrame(const AVFrame* frame, int64_t index);
         std::unique_ptr<DecodedFrame> TakeFromPool();
         void ReturnToPool(std::unique_ptr<DecodedFrame> frame);
-        void Recycle(std::unique_ptr<DecodedFrame> frame); // _mutex 를 잡고 부름: GPU 표면을 놓고 풀에 넣음
+        void Recycle(std::unique_ptr<DecodedFrame> frame); // _mutex 를 잡고 부름: 붙잡은 그림을 놓고 풀에 넣음
         void Fail(const std::string& message);
         bool EnsureTextures(ID3D11Device* device);
         void CloseFile();
@@ -179,6 +182,8 @@ namespace hv
         int64_t _firstIndex = 0;    // 영상의 첫 프레임 번호(READY 전에 정함)
         int64_t _holeFrom = 0;      // 탐색으로 앞 프레임을 찾지 못한 구간 [_holeFrom, _holeTo)(_mutex)
         int64_t _holeTo = 0;
+        int64_t _droppedFrom = -1;  // 올리지 않고 큐에서 뺀 그림의 번호 범위 [_droppedFrom, _droppedTo]. 없으면 -1(_mutex)
+        int64_t _droppedTo = -1;
         int64_t _candidateIndex = 0; // 작업 스레드: _candidate 의 번호
         int64_t _lastIndex = -1;    // 작업 스레드: 마지막으로 디코딩한 번호(시각 없는 프레임용)
         int64_t _backoffTarget = -1; // 작업 스레드: _seekBackoff 를 센 탐색 목표
@@ -197,6 +202,7 @@ namespace hv
         std::atomic<int32_t> _state{HV_STATE_OPENING};
         std::atomic<bool> _running{false};
         std::atomic<bool> _loop{false};
+        std::atomic<bool> _clockRunning{false}; // 마지막으로 받은 재생 시계가 가고 있음(소리를 내는 중일 수 있음)
         int32_t _videoStream = -1;
         int32_t _audioStream = -1;
         int32_t _audioSampleRate = 0;

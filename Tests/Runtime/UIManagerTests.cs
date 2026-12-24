@@ -189,6 +189,102 @@ namespace HuliacDev.Tests
         }
 
         /// <summary>
+        /// 이미지는 경로에 공백·한글·#·% 가 있어도 원본 크기와 방향 그대로, 밉맵 없이 읽혀야 함. compress면 압축 형식이 됨. Quality의 밉맵 제한과 네트워크 공유 경로에서도 같아야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 이미지를_읽어_스프라이트로_만든다([Values(false, true)] bool compress, [Values(0, 1)] int mipmapLimit, [Values(false, true)] bool isNetworkPath, [Values("이미지 시험 #1+2.png", "이미지 %20 100%.png")] string fileName) => UniTask.ToCoroutine(async () =>
+        {
+            string path = Path.Combine(Application.temporaryCachePath, fileName);
+            string imagePath = path;
+            if (isNetworkPath)
+            {
+                // 관리 공유(C$)가 열려 있지 않은 PC에서는 네트워크 경로를 만들 수 없어 건너뜀.
+                string folder = Path.GetDirectoryName(path);
+                string sharedFolder = $"//localhost/{folder[0]}${folder.Substring(2)}".Replace('\\', '/');
+                if (!Directory.Exists(sharedFolder)) Assert.Ignore("네트워크 공유 경로를 열 수 없음");
+                imagePath = $"{sharedFolder}/{fileName}";
+            }
+
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            Texture2D source = new Texture2D(8, 4, TextureFormat.RGBA32, false);
+            for (int y = 0; y < 4; y++)
+            {
+                for (int x = 0; x < 8; x++) source.SetPixel(x, y, y < 2 ? new Color(1f, 0f, 0f, 1f) : new Color(0f, 0f, 1f, 1f));
+            }
+
+            File.WriteAllBytes(path, source.EncodeToPNG());
+            Object.DestroyImmediate(source);
+            Image image = NewImage();
+            int previousLimit = QualitySettings.globalTextureMipmapLimit;
+            QualitySettings.globalTextureMipmapLimit = mipmapLimit;
+            try
+            {
+                _uiManager.SetImage(image.gameObject, new ImageSetting { sourceImage = imagePath, size = new Vector2(8f, 4f) }, compress);
+                await UniTask.WaitUntil(() => image.sprite).AwaitWithRealtimeTimeout(5f, "이미지가 적용되지 않음");
+
+                Texture2D texture = image.sprite.texture;
+                Assert.AreEqual(8, texture.width);
+                Assert.AreEqual(4, texture.height);
+                Assert.AreEqual(1, texture.mipmapCount, "쓰지 않는 밉맵이 만들어짐");
+                Assert.IsFalse(texture.isReadable, "CPU 사본이 남음");
+                Assert.AreEqual(compress, texture.format == TextureFormat.DXT5 || texture.format == TextureFormat.DXT1, $"형식 {texture.format}");
+                RenderTexture rt = RenderTexture.GetTemporary(8, 4, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(texture, rt);
+                Texture2D pixels = MediaPlayerTests.ReadPixels(rt);
+                RenderTexture.ReleaseTemporary(rt);
+                Color bottom = pixels.GetPixel(4, 0);
+                Color top = pixels.GetPixel(4, 3);
+                Assert.IsTrue(bottom.r > 0.9f && bottom.b < 0.1f, $"아래쪽이 빨강이 아님: {bottom}");
+                Assert.IsTrue(top.b > 0.9f && top.r < 0.1f, $"위쪽이 파랑이 아님: {top}");
+                Object.DestroyImmediate(pixels);
+            }
+            finally
+            {
+                QualitySettings.globalTextureMipmapLimit = previousLimit;
+                File.Delete(path);
+            }
+        });
+
+        /// <summary>
+        /// 이미지로 풀 수 없거나 없는 파일이면 예외 없이 이미지를 비워 두어야 함.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator 깨진_이미지와_없는_이미지는_적용하지_않는다() => UniTask.ToCoroutine(async () =>
+        {
+            LogAssert.Expect(LogType.Error, new Regex("Dependencies were not injected"));
+            string path = Path.Combine(Application.temporaryCachePath, "broken_image.png");
+            File.WriteAllBytes(path, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            Image broken = NewImage();
+            Image missing = NewImage();
+            try
+            {
+                _uiManager.SetImage(broken.gameObject, new ImageSetting { sourceImage = path });
+                _uiManager.SetImage(missing.gameObject, new ImageSetting { sourceImage = path + ".none" });
+                IDictionary loads = (IDictionary)typeof(UIManager).GetField("_activeSpriteLoads", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(_uiManager);
+                Assert.Greater(loads.Count, 0, "불러오기가 시작되지 않음");
+                await UniTask.WaitUntil(() => loads.Count == 0).AwaitWithRealtimeTimeout(5f, "불러오기가 끝나지 않음");
+                await UniTask.DelayFrame(2);
+
+                Assert.IsFalse(broken.sprite);
+                Assert.IsFalse(missing.sprite);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        });
+
+        /// <summary>
+        /// 시험이 끝나면 지울 Image를 만듦.
+        /// </summary>
+        private Image NewImage()
+        {
+            GameObject go = new GameObject("Image", typeof(RectTransform));
+            _spawned.Add(go);
+            return go.AddComponent<Image>();
+        }
+
+        /// <summary>
         /// 캐시 해제가 예외 없이 반복 호출 가능해야 함.
         /// </summary>
         [UnityTest]
