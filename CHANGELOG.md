@@ -3,6 +3,16 @@
 
 ## [Unreleased]
 
+## [26.12.24-1] - 2026-12-24
+
+### Added
+
+- **IdleScreen**(`Runtime/Core/IdleScreen.cs`), **InactivityTimer.SetOnIdleScreen·IsOnIdleScreen**(`Runtime/Core/InactivityTimer.cs`): 타이틀 같은 대기화면에서도 시간이 지나면 `InactivityTimeoutEvent` 가 발행되어 `move_idle_timeout` 로그가 나가던 것을 프로젝트마다 `Pause()` 로 막아야 했고 빠뜨려도 드러나지 않았음. 대기화면 패널이나 대기화면 씬의 오브젝트에 `IdleScreen` 을 붙이면 보이는 동안 타이머가 시간을 재지 않고, 벗어난 때부터 `resetTime` 전체를 다시 잼. 오브젝트를 끄거나 같은 오브젝트의 `CanvasGroup` alpha를 0으로 하면 벗어난 것으로 보고, 다른 방법으로 숨기는 화면은 `SetOnIdleScreen(bool)` 로 알림. `Pause()`/`Resume()` 과 따로 관리되어 영상이 끝나 `Resume()` 을 불러도 풀리지 않음. 테스트 7건 추가.
+
+### Changed
+
+- **InactivityTimer 대기화면 미지정 경고**(`Runtime/Core/InactivityTimer.cs`): 앱을 켠 뒤 대기화면이 한 번도 보이지 않은 채 타임아웃되면 `no idle screen has been shown` 경고를 한 번 남김. 대기화면에 들어가고 벗어날 때도 로그를 남겨, `IdleScreen` 을 늘 켜져 있는 오브젝트에 붙여 타이머가 계속 멈춰 있는 경우를 알아볼 수 있음. 대기화면에서 `Pause()` 를 부르던 프로젝트는 그대로 동작하지만 경고가 남으므로, 대기화면용 `Pause()`/`Resume()` 을 지우고 `IdleScreen` 으로 바꾸기를 권함.
+
 ## [26.12.21-8] - 2026-12-21
 
 ### Fixed

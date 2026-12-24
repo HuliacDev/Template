@@ -4,6 +4,19 @@ Claude가 Antigravity(agy)와 리뷰 서브에이전트에 맡긴 검증 기록.
 
 ---
 
+### [2026-12-24 17:50] Claude → agy·서브에이전트 · 대기화면 지정 IdleScreen (feat/idle-screen)
+- 요청: 타이틀 같은 대기화면에서 `move_idle_timeout` 이 나가지 않아야 하는데 프로젝트마다 일일이 짚어 줘야 함. 템플릿 기능·경고, 스킬·문서, 새 프로젝트 틀까지 고치고 기존 프로젝트 코드는 그대로 둠.
+- 변경: `IdleScreen` 컴포넌트(보이는 동안 타이머 정지, 같은 오브젝트의 CanvasGroup alpha 0이면 숨김), `InactivityTimer.SetOnIdleScreen`·`IsOnIdleScreen`, 대기화면 미지정 타임아웃 경고 한 번, 대기화면 출입 로그. 테스트 7건.
+- Claude 확인: 검증 프로젝트 batchmode 컴파일 오류 0, PlayMode 전체 426건 중 통과 424·실패 0·건너뜀 2(FFmpeg 백엔드에 해당 없는 기존 항목). 실제 화면·로그 서버 전송은 보지 않음.
+- 교차 검증 (agy gemini-4-neon-high + unity-reviewer, 1묶음):
+  - 설정을 읽기 전부터 대기화면이면 로그가 빠짐 → 둘 다 지적 → 타이머를 켤 때 상태를 되돌려 다시 남김, 테스트 추가
+  - `OnEnable` 뒤에 붙은 CanvasGroup을 모름 → 둘 다 지적(서브에이전트는 추정) → 볼 때마다 찾음
+  - 대기화면 씬에서 다음 씬을 동기로 불러온 시간이 무입력 시간에 들어감 → agy만 지적 → 벗어난 프레임에도 카운트를 되돌림(이 경로만 따로 보는 테스트는 없음)
+  - 경고가 타임아웃마다 남음 → 서브에이전트만 지적 → 한 번만 남김
+  - 파생 클래스가 `base.OnDisable()` 을 빠뜨리면 정적 목록에 남음 → agy만 지적 → 다른 virtual 메서드와 같은 계약이라 고치지 않음
+  - 수정 뒤 재확인(agy) → 통과
+- 남은 것: 대기화면에서 `Pause()` 를 부르던 기존 프로젝트는 이 버전으로 올리면 경고가 한 번 남음(동작은 같음).
+
 ### [2026-12-21 18:00] Claude · 하이어라키 이름 클릭 2차 수정 (fix/hierarchy-click-scrollview)
 - 요청: 26.12.21-7 빌드에서도 오브젝트 이름(Main Camera·Menu 등)을 눌러도 골라지지 않음. 씬 줄 이름(GUI.Button)은 눌림. 사용자가 검증 프로젝트에 런타임 인스펙터를 넣어 확인하라고 함.
 - 원인: 프로젝트 빌드의 Player.log에 `Selected` 로그가 없어 `HandleRowPress` 에서 막힌 것으로 판단. 같은 자리의 `GUI.Button` 은 눌리므로 이벤트는 오고, 남은 것은 보이는 구간 검사(스크롤 뷰 밖 `GUIToScreenRect` 와 안 `GUIToScreenPoint` 비교)가 `GUI.matrix` 배율에서 맞지 않는 것.

@@ -22,7 +22,7 @@
 ```
 Runtime/
 ├─ App/         RootLifetimeScope(DI 구성 진입점)
-├─ Core/        GameManagerBase, InactivityTimer, InputLogger, WindowFocusRestorer, AutoRestartWatchdog, StateMachine
+├─ Core/        GameManagerBase, InactivityTimer, IdleScreen, InputLogger, WindowFocusRestorer, AutoRestartWatchdog, StateMachine
 ├─ Data/        Settings 스키마, AppSettingsProvider
 ├─ Debugging/   LogViewer(로그 뷰어), RuntimeInspectorPanel(하이어라키·인스펙터), InspectorButton 속성
 ├─ Hardware/    ArduinoManager

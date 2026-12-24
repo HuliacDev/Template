@@ -7,6 +7,7 @@ Runtime/
 ├─ App/        RootLifetimeScope    — DI 컨테이너 구성 진입점
 ├─ Core/       GameManagerBase      — 순수 DI 게임 매니저 기반 클래스
 │              InactivityTimer      — 무입력 감지 및 복귀 이벤트
+│              IdleScreen           — 대기화면(타이틀) 표식, 보이는 동안 무입력 타이머를 멈춤
 │              WindowFocusRestorer  — 포커스를 잃은 앱 창 복구·항상 위 (Windows)
 │              AutoRestartWatchdog  — 비정상 종료·응답 없음·Alt+F4 뒤 자동 재시작 (Windows)
 │              StateMachine · IState — 상태 머신
@@ -45,6 +46,7 @@ Tests/
 |---|---|---|
 | **Core** | `GameManagerBase` | 앱 수명주기 총괄, VContainer DI 기반 비동기 초기화, `OnSettingsLoaded` 가상 훅 제공 |
 | | `InactivityTimer` | 키오스크 무입력 시간 감지 및 자동 복귀 이벤트(`InactivityTimeoutEvent`) 발행 |
+| | `IdleScreen` | 타이틀 패널이나 타이틀 씬에 붙이는 대기화면 표식. 보이는 동안 `InactivityTimer` 가 시간을 재지 않아 복귀 이벤트와 `move_idle_timeout` 로그가 나가지 않음 |
 | | `WindowFocusRestorer` | 앱 창이 포커스를 잃으면 다시 앞으로 가져와 키보드형 스캐너 입력 유지, 선택적으로 창을 항상 위로 둠 (Windows 스탠드얼론, `F` 키로 Alt+F4 재시작과 함께 끄고 켬) |
 | | `AutoRestartWatchdog` | 크래시·강제 종료·응답 없음·Alt+F4로 앱이 끝나면 숨은 감시 스크립트가 다시 실행, `QuitReason.Set` 으로 사유를 적은 종료와 `F` 키로 끈 뒤의 Alt+F4는 다시 켜지 않음 (Windows 스탠드얼론, `autoRestart`로 켬) |
 | | `StateMachine<TContext>` | `IState<TContext>` 기반 상태 머신. 전환할 때 상태를 새로 만들지 않고 미리 만든 인스턴스의 참조만 바꿈 |
